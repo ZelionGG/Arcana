@@ -2929,5 +2929,128 @@ mod tests {
             .dispatch_event(WindowEvent::KeyReleased { text: "v".into() });
         assert_eq!(ui.get_mode(), 5);
         ui.set_mode(0);
+
+        // 14. Rail overflow arrows (`‹` / `›`), 32px right-margin clip, and edge-tile softening.
+        ui.set_selected(3);
+        advance_ms(400);
+        // At rest (`scroll = 0`), `‹` stays hidden even when `selected > 0`, while `›` is shown.
+        assert!(!ui.get_show_rail_left());
+        assert!(ui.get_show_rail_right());
+
+        ui.set_selected(0);
+        advance_ms(400);
+        assert!(!ui.get_show_rail_left());
+        assert!(ui.get_show_rail_right());
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+        // Beyond the 32px right margin (`x = 1344 >= 1328`), no tile is drawn over the hero (`[160, 25, 180]`).
+        let right_margin_px = fb[128 * 1360 + 1344];
+        assert!(
+            right_margin_px.r > 130 && right_margin_px.b > 150,
+            "tiles must stop cleanly at width - 32px, got {right_margin_px:?}"
+        );
+        // Full 7th rail tile (`x = 1200, y = 165`, below the 128px top vignette and 40x40 arrow)
+        // is 100% opaque (`r ~ 30`), whereas the clipped 8th tile (`x = 1305, y = 165`) blends
+        // smoothly with the magenta hero (`r > 55`).
+        let full_tile_px = fb[165 * 1360 + 1200];
+        let soft_edge_px = fb[165 * 1360 + 1305];
+        assert!(
+            full_tile_px.r < 40 && soft_edge_px.r > 48,
+            "expected full tile opaque and partial edge tile softened, got full={full_tile_px:?} soft={soft_edge_px:?}"
+        );
+
+        // Cutout RGBA icons (transparent surround) MUST keep their opaque `#19191b` card backing
+        // rather than letting the bright magenta hero bleed through the tile!
+        let mut cutout_cards: Vec<GameCard> = (0..4).map(sample_card).collect();
+        let mut cutout_rgba = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(32, 32);
+        for (i, px) in cutout_rgba.make_mut_slice().iter_mut().enumerate() {
+            let x = (i % 32) as i32;
+            let y = (i / 32) as i32;
+            *px = if (10..22).contains(&x) && (10..22).contains(&y) {
+                slint::Rgba8Pixel::new(40, 130, 240, 255)
+            } else {
+                slint::Rgba8Pixel::new(0, 0, 0, 0)
+            };
+        }
+        cutout_cards[1].cover = slint::Image::from_rgba8(cutout_rgba);
+        ui.set_cards(ModelRc::new(VecModel::from(cutout_cards)));
+        ui.set_selected(0);
+        advance_ms(300);
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+        // First rail tile (`x = 336..456, y = 68..188`), inside its transparent cutout margin at `(352, 165)`:
+        // must be dark `#19191b` (`~25, 25, 27`), NOT magenta hero (`160, 25, 180`).
+        let cutout_bg_px = fb[165 * 1360 + 352];
+        assert!(
+            cutout_bg_px.r < 35 && cutout_bg_px.g < 35 && cutout_bg_px.b < 40,
+            "cutout icon tile must keep dark #19191b card background, got {cutout_bg_px:?}"
+        );
+
+        // Restore 18 cards for arrow click & clamping checks.
+        let restored_cards: Vec<GameCard> = (0..18).map(sample_card).collect();
+        ui.set_cards(ModelRc::new(VecModel::from(restored_cards)));
+        ui.set_selected(0);
+        advance_ms(300);
+
+        // Clicking `›` (`x = 1308, y = 128`) scrolls right by 3 tiles (`-408px`) without changing `selected`,
+        // and reveals `‹`.
+        let right_arrow = LogicalPosition::new(1308.0, 128.0);
+        ui.window()
+            .dispatch_event(WindowEvent::PointerMoved { position: right_arrow });
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position: right_arrow,
+            button: PointerEventButton::Left,
+        });
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: right_arrow,
+            button: PointerEventButton::Left,
+        });
+        assert_eq!(ui.get_scroll_target(), -408.0);
+        assert_eq!(ui.get_selected(), 0);
+        assert!(ui.get_show_rail_left());
+        assert!(ui.get_show_rail_right());
+        advance_ms(400);
+
+        // Clicking `‹` (`x = 360, y = 128`) returns to `0px` and hides `‹` again.
+        let left_arrow = LogicalPosition::new(360.0, 128.0);
+        ui.window()
+            .dispatch_event(WindowEvent::PointerMoved { position: left_arrow });
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position: left_arrow,
+            button: PointerEventButton::Left,
+        });
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: left_arrow,
+            button: PointerEventButton::Left,
+        });
+        assert_eq!(ui.get_scroll_target(), 0.0);
+        assert!(!ui.get_show_rail_left());
+
+        // Clicking `›` to the right end (`-1304px`) hides `›` once the last tile fits completely.
+        for _ in 0..4 {
+            ui.window()
+                .dispatch_event(WindowEvent::PointerMoved { position: right_arrow });
+            ui.window().dispatch_event(WindowEvent::PointerPressed {
+                position: right_arrow,
+                button: PointerEventButton::Left,
+            });
+            ui.window().dispatch_event(WindowEvent::PointerReleased {
+                position: right_arrow,
+                button: PointerEventButton::Left,
+            });
+            advance_ms(220);
+        }
+        assert_eq!(ui.get_scroll_target(), -1304.0);
+        assert!(ui.get_show_rail_left());
+        assert!(!ui.get_show_rail_right());
+
+        // When all tiles fit inside `rail-span` (e.g. 4 games), neither arrow is shown.
+        let few_cards: Vec<GameCard> = (0..4).map(sample_card).collect();
+        ui.set_cards(ModelRc::new(VecModel::from(few_cards)));
+        advance_ms(250);
+        assert!(!ui.get_show_rail_left());
+        assert!(!ui.get_show_rail_right());
     }
 }

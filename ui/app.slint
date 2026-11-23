@@ -158,6 +158,70 @@ component Keycap inherits Rectangle {
     if root.interactive: TouchArea { clicked => { root.clicked(); } }
 }
 
+component RailArrow inherits Rectangle {
+    in property <bool> left-dir: false;
+    in property <bool> shown: false;
+    in property <bool> interactive: true;
+    in property <bool> fade-on: true;
+    in property <float> stage-scale: 1.0;
+    callback clicked();
+    callback scrolled(PointerScrollEvent) -> EventResult;
+
+    property <float> alpha: root.shown ? 1.0 : 0.0;
+    property <bool> hovered: root.shown && root.interactive && touch.has-hover;
+    property <length> grow: self.hovered ? 2px : 0px;
+    animate alpha {
+        duration: 180ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+        enabled: root.fade-on;
+    }
+    animate grow { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    width: 40px;
+    height: 40px;
+    opacity: self.alpha * root.stage-scale;
+    visible: self.alpha > 0.01;
+    background: #00000000;
+
+    Rectangle {
+        x: -parent.grow;
+        y: -parent.grow;
+        width: parent.width + 2 * parent.grow;
+        height: parent.height + 2 * parent.grow;
+        border-radius: (parent.width + 2 * parent.grow) / 2;
+        backdrop-blur: 12px;
+        background: parent.hovered ? #2a2824d9 : #161618c8;
+        border-width: parent.hovered ? 1.5px : 1px;
+        border-color: parent.hovered ? #efe9dee6 : #efe9de52;
+        drop-shadow-blur: 14px;
+        drop-shadow-color: #00000088;
+        drop-shadow-offset-y: 3px;
+        animate background, border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+        Path {
+            x: (parent.width - self.width) / 2 + (root.left-dir ? -1px : 1px);
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            fill: #00000000;
+            stroke: #efe9de;
+            stroke-width: 2.2px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+            commands: root.left-dir ? "M15 6 L9 12 L15 18" : "M9 6 L15 12 L9 18";
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.shown && root.interactive;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        scroll-event(event) => { return root.scrolled(event); }
+    }
+}
+
 component ArtThumbCard inherits Rectangle {
     in property <ArtItem> item;
     in property <int> tab: 0;
@@ -352,8 +416,14 @@ export component MainWindow inherits Window {
         ? 0px
         : -max(0px, (root.cards.length - 2 - root.selected) * root.stride + root.tile - root.rail-span);
     property <length> max-scroll: root.cards.length <= 1 ? 0px : root.selected * root.stride;
-    property <length> rail-shift: -root.selected * root.stride
-        + clamp(root.scroll-target, root.min-scroll, root.max-scroll);
+    property <length> clamped-scroll: clamp(root.scroll-target, root.min-scroll, root.max-scroll);
+    property <length> rail-shift: -root.selected * root.stride + root.clamped-scroll;
+    out property <bool> show-rail-left: root.cards.length > 1 && root.clamped-scroll < -1px;
+    out property <bool> show-rail-right: root.cards.length > 1
+        && (root.selected < root.cards.length - 1 || root.clamped-scroll > 0px)
+        && ((root.cards.length - 2 - root.selected) * root.stride + root.clamped-scroll + root.tile > root.rail-span + 1px);
+    property <length> rail-pad-left: root.show-rail-left ? 0px : 8px;
+    property <length> rail-pad-right: root.show-rail-right ? 0px : 8px;
     property <int> hovered-index: -1;
     property <string> hovered-title: "";
     property <bool> previewing-hover: root.hovered-index >= 0
@@ -416,9 +486,22 @@ export component MainWindow inherits Window {
         }
         root.scrolling = true;
         let step = abs(raw) >= 50px ? (raw * 3.0) : (raw * 1.6);
-        let base = clamp(root.scroll-target, root.min-scroll, root.max-scroll);
+        let base = root.clamped-scroll;
         root.scroll-target = clamp(base + step, root.min-scroll, root.max-scroll);
         return accept;
+    }
+
+    function step-rail(dir: int) {
+        if (root.mode != 0 || root.cards.length <= 1) {
+            return;
+        }
+        root.scrolling = false;
+        let base = root.clamped-scroll;
+        if (dir > 0) {
+            root.scroll-target = clamp(base - 3 * root.stride, root.min-scroll, root.max-scroll);
+        } else {
+            root.scroll-target = clamp(min(0px, base + 3 * root.stride), root.min-scroll, root.max-scroll);
+        }
     }
 
     changed selected => {
@@ -668,9 +751,9 @@ export component MainWindow inherits Window {
     }
 
     if root.cards.length > 1: rail := Rectangle {
-        x: root.rail-x - 8px;
+        x: root.rail-x - root.rail-pad-left;
         y: root.shelf-y;
-        width: parent.width - self.x;
+        width: max(0px, parent.width - 32px + root.rail-pad-right - self.x);
         height: root.shelf-h;
         opacity: root.draft-stage ? 0.22 : 1.0;
         clip: true;
@@ -678,25 +761,32 @@ export component MainWindow inherits Window {
             property <bool> picked: index == root.selected;
             property <bool> in-rail: !self.picked && (index > root.selected || root.scroll-target > 0px);
             property <float> presence: self.in-rail ? 1.0 : 0.0;
-            property <bool> hovered: self.in-rail && root.mode == 0 && card-touch.has-hover;
-            property <length> grow: self.hovered ? 5px : 0px;
-            property <length> fade-shrink: (1.0 - self.presence) * 5px;
-            property <length> delta: self.grow - self.fade-shrink;
             property <int> slot: !self.in-rail
                 ? (index < root.prev-selected ? index : max(0, index - 1))
                 : (index < root.selected ? index : (index - 1));
+            property <length> rel-x: slot * root.stride + root.rail-shift;
+            property <length> vis-left: max(0px, self.rel-x);
+            property <length> vis-right: min(root.rail-span, self.rel-x + root.tile);
+            property <length> vis-w: clamp(self.vis-right - self.vis-left, 0px, root.tile);
+            property <float> edge-alpha: self.vis-w >= root.tile - 0.5px
+                ? 1.0
+                : clamp(0.15 + 0.75 * (self.vis-w / root.tile), 0.0, 0.9);
+            property <bool> hovered: self.in-rail && root.mode == 0 && card-touch.has-hover;
+            property <length> grow: (self.hovered && self.vis-w >= root.tile * 0.75) ? 5px : 0px;
+            property <length> fade-shrink: (1.0 - self.presence) * 5px;
+            property <length> delta: self.grow - self.fade-shrink;
             animate grow { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
             animate presence {
                 duration: self.in-rail ? 220ms : 180ms;
                 easing: cubic-bezier(0.22, 1, 0.36, 1);
                 enabled: root.rail-fade-on;
             }
-            x: 8px + slot * root.stride + root.rail-shift;
+            x: root.rail-pad-left + self.rel-x;
             y: root.row-pad;
             z: self.hovered ? 5 : 0;
             width: root.tile;
             height: root.tile;
-            opacity: self.presence;
+            opacity: self.presence * self.edge-alpha;
             visible: self.presence > 0.01
                 && self.x + self.width >= -24px
                 && self.x <= rail.width + 24px;
@@ -710,7 +800,9 @@ export component MainWindow inherits Window {
                 border-radius: card-slot.hovered ? 16px : 14px;
                 background: #19191b;
                 drop-shadow-blur: card-slot.hovered ? 20px : 12px;
-                drop-shadow-color: card-slot.hovered ? #000000a6 : #00000066;
+                drop-shadow-color: card-slot.vis-w < root.tile - 0.5px
+                    ? #00000026
+                    : (card-slot.hovered ? #000000a6 : #00000066);
                 drop-shadow-offset-y: card-slot.hovered ? 6px : 4px;
 
                 CardFace {
@@ -751,6 +843,30 @@ export component MainWindow inherits Window {
                 }
             }
         }
+    }
+
+    if root.cards.length > 1: RailArrow {
+        x: root.rail-x + 4px;
+        y: root.tile-top + (root.tile - self.height) / 2;
+        left-dir: true;
+        shown: root.show-rail-left;
+        interactive: root.mode == 0 && !root.draft-stage;
+        fade-on: root.rail-fade-on;
+        stage-scale: root.draft-stage ? 0.22 : 1.0;
+        clicked => { root.step-rail(-1); }
+        scrolled(event) => { return root.handle-row-scroll(event); }
+    }
+
+    if root.cards.length > 1: RailArrow {
+        x: parent.width - 32px - self.width;
+        y: root.tile-top + (root.tile - self.height) / 2;
+        left-dir: false;
+        shown: root.show-rail-right;
+        interactive: root.mode == 0 && !root.draft-stage;
+        fade-on: root.rail-fade-on;
+        stage-scale: root.draft-stage ? 0.22 : 1.0;
+        clicked => { root.step-rail(1); }
+        scrolled(event) => { return root.handle-row-scroll(event); }
     }
 
     if root.cards.length > 0 || root.draft-stage: Text {
