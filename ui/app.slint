@@ -1,4 +1,4 @@
-import { ComboBox, LineEdit, Switch } from "std-widgets.slint";
+import { ComboBox, LineEdit, ScrollView, Switch } from "std-widgets.slint";
 
 export struct GameCard {
     id: string,
@@ -7,6 +7,15 @@ export struct GameCard {
     cover: image,
     has-cover: bool,
     locked: bool,
+}
+
+export struct ArtItem {
+    key: string,
+    badge: string,
+    detail: string,
+    source-code: int,
+    thumb: image,
+    has-thumb: bool,
 }
 
 component CardFace inherits Rectangle {
@@ -149,6 +158,86 @@ component Keycap inherits Rectangle {
     if root.interactive: TouchArea { clicked => { root.clicked(); } }
 }
 
+component ArtThumbCard inherits Rectangle {
+    in property <ArtItem> item;
+    in property <int> tab: 0;
+    in property <bool> picked: false;
+    callback clicked();
+
+    border-radius: 12px;
+    background: root.picked ? #292826 : (touch.has-hover ? #232326 : #1b1b1e);
+    border-width: root.picked ? 2px : 1px;
+    border-color: root.picked ? #efe9de : (touch.has-hover ? #efe9de40 : #efe9de14);
+    animate background, border-color { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    VerticalLayout {
+        padding: 6px;
+        spacing: 4px;
+
+        Rectangle {
+            vertical-stretch: 1;
+            border-radius: 8px;
+            clip: true;
+            background: root.tab == 2 ? #232328 : #141416;
+
+            if root.item.has-thumb && root.tab != 2: Image {
+                width: 100%;
+                height: 100%;
+                source: root.item.thumb;
+                image-fit: cover;
+            }
+            if root.item.has-thumb && root.tab == 2: Image {
+                x: 8px;
+                y: 24px;
+                width: parent.width - 16px;
+                height: max(16px, parent.height - 30px);
+                source: root.item.thumb;
+                image-fit: contain;
+            }
+
+            Rectangle {
+                x: 6px;
+                y: 6px;
+                height: 18px;
+                width: src-text.preferred-width + 12px;
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: #ffffff24;
+                background: root.item.source-code == 1 ? #16293be8
+                    : root.item.source-code == 2 ? #163020e8
+                    : root.item.source-code == 3 ? #382618e8
+                    : #222226e8;
+                src-text := Text {
+                    width: 100%;
+                    height: 100%;
+                    text: root.item.badge;
+                    color: #efe9de;
+                    font-size: 10px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Text {
+            height: 15px;
+            width: 100%;
+            text: root.item.detail;
+            color: #bcb5a8;
+            font-size: 10px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component MainWindow inherits Window {
     preferred-width: 1360px;
     preferred-height: 800px;
@@ -192,15 +281,34 @@ export component MainWindow inherits Window {
     in-out property <string> new-path: "";
     in-out property <string> edit-sgdb-key: "";
     in-out property <bool> edit-sgdb-nsfw: false;
+    in-out property <bool> draft-stage: false;
+    in-out property <GameCard> draft-card;
+    in-out property <string> art-query: "";
+    in-out property <int> art-tab: 0;
+    in-out property <int> art-source-filter: 0;
+    in-out property <int> art-choice-mode: 0;
+    in-out property <string> art-picked-key: "";
+    in-out property <[ArtItem]> art-items;
+    in-out property <bool> art-loading: false;
+    in-out property <bool> has-sgdb-key: false;
 
     callback request-options();
     callback request-add();
     callback request-settings();
+    callback request-visuals();
     callback close-panel();
     callback save-options();
     callback save-settings();
+    callback save-visuals();
     callback confirm-add();
     callback pick-exe();
+    callback edit-new-title(string);
+    callback search-art();
+    callback pick-art-tab(int);
+    callback pick-art-source(int);
+    callback pick-art-mode(int);
+    callback pick-art-item(int);
+    callback pick-local-art();
     callback play();
     callback create-shortcut();
     callback winecfg();
@@ -252,7 +360,7 @@ export component MainWindow inherits Window {
         && root.hovered-index < root.cards.length
         && root.hovered-index != root.selected
         && root.hovered-title != "";
-    property <bool> has-shots: root.cards.length > 0 && root.current-shots.length > 0;
+    property <bool> has-shots: !root.draft-stage && root.cards.length > 0 && root.current-shots.length > 0;
     property <length> shot-gap: 16px;
     property <length> shot-w: (root.width - 64px - 3 * root.shot-gap) / 4;
     property <length> shot-h: min(root.shot-w * 9 / 16, root.height * 0.24);
@@ -361,6 +469,64 @@ export component MainWindow inherits Window {
         }
     }
 
+    changed mode => {
+        if (root.mode == 0) {
+            keys.focus();
+        }
+    }
+
+    keys := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+
+        capture-key-pressed(event) => {
+            if event.text == Key.F11 {
+                root.toggle-fullscreen();
+                accept
+            } else if event.text == Key.Escape && root.mode != 0 {
+                root.close-panel();
+                accept
+            } else {
+                reject
+            }
+        }
+
+        key-pressed(event) => {
+            if root.mode == 3 && event.text == Key.Return {
+                root.close-panel();
+                accept
+            } else if root.mode != 0 {
+                reject
+            } else if event.text == Key.LeftArrow {
+                root.scroll-target = 0px;
+                root.select(root.selected - 1);
+                accept
+            } else if event.text == Key.RightArrow {
+                root.scroll-target = 0px;
+                root.select(root.selected + 1);
+                accept
+            } else if event.text == Key.Return {
+                root.play();
+                accept
+            } else if event.text == "o" || event.text == "O" {
+                root.request-options();
+                accept
+            } else if event.text == "v" || event.text == "V" {
+                root.request-visuals();
+                accept
+            } else if event.text == "q" || event.text == "Q" {
+                root.step-filter(-1);
+                accept
+            } else if event.text == "e" || event.text == "E" {
+                root.step-filter(1);
+                accept
+            } else {
+                reject
+            }
+        }
+
     if root.prev-has-hero && root.hero-fade < 0.999: Image {
         x: 0px;
         y: 0px;
@@ -422,7 +588,7 @@ export component MainWindow inherits Window {
         add-touch := TouchArea { clicked => { root.request-add(); } }
     }
 
-    if root.cards.length == 0: VerticalLayout {
+    if root.cards.length == 0 && !root.draft-stage: VerticalLayout {
         y: (parent.height - self.height) / 2;
         width: 100%;
         height: self.preferred-height;
@@ -442,7 +608,7 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.cards.length > 0: TouchArea {
+    if root.cards.length > 0 && !root.draft-stage: TouchArea {
         x: root.focus-x;
         y: root.shelf-y;
         width: parent.width - self.x;
@@ -450,8 +616,10 @@ export component MainWindow inherits Window {
         scroll-event(event) => { return root.handle-row-scroll(event); }
     }
 
-    if root.cards.length > 0: active-card := Rectangle {
-        property <GameCard> item: root.cards[clamp(root.selected, 0, root.cards.length - 1)];
+    if root.cards.length > 0 || root.draft-stage: active-card := Rectangle {
+        property <GameCard> item: root.draft-stage
+            ? root.draft-card
+            : root.cards[clamp(root.selected, 0, root.cards.length - 1)];
         property <length> arrive-inset: (1.0 - root.active-fade) * 3.5px;
         x: root.focus-x;
         y: root.tile-top;
@@ -504,6 +672,7 @@ export component MainWindow inherits Window {
         y: root.shelf-y;
         width: parent.width - self.x;
         height: root.shelf-h;
+        opacity: root.draft-stage ? 0.22 : 1.0;
         clip: true;
         for card[index] in root.cards: card-slot := Rectangle {
             property <bool> picked: index == root.selected;
@@ -584,12 +753,12 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.cards.length > 0: Text {
+    if root.cards.length > 0 || root.draft-stage: Text {
         x: root.rail-x;
         y: root.tile-top + root.tile + 12px;
         width: parent.width - self.x - 32px;
-        text: root.previewing-hover ? root.hovered-title : root.current-title;
-        color: root.previewing-hover ? root.secondary : root.ink;
+        text: (!root.draft-stage && root.previewing-hover) ? root.hovered-title : root.current-title;
+        color: (!root.draft-stage && root.previewing-hover) ? root.secondary : root.ink;
         font-size: 15px;
         font-weight: 500;
         overflow: elide;
@@ -671,7 +840,7 @@ export component MainWindow inherits Window {
         font-weight: 500;
     }
 
-    if root.cards.length > 0: left-stage := VerticalLayout {
+    if root.cards.length > 0 || root.draft-stage: left-stage := VerticalLayout {
         x: 32px;
         y: root.stage-bottom - self.height;
         width: 620px;
@@ -700,7 +869,7 @@ export component MainWindow inherits Window {
             overflow: elide;
         }
 
-        HorizontalLayout {
+        if !root.draft-stage: HorizontalLayout {
             spacing: 12px;
             alignment: start;
             StageButton {
@@ -721,7 +890,7 @@ export component MainWindow inherits Window {
             }
         }
 
-        HorizontalLayout {
+        if !root.draft-stage: HorizontalLayout {
             spacing: 28px;
             alignment: start;
             VerticalLayout {
@@ -746,7 +915,7 @@ export component MainWindow inherits Window {
             }
         }
 
-        if root.current-genres.length > 0: HorizontalLayout {
+        if !root.draft-stage && root.current-genres.length > 0: HorizontalLayout {
             height: 24px;
             spacing: 8px;
             alignment: start;
@@ -828,6 +997,9 @@ export component MainWindow inherits Window {
         height: 20px;
         spacing: 8px;
         alignment: end;
+        Keycap { label: "V"; }
+        Text { text: @tr("Artwork"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+        Rectangle { width: 12px; }
         Keycap { label: "O"; }
         Text { text: @tr("Options"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
         Rectangle { width: 12px; }
@@ -835,37 +1007,20 @@ export component MainWindow inherits Window {
         Text { text: @tr("Play"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
     }
 
-    if root.notice != 0: Rectangle {
-        y: 52px;
-        height: 32px;
-        x: (parent.width - self.width) / 2;
-        width: notice-label.preferred-width + 32px;
-        background: #efe9de;
-        border-radius: 8px;
-        notice-label := Text {
-            x: 16px;
-            text: root.notice == 1 ? @tr("This Proton was not found.")
-                : root.notice == 2 ? @tr("umu-run is not installed.")
-                : root.notice == 3 ? @tr("Could not start the game.")
-                : root.notice == 4 ? @tr("Shortcut created.")
-                : root.notice == 5 ? @tr("The game file is not available.")
-                : root.notice == 6 ? @tr("Could not write the shortcut.")
-                : root.notice == 7 ? @tr("Choose the game file first.")
-                : root.notice == 8 ? @tr("Could not create the prefix.")
-                : "";
-            color: #19191b;
-            font-size: 13px;
-            vertical-alignment: center;
-        }
-    }
-
-    if root.mode != 0: Rectangle {
+    if root.mode == 1 || root.mode == 3 || root.mode == 4: Rectangle {
         x: 0px;
         y: 0px;
         width: 100%;
         height: 100%;
         background: #0b0c0fe0;
         TouchArea { clicked => { root.close-panel(); } }
+    }
+
+    if root.mode == 2 || root.mode == 5: TouchArea {
+        x: 0px;
+        y: 0px;
+        width: max(0px, parent.width - 472px);
+        height: 100%;
     }
 
     if root.mode == 3: Rectangle {
@@ -970,6 +1125,10 @@ export component MainWindow inherits Window {
             HorizontalLayout {
                 spacing: 8px;
                 DialogButton {
+                    label: @tr("Artwork…");
+                    clicked => { root.request-visuals(); }
+                }
+                DialogButton {
                     label: @tr("Create a shortcut");
                     clicked => { root.create-shortcut(); }
                 }
@@ -984,46 +1143,215 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.mode == 2: Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: 520px;
-        height: add-body.preferred-height;
-        background: #19191b;
-        border-radius: 16px;
+    if root.mode == 2 || root.mode == 5: side-panel := Rectangle {
+        property <int> cols: root.art-tab == 0 ? 3 : 2;
+        property <length> cell-gap: 10px;
+        property <length> cell-w: root.art-tab == 0 ? 132px : 203px;
+        property <length> cell-h: root.art-tab == 0 ? 152px : (root.art-tab == 1 ? 140px : 120px);
+        property <int> row-count: floor((root.art-items.length + self.cols - 1) / self.cols);
+
+        x: parent.width - self.width;
+        y: 0px;
+        width: 472px;
+        height: 100%;
+        background: #151517f2;
+        backdrop-blur: 18px;
         border-width: 1px;
         border-color: #ffffff14;
         TouchArea {}
-        add-body := VerticalLayout {
-            padding: 24px;
-            spacing: 16px;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
             Text {
-                text: @tr("Add a game");
+                text: root.mode == 2 ? @tr("Add a game") : @tr("Artwork");
                 color: root.ink;
-                font-size: 24px;
+                font-size: 22px;
                 font-weight: 500;
             }
-            Text { text: @tr("Title"); color: root.secondary; font-size: 13px; }
-            LineEdit {
-                text: root.new-title;
-                edited(text) => { root.new-title = text; }
+
+            if root.mode == 2: VerticalLayout {
+                spacing: 8px;
+                Text { text: @tr("Game file"); color: root.secondary; font-size: 12px; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 40px;
+                        border-radius: 10px;
+                        background: #202023;
+                        border-width: 1px;
+                        border-color: #efe9de14;
+                        Text {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            height: 100%;
+                            text: root.new-path == "" ? @tr("Choose a file") : root.new-path;
+                            color: root.new-path == "" ? root.muted : root.ink;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    DialogButton {
+                        label: @tr("Choose a file");
+                        clicked => { root.pick-exe(); }
+                    }
+                }
+                Text { text: @tr("Title"); color: root.secondary; font-size: 12px; }
+                LineEdit {
+                    text: root.new-title;
+                    edited(text) => { root.edit-new-title(text); }
+                }
             }
-            Text { text: @tr("Game file"); color: root.secondary; font-size: 13px; }
-            Text {
-                text: root.new-path == "" ? @tr("Choose a file") : root.new-path;
-                color: root.ink;
-                font-size: 14px;
-                overflow: elide;
+
+            VerticalLayout {
+                spacing: 6px;
+                Text { text: @tr("Search artwork"); color: root.secondary; font-size: 12px; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text: root.art-query;
+                        edited(text) => { root.art-query = text; }
+                        accepted => { root.search-art(); }
+                    }
+                    DialogButton {
+                        label: @tr("Search");
+                        clicked => { root.search-art(); }
+                    }
+                }
             }
+
             HorizontalLayout {
                 spacing: 8px;
-                DialogButton { label: @tr("Choose a file"); clicked => { root.pick-exe(); } }
+                alignment: start;
+                Chip {
+                    label: @tr("Icon");
+                    active: root.art-tab == 0;
+                    clicked => { root.pick-art-tab(0); }
+                }
+                Chip {
+                    label: @tr("Background");
+                    active: root.art-tab == 1;
+                    clicked => { root.pick-art-tab(1); }
+                }
+                Chip {
+                    label: @tr("Logo");
+                    active: root.art-tab == 2;
+                    clicked => { root.pick-art-tab(2); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Chip {
+                    label: @tr("All");
+                    active: root.art-source-filter == 0;
+                    clicked => { root.pick-art-source(0); }
+                }
+                Chip {
+                    label: "Steam";
+                    active: root.art-source-filter == 1;
+                    clicked => { root.pick-art-source(1); }
+                }
+                Chip {
+                    label: "Xbox";
+                    active: root.art-source-filter == 2;
+                    clicked => { root.pick-art-source(2); }
+                }
+                Chip {
+                    label: "SteamGridDB";
+                    active: root.art-source-filter == 3;
+                    clicked => { root.pick-art-source(3); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Chip {
+                    label: @tr("Automatic");
+                    active: root.art-choice-mode == 0;
+                    clicked => { root.pick-art-mode(0); }
+                }
+                Chip {
+                    label: @tr("None");
+                    active: root.art-choice-mode == 2;
+                    clicked => { root.pick-art-mode(2); }
+                }
                 Rectangle { horizontal-stretch: 1; }
-                DialogButton { label: @tr("Close"); clicked => { root.close-panel(); } }
+                Chip {
+                    label: @tr("Local file…");
+                    active: false;
+                    clicked => { root.pick-local-art(); }
+                }
+            }
+
+            if root.art-source-filter == 3 && !root.has-sgdb-key: Text {
+                text: @tr("Add a SteamGridDB API key in Settings (⚙) to unlock this source.");
+                color: #e0b48a;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                content-width: 416px;
+                content-height: max(120px, side-panel.row-count * (side-panel.cell-h + side-panel.cell-gap));
+
+                if root.art-loading && root.art-items.length == 0: Text {
+                    x: 0px;
+                    y: 36px;
+                    width: 416px;
+                    text: @tr("Searching artwork…");
+                    color: root.muted;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                }
+
+                if !root.art-loading && root.art-items.length == 0: Text {
+                    x: 0px;
+                    y: 36px;
+                    width: 416px;
+                    text: @tr("No artwork found for this filter.");
+                    color: root.muted;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                }
+
+                for item[idx] in root.art-items: ArtThumbCard {
+                    x: mod(idx, side-panel.cols) * (side-panel.cell-w + side-panel.cell-gap);
+                    y: floor(idx / side-panel.cols) * (side-panel.cell-h + side-panel.cell-gap);
+                    width: side-panel.cell-w;
+                    height: side-panel.cell-h;
+                    item: item;
+                    tab: root.art-tab;
+                    picked: root.art-picked-key != "" && item.key == root.art-picked-key;
+                    clicked => { root.pick-art-item(idx); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; }
                 DialogButton {
-                    label: @tr("Add");
+                    label: @tr("Close");
+                    clicked => { root.close-panel(); }
+                }
+                DialogButton {
+                    label: root.mode == 2 ? @tr("Add") : @tr("Save");
                     primary: true;
-                    clicked => { root.confirm-add(); }
+                    clicked => {
+                        if (root.mode == 2) {
+                            root.confirm-add();
+                        } else {
+                            root.save-visuals();
+                        }
+                    }
                 }
             }
         }
@@ -1087,45 +1415,29 @@ export component MainWindow inherits Window {
         }
     }
 
-    keys := FocusScope {
-        key-pressed(event) => {
-            if event.text == Key.F11 {
-                root.toggle-fullscreen();
-                accept
-            } else if event.text == Key.Escape {
-                if root.mode != 0 {
-                    root.close-panel();
-                }
-                accept
-            } else if root.mode == 3 && event.text == Key.Return {
-                root.close-panel();
-                accept
-            } else if root.mode != 0 {
-                reject
-            } else if event.text == Key.LeftArrow {
-                root.scroll-target = 0px;
-                root.select(root.selected - 1);
-                accept
-            } else if event.text == Key.RightArrow {
-                root.scroll-target = 0px;
-                root.select(root.selected + 1);
-                accept
-            } else if event.text == Key.Return {
-                root.play();
-                accept
-            } else if event.text == "o" || event.text == "O" {
-                root.request-options();
-                accept
-            } else if event.text == "q" || event.text == "Q" {
-                root.step-filter(-1);
-                accept
-            } else if event.text == "e" || event.text == "E" {
-                root.step-filter(1);
-                accept
-            } else {
-                reject
-            }
+    if root.notice != 0: Rectangle {
+        y: 52px;
+        height: 32px;
+        x: (parent.width - self.width) / 2;
+        width: notice-label.preferred-width + 32px;
+        background: #efe9de;
+        border-radius: 8px;
+        notice-label := Text {
+            x: 16px;
+            text: root.notice == 1 ? @tr("This Proton was not found.")
+                : root.notice == 2 ? @tr("umu-run is not installed.")
+                : root.notice == 3 ? @tr("Could not start the game.")
+                : root.notice == 4 ? @tr("Shortcut created.")
+                : root.notice == 5 ? @tr("The game file is not available.")
+                : root.notice == 6 ? @tr("Could not write the shortcut.")
+                : root.notice == 7 ? @tr("Choose the game file first.")
+                : root.notice == 8 ? @tr("Could not create the prefix.")
+                : "";
+            color: #19191b;
+            font-size: 13px;
+            vertical-alignment: center;
         }
+    }
     }
 
     init => { keys.focus(); }

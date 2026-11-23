@@ -5,13 +5,88 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::model::{AppSettings, Game, GameKind, Library};
+use crate::model::{AppSettings, ArtMode, Game, GameKind, Library};
 
 const MIN_WIDTH: u32 = 1280;
 const MIN_HEIGHT: u32 = 720;
 const SHARP_WIDTH: u32 = 1920;
 const MIN_TILE_EDGE: u32 = 128;
 const TILE_SAVE_EDGE: u32 = 256;
+pub const MAX_CANDIDATES_PER_SLOT: usize = 18;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArtSlot {
+    Tile,
+    Banner,
+    Logo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArtSource {
+    Current,
+    Steam,
+    Xbox,
+    SteamGridDb,
+    Local,
+}
+
+impl ArtSource {
+    pub fn badge(self) -> &'static str {
+        match self {
+            Self::Current => "Actuel",
+            Self::Steam => "Steam",
+            Self::Xbox => "Xbox",
+            Self::SteamGridDb => "SteamGridDB",
+            Self::Local => "Local",
+        }
+    }
+
+    pub fn filter_code(self) -> i32 {
+        match self {
+            Self::Steam => 1,
+            Self::Xbox => 2,
+            Self::SteamGridDb => 3,
+            Self::Current | Self::Local => 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ArtCandidate {
+    pub key: String,
+    pub slot: ArtSlot,
+    pub source: ArtSource,
+    pub badge: String,
+    pub detail: String,
+    pub thumb_url: String,
+    pub full_url: String,
+    pub is_local: bool,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct ArtCatalog {
+    pub tiles: Vec<ArtCandidate>,
+    pub banners: Vec<ArtCandidate>,
+    pub logos: Vec<ArtCandidate>,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct CurrentArtPaths {
+    pub tile: String,
+    pub banner: String,
+    pub logo: String,
+    pub local_icon: String,
+}
+
+#[derive(Clone)]
+pub enum PreparedArt {
+    Tile {
+        source_rgba: RawPixels,
+        stage_thumb: RawPixels,
+    },
+    Banner(RawPixels),
+    Logo(RawPixels),
+}
 
 struct Candidate {
     url: String,
@@ -55,9 +130,9 @@ pub fn jobs(library: &Library) -> Vec<MetadataJob> {
         .games
         .iter()
         .filter_map(|game| {
-            let need_tile = !tile_art_is_ready(&game.cover);
-            let need_banner = !banner_is_ready(&game.banner);
-            let need_logo = !logo_is_ready(&game.logo);
+            let need_tile = game.cover_mode == ArtMode::Auto && !tile_art_is_ready(&game.cover);
+            let need_banner = game.banner_mode == ArtMode::Auto && !banner_is_ready(&game.banner);
+            let need_logo = game.logo_mode == ArtMode::Auto && !logo_is_ready(&game.logo);
             let need_meta = game.genres.is_empty() && game.release_year.is_empty();
             let need_shots = !shots_are_ready(&game.screenshots);
             if !(need_tile || need_banner || need_logo || need_meta || need_shots) {
@@ -84,7 +159,7 @@ pub fn upgrade_local_tiles(library: &mut Library, artwork_dir: &Path) -> bool {
     }
     let mut changed = false;
     for game in &mut library.games {
-        if tile_art_is_ready(&game.cover) || game.icon.is_empty() {
+        if game.cover_mode != ArtMode::Auto || tile_art_is_ready(&game.cover) || game.icon.is_empty() {
             continue;
         }
         let Some(bytes) = fs::read(&game.icon).ok() else {
@@ -163,13 +238,31 @@ pub fn fetch_metadata(
     let xbox_doc = xbox_slot.as_ref().and_then(Option::as_ref);
 
     if job.need_banner {
-        out.banner = save_best_banner(&job.id, app_id.as_deref(), steam_data.as_ref(), xbox_doc, artwork_dir);
+        out.banner = save_best_banner(
+            &job.id,
+            &job.title,
+            app_id.as_deref(),
+            steam_data.as_ref(),
+            xbox_doc,
+            steam_cache_dir,
+            &mut steamcmd_slot,
+            lang,
+            settings,
+            artwork_dir,
+        );
     }
 
     if job.need_logo {
-        if let Some(ref id) = app_id {
-            out.logo = fetch_steam_logo(&job.id, id, lang, artwork_dir, steam_cache_dir, &mut steamcmd_slot);
-        }
+        out.logo = fetch_best_logo(
+            &job.id,
+            &job.title,
+            app_id.as_deref(),
+            lang,
+            artwork_dir,
+            steam_cache_dir,
+            &mut steamcmd_slot,
+            settings,
+        );
     }
 
     if job.need_meta {
@@ -200,24 +293,26 @@ pub fn remember_metadata(library: &mut Library, id: &str, fetched: FetchedMetada
     };
     let mut changed = false;
     if let Some(path) = fetched.tile {
-        let path_str = path.to_string_lossy().into_owned();
-        if game.cover != path_str {
-            game.cover = path_str.clone();
-            changed = true;
-        }
-        if !tile_art_is_ready(&game.icon) {
-            game.icon = path_str;
-            changed = true;
+        if game.cover_mode == ArtMode::Auto {
+            let path_str = path.to_string_lossy().into_owned();
+            if game.cover != path_str {
+                game.cover = path_str.clone();
+                changed = true;
+            }
+            if !tile_art_is_ready(&game.icon) {
+                game.icon = path_str;
+                changed = true;
+            }
         }
     }
     if let Some(path) = fetched.banner {
-        if !banner_is_ready(&game.banner) {
+        if game.banner_mode == ArtMode::Auto && !banner_is_ready(&game.banner) {
             game.banner = path.to_string_lossy().into_owned();
             changed = true;
         }
     }
     if let Some(path) = fetched.logo {
-        if !logo_is_ready(&game.logo) {
+        if game.logo_mode == ArtMode::Auto && !logo_is_ready(&game.logo) {
             game.logo = path.to_string_lossy().into_owned();
             changed = true;
         }
@@ -243,31 +338,92 @@ pub fn remember_metadata(library: &mut Library, id: &str, fetched: FetchedMetada
 
 fn save_best_banner(
     id: &str,
+    title: &str,
     app_id: Option<&str>,
     steam_data: Option<&Value>,
     xbox_doc: Option<&Value>,
+    steam_cache_dir: Option<&Path>,
+    steamcmd_slot: &mut Option<Option<Value>>,
+    lang: &str,
+    settings: &AppSettings,
     artwork_dir: &Path,
 ) -> Option<PathBuf> {
+    // 0. Local Steam cache `library_hero` if already on disk
+    if let (Some(cache_root), Some(aid)) = (steam_cache_dir, app_id) {
+        if let Some(cached_path) =
+            read_cached_steam_file(&cache_root.join(aid), &["library_hero_2x.jpg", "library_hero.jpg"])
+        {
+            if let Ok(bytes) = fs::read(&cached_path) {
+                if tile_dimensions(&bytes).is_some_and(|(w, h)| art_is_usable(w, h, true)) {
+                    let dest = artwork_dir.join(format!("{id}-background.{}", extension(&bytes)));
+                    if fs::write(&dest, &bytes).is_ok() {
+                        return Some(dest);
+                    }
+                }
+            }
+        }
+    }
+
     let mut candidates = Vec::new();
+
+    // 1. Official Steam `library_hero` (CDN + steamcmd hashed path)
+    if let Some(aid) = app_id {
+        for name in ["library_hero_2x.jpg", "library_hero.jpg"] {
+            candidates.push(Candidate {
+                url: format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/{name}"),
+                allow_wide: true,
+                rank: 0,
+            });
+        }
+        if let Some(info) = fetch_steamcmd_info(aid, steamcmd_slot) {
+            for rel in extract_steamcmd_asset_rels(info, aid, "library_hero", lang) {
+                candidates.push(Candidate {
+                    url: format!("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/{rel}"),
+                    allow_wide: true,
+                    rank: 0,
+                });
+            }
+        }
+    }
+
+    // 2. Official Xbox PC `SuperHeroArt` / `TitledHeroArt` (and screenshots at rank 5)
     if let Some(doc) = xbox_doc {
         let mut heroes = Vec::new();
         let mut shots = Vec::new();
         collect_xbox(doc, &mut heroes, &mut shots);
-        candidates.extend(heroes);
-        candidates.extend(shots);
+        for mut h in heroes {
+            let sep = if h.url.contains('?') { '&' } else { '?' };
+            h.url = format!("{}{sep}w=1920&h=1080&q=90", h.url);
+            h.rank += 1; // rank 1 = SuperHeroArt, rank 2 = TitledHeroArt
+            candidates.push(h);
+        }
+        for mut s in shots {
+            let sep = if s.url.contains('?') { '&' } else { '?' };
+            s.url = format!("{}{sep}w=1920&h=1080&q=90", s.url);
+            s.rank = 5;
+            candidates.push(s);
+        }
     }
+
+    // 3. Steam `background_raw` (rank 3) and `screenshots` (rank 5)
     if let Some(data) = steam_data {
         candidates.extend(steam_candidates_from_data(data));
     }
-    if let Some(app_id) = app_id {
-        for name in ["library_hero_2x.jpg", "library_hero.jpg"] {
+
+    // 4. SteamGridDB `heroes` (rank 4) when API key is configured
+    let token = settings.steamgriddb_api_key.trim();
+    if !token.is_empty() {
+        for (_, full_url, _, _) in
+            fetch_steamgriddb_candidates(title, app_id, token, settings.steamgriddb_nsfw, "heroes", "", 6)
+        {
             candidates.push(Candidate {
-                url: format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{app_id}/{name}"),
+                url: full_url,
                 allow_wide: true,
                 rank: 4,
             });
         }
     }
+
     if candidates.is_empty() {
         return None;
     }
@@ -276,7 +432,7 @@ fn save_best_banner(
         let Some(bytes) = get_bytes(&candidate.url) else {
             continue;
         };
-        let Some((width, height)) = image_size(&bytes) else {
+        let Some((width, height)) = tile_dimensions(&bytes) else {
             continue;
         };
         if !art_is_usable(width, height, candidate.allow_wide) {
@@ -492,54 +648,163 @@ fn extract_sgdb_asset_urls(resp: &Value, limit: usize) -> Vec<String> {
     urls
 }
 
-fn fetch_steam_logo(
+fn fetch_steamgriddb_candidates(
+    title: &str,
+    app_id: Option<&str>,
+    token: &str,
+    allow_nsfw: bool,
+    endpoint: &str,
+    extra_query: &str,
+    limit: usize,
+) -> Vec<(String, String, u32, u32)> {
+    let nsfw = sgdb_nsfw_param(allow_nsfw);
+    let mut resolved_game_id: Option<String> = None;
+    for step in 0..2 {
+        let target = if step == 0 {
+            let Some(id) = app_id else {
+                continue;
+            };
+            format!("steam/{id}")
+        } else {
+            if resolved_game_id.is_none() {
+                if title.trim().is_empty() {
+                    break;
+                }
+                let search_url = format!(
+                    "https://www.steamgriddb.com/api/v2/search/autocomplete/{}",
+                    encode_path(title)
+                );
+                resolved_game_id = get_json_bearer(&search_url, token)
+                    .and_then(|resp| extract_sgdb_game_id(&resp, title));
+            }
+            let Some(ref gid) = resolved_game_id else {
+                break;
+            };
+            format!("game/{gid}")
+        };
+
+        let url = format!(
+            "https://www.steamgriddb.com/api/v2/{endpoint}/{target}?types=static&humor=false&nsfw={nsfw}{extra_query}"
+        );
+        if let Some(resp) = get_json_bearer(&url, token) {
+            let items = extract_sgdb_items(&resp, limit);
+            if !items.is_empty() {
+                return items;
+            }
+        }
+    }
+    Vec::new()
+}
+
+fn extract_sgdb_items(resp: &Value, limit: usize) -> Vec<(String, String, u32, u32)> {
+    let Some(items) = resp.get("data").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in items {
+        let Some(full) = item.get("url").and_then(Value::as_str).filter(|u| !u.is_empty()) else {
+            continue;
+        };
+        let thumb = item
+            .get("thumb")
+            .and_then(Value::as_str)
+            .filter(|u| !u.is_empty())
+            .unwrap_or(full);
+        let w = item.get("width").and_then(Value::as_u64).unwrap_or(0) as u32;
+        let h = item.get("height").and_then(Value::as_u64).unwrap_or(0) as u32;
+        out.push((thumb.to_string(), full.to_string(), w, h));
+        if out.len() >= limit {
+            break;
+        }
+    }
+    out
+}
+
+fn fetch_best_logo(
     id: &str,
-    app_id: &str,
+    title: &str,
+    app_id: Option<&str>,
     lang: &str,
     artwork_dir: &Path,
     steam_cache_dir: Option<&Path>,
     steamcmd_slot: &mut Option<Option<Value>>,
+    settings: &AppSettings,
 ) -> Option<PathBuf> {
     let dest = artwork_dir.join(format!("{id}-logo.png"));
-    if let Some(cache_root) = steam_cache_dir {
-        if let Some(bytes) = read_cached_steam_logo(&cache_root.join(app_id)) {
-            fs::write(&dest, &bytes).ok()?;
-            return Some(dest);
+    if let Some(aid) = app_id {
+        if let Some(cache_root) = steam_cache_dir {
+            if let Some(bytes) = read_cached_steam_logo(&cache_root.join(aid)) {
+                fs::write(&dest, &bytes).ok()?;
+                return Some(dest);
+            }
+        }
+
+        for url in [
+            format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/logo_2x.png"),
+            format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/logo.png"),
+        ] {
+            if let Some(bytes) = get_bytes(&url).filter(|b| png_has_alpha(b)) {
+                fs::write(&dest, &bytes).ok()?;
+                return Some(dest);
+            }
+        }
+
+        if let Some(info) = fetch_steamcmd_info(aid, steamcmd_slot) {
+            for rel in extract_steamcmd_logo_rels(info, aid, lang) {
+                let url = format!("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/{rel}");
+                if let Some(bytes) = get_bytes(&url).filter(|b| png_has_alpha(b)) {
+                    fs::write(&dest, &bytes).ok()?;
+                    return Some(dest);
+                }
+            }
         }
     }
 
-    let mut urls = vec![
-        format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{app_id}/logo_2x.png"),
-        format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{app_id}/logo.png"),
-    ];
-    for url in urls.drain(..) {
-        if let Some(bytes) = get_bytes(&url).filter(|b| png_has_alpha(b)) {
-            fs::write(&dest, &bytes).ok()?;
-            return Some(dest);
-        }
-    }
-
-    let info = fetch_steamcmd_info(app_id, steamcmd_slot)?;
-    for rel in extract_steamcmd_logo_rels(info, app_id, lang) {
-        let url = format!("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{app_id}/{rel}");
-        if let Some(bytes) = get_bytes(&url).filter(|b| png_has_alpha(b)) {
-            fs::write(&dest, &bytes).ok()?;
-            return Some(dest);
+    let token = settings.steamgriddb_api_key.trim();
+    if !token.is_empty() {
+        for (_, full_url, _, _) in
+            fetch_steamgriddb_candidates(title, app_id, token, settings.steamgriddb_nsfw, "logos", "", 5)
+        {
+            if let Some(bytes) = get_bytes(&full_url) {
+                if save_logo_bytes(&dest, &bytes) {
+                    return Some(dest);
+                }
+            }
         }
     }
     None
 }
 
-fn read_cached_steam_logo(app_cache: &Path) -> Option<Vec<u8>> {
+fn save_logo_bytes(dest: &Path, bytes: &[u8]) -> bool {
+    if png_has_alpha(bytes) {
+        return fs::write(dest, bytes).is_ok();
+    }
+    let Some(img) = decode_best_icon_bytes(bytes) else {
+        return false;
+    };
+    if img.width() < 100 || img.height() < 24 {
+        return false;
+    }
+    let rgba = img.to_rgba8();
+    if !rgba.as_raw().chunks_exact(4).any(|px| px[3] < 245) {
+        return false;
+    }
+    let capped = if rgba.width() > 840 || rgba.height() > 336 {
+        image::DynamicImage::ImageRgba8(rgba).resize(840, 336, image::imageops::FilterType::Lanczos3)
+    } else {
+        image::DynamicImage::ImageRgba8(rgba)
+    };
+    capped.save_with_format(dest, image::ImageFormat::Png).is_ok()
+}
+
+fn read_cached_steam_file(app_cache: &Path, names: &[&str]) -> Option<PathBuf> {
     if !app_cache.is_dir() {
         return None;
     }
-    for name in ["logo_2x.png", "logo.png"] {
+    for name in names {
         let direct = app_cache.join(name);
-        if let Ok(bytes) = fs::read(&direct) {
-            if png_has_alpha(&bytes) {
-                return Some(bytes);
-            }
+        if direct.is_file() {
+            return Some(direct);
         }
     }
     let entries = fs::read_dir(app_cache).ok()?;
@@ -548,32 +813,40 @@ fn read_cached_steam_logo(app_cache: &Path) -> Option<Vec<u8>> {
         if !dir.is_dir() {
             continue;
         }
-        for name in ["logo_2x.png", "logo.png"] {
+        for name in names {
             let candidate = dir.join(name);
-            if let Ok(bytes) = fs::read(&candidate) {
-                if png_has_alpha(&bytes) {
-                    return Some(bytes);
-                }
+            if candidate.is_file() {
+                return Some(candidate);
             }
         }
     }
     None
 }
 
+fn read_cached_steam_logo(app_cache: &Path) -> Option<Vec<u8>> {
+    let path = read_cached_steam_file(app_cache, &["logo_2x.png", "logo.png"])?;
+    let bytes = fs::read(path).ok()?;
+    png_has_alpha(&bytes).then_some(bytes)
+}
+
 fn extract_steamcmd_logo_rels(info: &Value, app_id: &str, lang: &str) -> Vec<String> {
-    let Some(logo) = info
+    extract_steamcmd_asset_rels(info, app_id, "library_logo", lang)
+}
+
+fn extract_steamcmd_asset_rels(info: &Value, app_id: &str, asset_key: &str, lang: &str) -> Vec<String> {
+    let Some(asset) = info
         .get("data")
         .and_then(|d| d.get(app_id))
         .and_then(|a| a.get("common"))
         .and_then(|c| c.get("library_assets_full"))
-        .and_then(|l| l.get("library_logo"))
+        .and_then(|l| l.get(asset_key))
     else {
         return Vec::new();
     };
     let steam_lang = if lang == "fr" { "french" } else { "english" };
     let mut out = Vec::new();
     for group in ["image2x", "image"] {
-        if let Some(map) = logo.get(group) {
+        if let Some(map) = asset.get(group) {
             for key in [steam_lang, "english"] {
                 if let Some(rel) = map.get(key).and_then(Value::as_str) {
                     if !rel.is_empty() && !out.iter().any(|existing| existing == rel) {
@@ -778,7 +1051,7 @@ fn banner_is_ready(path: &str) -> bool {
     let Ok(bytes) = fs::read(path) else {
         return false;
     };
-    image_size(&bytes).is_some_and(|(width, height)| art_is_usable(width, height, true))
+    tile_dimensions(&bytes).is_some_and(|(width, height)| art_is_usable(width, height, true))
 }
 
 fn logo_is_ready(path: &str) -> bool {
@@ -884,19 +1157,6 @@ fn fetch_steam_appdetails(app_id: &str, lang: &str) -> Option<Value> {
 
 fn steam_candidates_from_data(data: &Value) -> Vec<Candidate> {
     let mut candidates = Vec::new();
-    if let Some(shots) = data.get("screenshots").and_then(Value::as_array) {
-        for shot in shots.iter().take(4) {
-            if let Some(full) = shot.get("path_full").and_then(Value::as_str) {
-                if !full.is_empty() {
-                    candidates.push(Candidate {
-                        url: full.to_string(),
-                        allow_wide: false,
-                        rank: 2,
-                    });
-                }
-            }
-        }
-    }
     if let Some(raw) = data.get("background_raw").and_then(Value::as_str) {
         if !raw.is_empty() {
             candidates.push(Candidate {
@@ -904,6 +1164,19 @@ fn steam_candidates_from_data(data: &Value) -> Vec<Candidate> {
                 allow_wide: false,
                 rank: 3,
             });
+        }
+    }
+    if let Some(shots) = data.get("screenshots").and_then(Value::as_array) {
+        for shot in shots.iter().take(4) {
+            if let Some(full) = shot.get("path_full").and_then(Value::as_str) {
+                if !full.is_empty() {
+                    candidates.push(Candidate {
+                        url: full.to_string(),
+                        allow_wide: false,
+                        rank: 5,
+                    });
+                }
+            }
         }
     }
     candidates
@@ -1052,15 +1325,19 @@ fn json_id(value: &Value) -> Option<String> {
 }
 
 fn get_bytes(url: &str) -> Option<Vec<u8>> {
+    get_bytes_capped(url, 16 * 1024 * 1024)
+}
+
+fn get_bytes_capped(url: &str, max_bytes: u64) -> Option<Vec<u8>> {
     let response = ureq::get(url)
-        .timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(12))
         .set("User-Agent", "arcana")
         .call()
         .ok()?;
     let mut bytes = Vec::new();
     response
         .into_reader()
-        .take(16 * 1024 * 1024)
+        .take(max_bytes)
         .read_to_end(&mut bytes)
         .ok()?;
     if bytes.is_empty() { None } else { Some(bytes) }
@@ -1068,7 +1345,7 @@ fn get_bytes(url: &str) -> Option<Vec<u8>> {
 
 fn get_json_bearer(url: &str, token: &str) -> Option<Value> {
     let response = ureq::get(url)
-        .timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(12))
         .set("User-Agent", "arcana")
         .set("Authorization", &format!("Bearer {}", token.trim()))
         .call()
@@ -1085,6 +1362,8 @@ fn get_json_bearer(url: &str, token: &str) -> Option<Value> {
 fn extension(bytes: &[u8]) -> &'static str {
     if bytes.starts_with(b"\x89PNG") {
         "png"
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "webp"
     } else {
         "jpg"
     }
@@ -1458,6 +1737,662 @@ pub fn load_cover_thumb_rgba(path: &str) -> Option<RawPixels> {
     }
     let img = decode_image_file(Path::new(path))?;
     Some(square_cover_thumb(img, 256))
+}
+
+fn push_unique_candidate(list: &mut Vec<ArtCandidate>, cand: ArtCandidate) {
+    if list.len() >= MAX_CANDIDATES_PER_SLOT {
+        return;
+    }
+    if !list.iter().any(|existing| existing.full_url == cand.full_url) {
+        list.push(cand);
+    }
+}
+
+pub fn candidate_from_local_file(slot: ArtSlot, path: &Path, source: ArtSource) -> Option<ArtCandidate> {
+    if !path.is_file() {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    let (w, h) = tile_dimensions(&bytes)?;
+    if slot == ArtSlot::Logo && w < 64 {
+        return None;
+    }
+    let path_str = path.to_string_lossy().into_owned();
+    Some(ArtCandidate {
+        key: format!("local:{slot:?}:{path_str}"),
+        slot,
+        source,
+        badge: source.badge().to_string(),
+        detail: format!("{w}×{h}"),
+        thumb_url: path_str.clone(),
+        full_url: path_str,
+        is_local: true,
+    })
+}
+
+fn steam_app_for_query(query: &str) -> Option<String> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let url = format!(
+        "https://store.steampowered.com/api/storesearch/?term={}&l=english",
+        encode(trimmed)
+    );
+    let value: Value = serde_json::from_slice(&get_bytes(&url)?).ok()?;
+    let items = value.get("items")?.as_array()?;
+    for item in items.iter().take(5) {
+        let name = item.get("name").and_then(Value::as_str).unwrap_or("");
+        if titles_match(trimmed, name) {
+            return item.get("id").and_then(json_id);
+        }
+    }
+    items.first().and_then(|item| item.get("id")).and_then(json_id)
+}
+
+pub fn discover_art_catalog(
+    query: &str,
+    app_id_hint: Option<&str>,
+    current: &CurrentArtPaths,
+    steam_cache_dir: Option<&Path>,
+    lang: &str,
+    settings: &AppSettings,
+) -> ArtCatalog {
+    let mut catalog = ArtCatalog::default();
+    let clean_query = query.trim();
+
+    if !current.tile.is_empty() {
+        if let Some(c) = candidate_from_local_file(ArtSlot::Tile, Path::new(&current.tile), ArtSource::Current) {
+            push_unique_candidate(&mut catalog.tiles, c);
+        }
+    }
+    if !current.banner.is_empty() {
+        if let Some(c) = candidate_from_local_file(ArtSlot::Banner, Path::new(&current.banner), ArtSource::Current) {
+            push_unique_candidate(&mut catalog.banners, c);
+        }
+    }
+    if !current.logo.is_empty() {
+        if let Some(c) = candidate_from_local_file(ArtSlot::Logo, Path::new(&current.logo), ArtSource::Current) {
+            push_unique_candidate(&mut catalog.logos, c);
+        }
+    }
+
+    if clean_query.is_empty() && app_id_hint.is_none() {
+        return catalog;
+    }
+
+    let app_id = app_id_hint
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+        .or_else(|| steam_app_for_query(clean_query));
+
+    let token = settings.steamgriddb_api_key.trim().to_string();
+    let allow_nsfw = settings.steamgriddb_nsfw;
+
+    let ((steam_data, steamcmd_info), xbox_doc, (sgdb_icons, sgdb_grids, sgdb_heroes, sgdb_logos)) =
+        std::thread::scope(|scope| {
+            let aid_ref = app_id.as_deref();
+            let steam_task = scope.spawn(move || {
+                let Some(aid) = aid_ref else {
+                    return (None, None);
+                };
+                let details = fetch_steam_appdetails(aid, lang);
+                let mut slot = None;
+                let _ = fetch_steamcmd_info(aid, &mut slot);
+                (details, slot.flatten())
+            });
+            let xbox_task = scope.spawn(move || {
+                if clean_query.is_empty() {
+                    return None;
+                }
+                xbox_product_id(clean_query).and_then(|pid| fetch_xbox_product(&pid, lang))
+            });
+            let sgdb_task = scope.spawn(move || {
+                if token.is_empty() || (clean_query.is_empty() && aid_ref.is_none()) {
+                    return (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+                }
+                let icons = fetch_steamgriddb_candidates(clean_query, aid_ref, &token, allow_nsfw, "icons", "", 10);
+                let grids = fetch_steamgriddb_candidates(
+                    clean_query,
+                    aid_ref,
+                    &token,
+                    allow_nsfw,
+                    "grids",
+                    "&dimensions=512x512,1024x1024",
+                    8,
+                );
+                let heroes = fetch_steamgriddb_candidates(clean_query, aid_ref, &token, allow_nsfw, "heroes", "", 12);
+                let logos = fetch_steamgriddb_candidates(clean_query, aid_ref, &token, allow_nsfw, "logos", "", 12);
+                (icons, grids, heroes, logos)
+            });
+            (
+                steam_task.join().unwrap_or((None, None)),
+                xbox_task.join().unwrap_or(None),
+                sgdb_task
+                    .join()
+                    .unwrap_or_else(|_| (Vec::new(), Vec::new(), Vec::new(), Vec::new())),
+            )
+        });
+
+    // --- TILES (Steam clienticon -> Local icon -> Xbox BoxArt -> SGDB icons -> SGDB 1:1 grids) ---
+    if let (Some(ref aid), Some(ref info)) = (&app_id, &steamcmd_info) {
+        if let Some(hash) = extract_steamcmd_clienticon(info, aid) {
+            let url = format!("https://shared.akamai.steamstatic.com/community_assets/images/apps/{aid}/{hash}.ico");
+            push_unique_candidate(
+                &mut catalog.tiles,
+                ArtCandidate {
+                    key: format!("steam:ico:{aid}"),
+                    slot: ArtSlot::Tile,
+                    source: ArtSource::Steam,
+                    badge: "Steam".into(),
+                    detail: "Icône".into(),
+                    thumb_url: url.clone(),
+                    full_url: url,
+                    is_local: false,
+                },
+            );
+        }
+    }
+    if !current.local_icon.is_empty() && current.local_icon != current.tile {
+        if let Ok(bytes) = fs::read(&current.local_icon) {
+            if tile_dimensions(&bytes).is_some_and(|(w, h)| is_square_tile(w, h)) {
+                if let Some(c) =
+                    candidate_from_local_file(ArtSlot::Tile, Path::new(&current.local_icon), ArtSource::Local)
+                {
+                    push_unique_candidate(&mut catalog.tiles, c);
+                }
+            }
+        }
+    }
+    if let Some(ref doc) = xbox_doc {
+        let mut xtiles = Vec::new();
+        collect_xbox_tiles(doc, &mut xtiles);
+        xtiles.sort_by_key(|c| c.rank);
+        for (idx, xt) in xtiles.into_iter().take(4).enumerate() {
+            let sep = if xt.url.contains('?') { '&' } else { '?' };
+            push_unique_candidate(
+                &mut catalog.tiles,
+                ArtCandidate {
+                    key: format!("xbox:tile:{idx}:{}", xt.url),
+                    slot: ArtSlot::Tile,
+                    source: ArtSource::Xbox,
+                    badge: "Xbox".into(),
+                    detail: "BoxArt".into(),
+                    thumb_url: format!("{}{sep}w=160&h=160&q=80", xt.url),
+                    full_url: format!("{}{sep}w=512&h=512&q=90", xt.url),
+                    is_local: false,
+                },
+            );
+        }
+    }
+    for (idx, (thumb, full, w, h)) in sgdb_icons.into_iter().enumerate() {
+        if (w > 0 && w < MIN_TILE_EDGE) || (h > 0 && h < MIN_TILE_EDGE) {
+            continue;
+        }
+        if w > 0 && h > 0 && !is_square_aspect(w, h) {
+            continue;
+        }
+        let detail = if w > 0 && h > 0 {
+            format!("{w}×{h}")
+        } else {
+            "Icône".into()
+        };
+        push_unique_candidate(
+            &mut catalog.tiles,
+            ArtCandidate {
+                key: format!("sgdb:icon:{idx}:{full}"),
+                slot: ArtSlot::Tile,
+                source: ArtSource::SteamGridDb,
+                badge: "SteamGridDB".into(),
+                detail,
+                thumb_url: thumb,
+                full_url: full,
+                is_local: false,
+            },
+        );
+    }
+    for (idx, (thumb, full, w, h)) in sgdb_grids.into_iter().enumerate() {
+        if w > 0 && h > 0 && !is_square_tile(w, h) {
+            continue;
+        }
+        let detail = if w > 0 && h > 0 {
+            format!("{w}×{h}")
+        } else {
+            "1:1".into()
+        };
+        push_unique_candidate(
+            &mut catalog.tiles,
+            ArtCandidate {
+                key: format!("sgdb:grid:{idx}:{full}"),
+                slot: ArtSlot::Tile,
+                source: ArtSource::SteamGridDb,
+                badge: "SteamGridDB".into(),
+                detail,
+                thumb_url: thumb,
+                full_url: full,
+                is_local: false,
+            },
+        );
+    }
+
+    // --- BANNERS (Steam library_hero -> Xbox SuperHeroArt -> Steam background_raw -> SGDB heroes -> 16:9 captures) ---
+    if let Some(ref aid) = app_id {
+        let mut added_local_hero = false;
+        if let Some(cache_root) = steam_cache_dir {
+            if let Some(cached_hero) =
+                read_cached_steam_file(&cache_root.join(aid), &["library_hero_2x.jpg", "library_hero.jpg"])
+            {
+                if let Some(mut c) = candidate_from_local_file(ArtSlot::Banner, &cached_hero, ArtSource::Steam) {
+                    c.detail = "Hero".into();
+                    push_unique_candidate(&mut catalog.banners, c);
+                    added_local_hero = true;
+                }
+            }
+        }
+        if !added_local_hero {
+            let mut pushed_cmd_hero = false;
+            if let Some(ref info) = steamcmd_info {
+                let rels = extract_steamcmd_asset_rels(info, aid, "library_hero", lang);
+                if let Some(full_rel) = rels.first() {
+                    let thumb_rel = rels.last().unwrap_or(full_rel);
+                    push_unique_candidate(
+                        &mut catalog.banners,
+                        ArtCandidate {
+                            key: format!("steam:cmdhero:{aid}"),
+                            slot: ArtSlot::Banner,
+                            source: ArtSource::Steam,
+                            badge: "Steam".into(),
+                            detail: "Hero".into(),
+                            thumb_url: format!(
+                                "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/{thumb_rel}"
+                            ),
+                            full_url: format!(
+                                "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/{full_rel}"
+                            ),
+                            is_local: false,
+                        },
+                    );
+                    pushed_cmd_hero = true;
+                }
+            }
+            if !pushed_cmd_hero {
+                push_unique_candidate(
+                    &mut catalog.banners,
+                    ArtCandidate {
+                        key: format!("steam:cdnhero:{aid}"),
+                        slot: ArtSlot::Banner,
+                        source: ArtSource::Steam,
+                        badge: "Steam".into(),
+                        detail: "Hero".into(),
+                        thumb_url: format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/library_hero.jpg"),
+                        full_url: format!(
+                            "https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/library_hero_2x.jpg"
+                        ),
+                        is_local: false,
+                    },
+                );
+            }
+        }
+    }
+
+    let mut xbox_shots_deferred = Vec::new();
+    if let Some(ref doc) = xbox_doc {
+        let mut heroes = Vec::new();
+        let mut shots = Vec::new();
+        collect_xbox(doc, &mut heroes, &mut shots);
+        heroes.sort_by_key(|c| c.rank);
+        for (idx, h) in heroes.into_iter().take(4).enumerate() {
+            let sep = if h.url.contains('?') { '&' } else { '?' };
+            push_unique_candidate(
+                &mut catalog.banners,
+                ArtCandidate {
+                    key: format!("xbox:hero:{idx}:{}", h.url),
+                    slot: ArtSlot::Banner,
+                    source: ArtSource::Xbox,
+                    badge: "Xbox".into(),
+                    detail: "Hero 16:9".into(),
+                    thumb_url: format!("{}{sep}w=320&h=180&q=80", h.url),
+                    full_url: format!("{}{sep}w=1920&h=1080&q=90", h.url),
+                    is_local: false,
+                },
+            );
+        }
+        xbox_shots_deferred = shots;
+    }
+
+    if let Some(ref data) = steam_data {
+        if let Some(raw) = data.get("background_raw").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            let thumb = data
+                .get("background")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(raw);
+            push_unique_candidate(
+                &mut catalog.banners,
+                ArtCandidate {
+                    key: format!("steam:bgraw:{raw}"),
+                    slot: ArtSlot::Banner,
+                    source: ArtSource::Steam,
+                    badge: "Steam".into(),
+                    detail: "Fond".into(),
+                    thumb_url: thumb.to_string(),
+                    full_url: raw.to_string(),
+                    is_local: false,
+                },
+            );
+        }
+    }
+
+    for (idx, (thumb, full, w, h)) in sgdb_heroes.into_iter().enumerate() {
+        let detail = if w > 0 && h > 0 {
+            format!("{w}×{h}")
+        } else {
+            "Hero".into()
+        };
+        push_unique_candidate(
+            &mut catalog.banners,
+            ArtCandidate {
+                key: format!("sgdb:hero:{idx}:{full}"),
+                slot: ArtSlot::Banner,
+                source: ArtSource::SteamGridDb,
+                badge: "SteamGridDB".into(),
+                detail,
+                thumb_url: thumb,
+                full_url: full,
+                is_local: false,
+            },
+        );
+    }
+
+    if let Some(ref data) = steam_data {
+        if let Some(shots) = data.get("screenshots").and_then(Value::as_array) {
+            for (idx, shot) in shots.iter().take(4).enumerate() {
+                let full = shot.get("path_full").and_then(Value::as_str).unwrap_or("");
+                let thumb = shot.get("path_thumbnail").and_then(Value::as_str).unwrap_or(full);
+                if !full.is_empty() {
+                    push_unique_candidate(
+                        &mut catalog.banners,
+                        ArtCandidate {
+                            key: format!("steam:shot:{idx}:{full}"),
+                            slot: ArtSlot::Banner,
+                            source: ArtSource::Steam,
+                            badge: "Steam".into(),
+                            detail: "Capture".into(),
+                            thumb_url: thumb.to_string(),
+                            full_url: full.to_string(),
+                            is_local: false,
+                        },
+                    );
+                }
+            }
+        }
+    }
+    for (idx, s) in xbox_shots_deferred.into_iter().take(3).enumerate() {
+        let sep = if s.url.contains('?') { '&' } else { '?' };
+        push_unique_candidate(
+            &mut catalog.banners,
+            ArtCandidate {
+                key: format!("xbox:shot:{idx}:{}", s.url),
+                slot: ArtSlot::Banner,
+                source: ArtSource::Xbox,
+                badge: "Xbox".into(),
+                detail: "Capture".into(),
+                thumb_url: format!("{}{sep}w=320&h=180&q=80", s.url),
+                full_url: format!("{}{sep}w=1920&h=1080&q=90", s.url),
+                is_local: false,
+            },
+        );
+    }
+
+    // --- LOGOS (Steam official -> SteamGridDB logos) ---
+    if let Some(ref aid) = app_id {
+        let mut added_local_logo = false;
+        if let Some(cache_root) = steam_cache_dir {
+            if let Some(cached_logo) =
+                read_cached_steam_file(&cache_root.join(aid), &["logo_2x.png", "logo.png"])
+            {
+                if let Ok(bytes) = fs::read(&cached_logo) {
+                    if png_has_alpha(&bytes) {
+                        if let Some(mut c) = candidate_from_local_file(ArtSlot::Logo, &cached_logo, ArtSource::Steam) {
+                            c.detail = "Logo".into();
+                            push_unique_candidate(&mut catalog.logos, c);
+                            added_local_logo = true;
+                        }
+                    }
+                }
+            }
+        }
+        if !added_local_logo {
+            let mut pushed_cmd_logo = false;
+            if let Some(ref info) = steamcmd_info {
+                let rels = extract_steamcmd_logo_rels(info, aid, lang);
+                if let Some(full_rel) = rels.first() {
+                    let thumb_rel = rels.last().unwrap_or(full_rel);
+                    push_unique_candidate(
+                        &mut catalog.logos,
+                        ArtCandidate {
+                            key: format!("steam:cmdlogo:{aid}"),
+                            slot: ArtSlot::Logo,
+                            source: ArtSource::Steam,
+                            badge: "Steam".into(),
+                            detail: "Logo".into(),
+                            thumb_url: format!(
+                                "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/{thumb_rel}"
+                            ),
+                            full_url: format!(
+                                "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/{full_rel}"
+                            ),
+                            is_local: false,
+                        },
+                    );
+                    pushed_cmd_logo = true;
+                }
+            }
+            if !pushed_cmd_logo {
+                push_unique_candidate(
+                    &mut catalog.logos,
+                    ArtCandidate {
+                        key: format!("steam:cdnlogo:{aid}"),
+                        slot: ArtSlot::Logo,
+                        source: ArtSource::Steam,
+                        badge: "Steam".into(),
+                        detail: "Logo".into(),
+                        thumb_url: format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/logo.png"),
+                        full_url: format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/logo_2x.png"),
+                        is_local: false,
+                    },
+                );
+            }
+        }
+    }
+    for (idx, (thumb, full, w, h)) in sgdb_logos.into_iter().enumerate() {
+        let detail = if w > 0 && h > 0 {
+            format!("{w}×{h}")
+        } else {
+            "Logo".into()
+        };
+        push_unique_candidate(
+            &mut catalog.logos,
+            ArtCandidate {
+                key: format!("sgdb:logo:{idx}:{full}"),
+                slot: ArtSlot::Logo,
+                source: ArtSource::SteamGridDb,
+                badge: "SteamGridDB".into(),
+                detail,
+                thumb_url: thumb,
+                full_url: full,
+                is_local: false,
+            },
+        );
+    }
+
+    catalog
+}
+
+fn read_candidate_bytes(url_or_path: &str, is_local: bool, max_bytes: u64) -> Option<Vec<u8>> {
+    if is_local {
+        fs::read(url_or_path).ok()
+    } else {
+        get_bytes_capped(url_or_path, max_bytes)
+    }
+}
+
+pub fn load_candidate_thumb(cand: &ArtCandidate) -> Option<RawPixels> {
+    let bytes = read_candidate_bytes(&cand.thumb_url, cand.is_local, 4 * 1024 * 1024).or_else(|| {
+        (!cand.is_local && cand.full_url != cand.thumb_url)
+            .then(|| get_bytes_capped(&cand.full_url, 6 * 1024 * 1024))
+            .flatten()
+    })?;
+    let img = decode_best_icon_bytes(&bytes)?;
+    drop(bytes);
+
+    match cand.slot {
+        ArtSlot::Tile => {
+            if !cand.is_local && cand.thumb_url == cand.full_url && !is_square_tile(img.width(), img.height()) {
+                return None;
+            }
+            Some(square_cover_thumb(img, 96))
+        }
+        ArtSlot::Banner => {
+            let (w, h) = (img.width(), img.height());
+            if w < 160 || h < 60 || w <= h {
+                return None;
+            }
+            let (cx, cy, cw, ch) = if w * 9 > h * 16 {
+                let w16 = (h * 16 / 9).max(1).min(w);
+                ((w - w16) / 2, 0, w16, h)
+            } else {
+                let h9 = (w * 9 / 16).max(1).min(h);
+                (0, (h - h9) / 2, w, h9)
+            };
+            let cropped = img.crop_imm(cx, cy, cw, ch);
+            let scaled = cropped
+                .resize_exact(240, 135, image::imageops::FilterType::Triangle)
+                .into_rgb8();
+            Some(RawPixels {
+                bytes: scaled.into_raw(),
+                width: 240,
+                height: 135,
+                rgba: false,
+            })
+        }
+        ArtSlot::Logo => {
+            let rgba = img.into_rgba8();
+            let trimmed = trim_logo_rgba(rgba.as_raw(), rgba.width(), rgba.height())?;
+            if trimmed.width <= 220 && trimmed.height <= 88 {
+                return Some(trimmed);
+            }
+            let buf = image::RgbaImage::from_raw(trimmed.width, trimmed.height, trimmed.bytes)?;
+            let resized = image::DynamicImage::ImageRgba8(buf)
+                .resize(220, 88, image::imageops::FilterType::Triangle)
+                .into_rgba8();
+            let (width, height) = (resized.width(), resized.height());
+            Some(RawPixels {
+                bytes: resized.into_raw(),
+                width,
+                height,
+                rgba: true,
+            })
+        }
+    }
+}
+
+pub fn prepare_candidate_art(cand: &ArtCandidate) -> Option<PreparedArt> {
+    let bytes = read_candidate_bytes(&cand.full_url, cand.is_local, 14 * 1024 * 1024).or_else(|| {
+        (!cand.is_local && cand.thumb_url != cand.full_url)
+            .then(|| get_bytes_capped(&cand.thumb_url, 6 * 1024 * 1024))
+            .flatten()
+    })?;
+    let img = decode_best_icon_bytes(&bytes)?;
+    drop(bytes);
+
+    match cand.slot {
+        ArtSlot::Tile => {
+            if !cand.is_local && !is_square_tile(img.width(), img.height()) {
+                return None;
+            }
+            let square_src = if !is_square_aspect(img.width(), img.height()) {
+                let side = img.width().min(img.height()).max(1);
+                img.crop_imm((img.width() - side) / 2, (img.height() - side) / 2, side, side)
+            } else {
+                img
+            };
+            let normalized = if square_src.width() > TILE_SAVE_EDGE || square_src.height() > TILE_SAVE_EDGE {
+                square_src.resize(TILE_SAVE_EDGE, TILE_SAVE_EDGE, image::imageops::FilterType::Lanczos3)
+            } else {
+                square_src
+            };
+            let stage_thumb = square_cover_thumb(normalized.clone(), 256);
+            let rgba = normalized.into_rgba8();
+            let (width, height) = (rgba.width(), rgba.height());
+            Some(PreparedArt::Tile {
+                source_rgba: RawPixels {
+                    bytes: rgba.into_raw(),
+                    width,
+                    height,
+                    rgba: true,
+                },
+                stage_thumb,
+            })
+        }
+        ArtSlot::Banner => {
+            if !cand.is_local && !art_is_usable(img.width(), img.height(), true) {
+                return None;
+            }
+            Some(PreparedArt::Banner(cap_hero_rgb(img, 1920, 1080)))
+        }
+        ArtSlot::Logo => {
+            let rgba = img.into_rgba8();
+            if !cand.is_local && !rgba.as_raw().chunks_exact(4).any(|px| px[3] < 245) {
+                return None;
+            }
+            let trimmed = trim_logo_rgba(rgba.as_raw(), rgba.width(), rgba.height())?;
+            if trimmed.width <= 840 && trimmed.height <= 336 {
+                return Some(PreparedArt::Logo(trimmed));
+            }
+            let buf = image::RgbaImage::from_raw(trimmed.width, trimmed.height, trimmed.bytes)?;
+            let resized = image::DynamicImage::ImageRgba8(buf)
+                .resize(840, 336, image::imageops::FilterType::Lanczos3)
+                .into_rgba8();
+            let (width, height) = (resized.width(), resized.height());
+            Some(PreparedArt::Logo(RawPixels {
+                bytes: resized.into_raw(),
+                width,
+                height,
+                rgba: true,
+            }))
+        }
+    }
+}
+
+pub fn save_prepared_art(id: &str, prepared: &PreparedArt, artwork_dir: &Path) -> Option<PathBuf> {
+    fs::create_dir_all(artwork_dir).ok()?;
+    match prepared {
+        PreparedArt::Tile { source_rgba, .. } => {
+            let buf = image::RgbaImage::from_raw(source_rgba.width, source_rgba.height, source_rgba.bytes.clone())?;
+            let dest = artwork_dir.join(format!("{id}-tile.png"));
+            image::DynamicImage::ImageRgba8(buf)
+                .save_with_format(&dest, image::ImageFormat::Png)
+                .ok()?;
+            Some(dest)
+        }
+        PreparedArt::Banner(raw) => {
+            let buf = image::RgbImage::from_raw(raw.width, raw.height, raw.bytes.clone())?;
+            let dest = artwork_dir.join(format!("{id}-background.jpg"));
+            let mut out = fs::File::create(&dest).ok()?;
+            let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90);
+            enc.encode_image(&buf).ok()?;
+            Some(dest)
+        }
+        PreparedArt::Logo(raw) => {
+            let buf = image::RgbaImage::from_raw(raw.width, raw.height, raw.bytes.clone())?;
+            let dest = artwork_dir.join(format!("{id}-logo.png"));
+            image::DynamicImage::ImageRgba8(buf)
+                .save_with_format(&dest, image::ImageFormat::Png)
+                .ok()?;
+            Some(dest)
+        }
+    }
 }
 
 pub fn inlay_screenshot_rgba(src_rgba: &[u8], src_w: u32, src_h: u32) -> Option<(Vec<u8>, u32, u32)> {
@@ -1996,6 +2931,87 @@ mod tests {
                 "https://sgdb.test/crisp.png".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn candidate_thumbs_stay_strictly_within_ram_caps_and_art_modes_gate_jobs() {
+        let root = std::env::temp_dir().join(format!("arcana-cand-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+
+        let tile_path = root.join("src-tile.png");
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(512, 512, image::Rgba([40, 110, 220, 255])))
+            .save(&tile_path)
+            .unwrap();
+        let banner_path = root.join("src-banner.png");
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(3840, 2160, image::Rgb([30, 60, 90])))
+            .save(&banner_path)
+            .unwrap();
+        let mut logo_img = image::RgbaImage::new(1000, 400);
+        for y in 100..300 {
+            for x in 100..900 {
+                logo_img.put_pixel(x, y, image::Rgba([255, 255, 255, 255]));
+            }
+        }
+        let logo_path = root.join("src-logo.png");
+        image::DynamicImage::ImageRgba8(logo_img).save(&logo_path).unwrap();
+
+        let tc = candidate_from_local_file(ArtSlot::Tile, &tile_path, ArtSource::Local).unwrap();
+        let bc = candidate_from_local_file(ArtSlot::Banner, &banner_path, ArtSource::Local).unwrap();
+        let lc = candidate_from_local_file(ArtSlot::Logo, &logo_path, ArtSource::Local).unwrap();
+
+        let t_thumb = load_candidate_thumb(&tc).unwrap();
+        assert_eq!((t_thumb.width, t_thumb.height), (96, 96));
+        assert!(t_thumb.bytes.len() <= 96 * 96 * 4);
+
+        let b_thumb = load_candidate_thumb(&bc).unwrap();
+        assert_eq!((b_thumb.width, b_thumb.height, b_thumb.rgba), (240, 135, false));
+        assert_eq!(b_thumb.bytes.len(), 240 * 135 * 3);
+
+        let l_thumb = load_candidate_thumb(&lc).unwrap();
+        assert!(l_thumb.width <= 220 && l_thumb.height <= 88 && l_thumb.rgba);
+
+        // Verify ArtMode::None and ArtMode::Custom block automatic re-fetching in `jobs()`
+        let lib = Library {
+            version: 1,
+            games: vec![Game {
+                id: "locked-art".into(),
+                title: "Locked Art".into(),
+                kind: GameKind::Umu,
+                path: "/bin/true".into(),
+                prefix: String::new(),
+                proton: String::new(),
+                umu_game_id: String::new(),
+                launch_arguments: String::new(),
+                game_arguments: String::new(),
+                pre_launch: String::new(),
+                gamemode: false,
+                mangohud: false,
+                gamescope: false,
+                hidden: false,
+                categories: Vec::new(),
+                cover: String::new(),
+                banner: String::new(),
+                icon: String::new(),
+                logo: String::new(),
+                cover_mode: ArtMode::Custom,
+                banner_mode: ArtMode::None,
+                logo_mode: ArtMode::None,
+                genres: vec!["Action".into()],
+                release_year: "2024".into(),
+                screenshots: vec![tile_path.to_string_lossy().into_owned()],
+                playtime_seconds: 0,
+                last_session_seconds: 0,
+                last_played: String::new(),
+            }],
+        };
+        let pending = jobs(&lib);
+        assert_eq!(pending.len(), 1); // only screenshots thumb missing
+        assert!(!pending[0].need_tile);
+        assert!(!pending[0].need_banner);
+        assert!(!pending[0].need_logo);
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     fn png_header_with_color(width: u32, height: u32, color_type: u8) -> Vec<u8> {

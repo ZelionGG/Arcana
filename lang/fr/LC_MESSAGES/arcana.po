@@ -129,3 +129,42 @@ msgstr "Utilisée en secours si aucune icône carrée officielle n'est trouvée.
 
 msgid "Allow NSFW icons (SteamGridDB)"
 msgstr "Autoriser les icônes NSFW (SteamGridDB)"
+
+msgid "Artwork"
+msgstr "Visuels"
+
+msgid "Artwork…"
+msgstr "Visuels…"
+
+msgid "Search artwork"
+msgstr "Rechercher des visuels"
+
+msgid "Search"
+msgstr "Chercher"
+
+msgid "Icon"
+msgstr "Icône"
+
+msgid "Background"
+msgstr "Fond"
+
+msgid "Logo"
+msgstr "Logo"
+
+msgid "Automatic"
+msgstr "Automatique"
+
+msgid "None"
+msgstr "Aucun"
+
+msgid "Local file…"
+msgstr "Fichier local…"
+
+msgid "Searching artwork…"
+msgstr "Recherche des visuels…"
+
+msgid "No artwork found for this filter."
+msgstr "Aucun visuel trouvé pour ce filtre."
+
+msgid "Add a SteamGridDB API key in Settings (⚙) to unlock this source."
+msgstr "Ajoute une clé API SteamGridDB dans Paramètres (⚙) pour activer cette source."

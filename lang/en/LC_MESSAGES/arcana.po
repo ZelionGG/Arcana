@@ -129,3 +129,42 @@ msgstr "Used when no official square icon is available."
 
 msgid "Allow NSFW icons (SteamGridDB)"
 msgstr "Allow NSFW icons (SteamGridDB)"
+
+msgid "Artwork"
+msgstr "Artwork"
+
+msgid "Artwork…"
+msgstr "Artwork…"
+
+msgid "Search artwork"
+msgstr "Search artwork"
+
+msgid "Search"
+msgstr "Search"
+
+msgid "Icon"
+msgstr "Icon"
+
+msgid "Background"
+msgstr "Background"
+
+msgid "Logo"
+msgstr "Logo"
+
+msgid "Automatic"
+msgstr "Automatic"
+
+msgid "None"
+msgstr "None"
+
+msgid "Local file…"
+msgstr "Local file…"
+
+msgid "Searching artwork…"
+msgstr "Searching artwork…"
+
+msgid "No artwork found for this filter."
+msgstr "No artwork found for this filter."
+
+msgid "Add a SteamGridDB API key in Settings (⚙) to unlock this source."
+msgstr "Add a SteamGridDB API key in Settings (⚙) to unlock this source."

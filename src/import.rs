@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::model::{
-    game_id_from_arguments, slugify, umu_game_id, AppSettings, Game, GameKind, Library,
+    game_id_from_arguments, slugify, umu_game_id, AppSettings, ArtMode, Game, GameKind, Library,
 };
 use crate::DEFAULT_PROTON;
 
@@ -136,6 +136,9 @@ fn game_from_faugus(entry: &Value, artwork_dir: &Path) -> Option<Game> {
         banner,
         icon,
         logo: String::new(),
+        cover_mode: ArtMode::Auto,
+        banner_mode: ArtMode::Auto,
+        logo_mode: ArtMode::Auto,
         genres: Vec::new(),
         release_year: String::new(),
         screenshots: Vec::new(),
@@ -179,6 +182,9 @@ pub fn new_game(title: &str, exe: &Path, prefix_root: &Path, existing: &std::col
         banner: String::new(),
         icon: String::new(),
         logo: String::new(),
+        cover_mode: ArtMode::Auto,
+        banner_mode: ArtMode::Auto,
+        logo_mode: ArtMode::Auto,
         genres: Vec::new(),
         release_year: String::new(),
         screenshots: Vec::new(),

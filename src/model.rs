@@ -10,6 +10,15 @@ pub enum GameKind {
     Steam,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtMode {
+    #[default]
+    Auto,
+    Custom,
+    None,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Game {
     pub id: String,
@@ -32,6 +41,12 @@ pub struct Game {
     pub icon: String,
     #[serde(default)]
     pub logo: String,
+    #[serde(default)]
+    pub cover_mode: ArtMode,
+    #[serde(default)]
+    pub banner_mode: ArtMode,
+    #[serde(default)]
+    pub logo_mode: ArtMode,
     #[serde(default)]
     pub genres: Vec<String>,
     #[serde(default)]
@@ -373,6 +388,9 @@ mod tests {
             banner: String::new(),
             icon: String::new(),
             logo: String::new(),
+            cover_mode: ArtMode::Auto,
+            banner_mode: ArtMode::Auto,
+            logo_mode: ArtMode::Auto,
             genres: Vec::new(),
             release_year: String::new(),
             screenshots: Vec::new(),
