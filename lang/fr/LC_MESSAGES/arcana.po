@@ -1,0 +1,119 @@
+msgid ""
+msgstr ""
+"Language: fr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "All"
+msgstr "Tous"
+
+msgid "Hidden"
+msgstr "Masqués"
+
+msgid "Uncategorized"
+msgstr "Sans catégorie"
+
+msgid "Add a game"
+msgstr "Ajouter un jeu"
+
+msgid "No games yet"
+msgstr "Aucun jeu pour l'instant"
+
+msgid "Add a Windows executable to start the row"
+msgstr "Ajoute un exécutable Windows pour commencer la rangée"
+
+msgid "Session"
+msgstr "Session"
+
+msgid "Total"
+msgstr "Total"
+
+msgid "Playtime"
+msgstr "Temps de jeu"
+
+msgid "Last played"
+msgstr "Dernière partie"
+
+msgid "Released"
+msgstr "Sortie"
+
+msgid "Fullscreen"
+msgstr "Plein écran"
+
+msgid "Locked"
+msgstr "Verrouillé"
+
+msgid "Play"
+msgstr "Jouer"
+
+msgid "Options"
+msgstr "Options"
+
+msgid "Move"
+msgstr "Déplacer"
+
+msgid "Enter"
+msgstr "Entrée"
+
+msgid "Esc"
+msgstr "Échap"
+
+msgid "This Proton was not found."
+msgstr "Ce Proton est introuvable."
+
+msgid "umu-run is not installed."
+msgstr "umu-run n'est pas installé."
+
+msgid "Could not start the game."
+msgstr "Impossible de lancer le jeu."
+
+msgid "Shortcut created."
+msgstr "Raccourci créé."
+
+msgid "The game file is not available."
+msgstr "Le fichier du jeu est introuvable."
+
+msgid "Could not write the shortcut."
+msgstr "Impossible d'écrire le raccourci."
+
+msgid "Choose the game file first."
+msgstr "Choisis d'abord le fichier du jeu."
+
+msgid "Could not create the prefix."
+msgstr "Impossible de créer le préfixe."
+
+msgid "Proton"
+msgstr "Proton"
+
+msgid "Launch arguments"
+msgstr "Arguments de lancement"
+
+msgid "Command before launch"
+msgstr "Commande avant le lancement"
+
+msgid "Category"
+msgstr "Catégorie"
+
+msgid "Hide this game"
+msgstr "Masquer ce jeu"
+
+msgid "Create a shortcut"
+msgstr "Créer un raccourci"
+
+msgid "Close"
+msgstr "Fermer"
+
+msgid "Save"
+msgstr "Enregistrer"
+
+msgid "Title"
+msgstr "Titre"
+
+msgid "Game file"
+msgstr "Fichier du jeu"
+
+msgid "Choose a file"
+msgstr "Choisir un fichier"
+
+msgid "Add"
+msgstr "Ajouter"

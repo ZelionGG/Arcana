@@ -1,0 +1,33 @@
+[package]
+name = "arcana"
+version = "0.1.0"
+edition = "2021"
+description = "Bibliothèque de jeux Linux, lancement via umu et Steam"
+
+[lib]
+name = "arcana"
+path = "src/lib.rs"
+
+[[bin]]
+name = "arcana"
+path = "src/main.rs"
+
+[dependencies]
+crc32fast = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+slint = "1.19"
+gilrs = "0.11"
+rfd = "0.15"
+ureq = "2.12"
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.dev]
+opt-level = 2
+
+[profile.dev.package."*"]
+opt-level = 3

@@ -1,0 +1,119 @@
+msgid ""
+msgstr ""
+"Language: en\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "All"
+msgstr "All"
+
+msgid "Hidden"
+msgstr "Hidden"
+
+msgid "Uncategorized"
+msgstr "Uncategorized"
+
+msgid "Add a game"
+msgstr "Add a game"
+
+msgid "No games yet"
+msgstr "No games yet"
+
+msgid "Add a Windows executable to start the row"
+msgstr "Add a Windows executable to start the row"
+
+msgid "Session"
+msgstr "Session"
+
+msgid "Total"
+msgstr "Total"
+
+msgid "Playtime"
+msgstr "Playtime"
+
+msgid "Last played"
+msgstr "Last played"
+
+msgid "Released"
+msgstr "Released"
+
+msgid "Fullscreen"
+msgstr "Fullscreen"
+
+msgid "Locked"
+msgstr "Locked"
+
+msgid "Play"
+msgstr "Play"
+
+msgid "Options"
+msgstr "Options"
+
+msgid "Move"
+msgstr "Move"
+
+msgid "Enter"
+msgstr "Enter"
+
+msgid "Esc"
+msgstr "Esc"
+
+msgid "This Proton was not found."
+msgstr "This Proton was not found."
+
+msgid "umu-run is not installed."
+msgstr "umu-run is not installed."
+
+msgid "Could not start the game."
+msgstr "Could not start the game."
+
+msgid "Shortcut created."
+msgstr "Shortcut created."
+
+msgid "The game file is not available."
+msgstr "The game file is not available."
+
+msgid "Could not write the shortcut."
+msgstr "Could not write the shortcut."
+
+msgid "Choose the game file first."
+msgstr "Choose the game file first."
+
+msgid "Could not create the prefix."
+msgstr "Could not create the prefix."
+
+msgid "Proton"
+msgstr "Proton"
+
+msgid "Launch arguments"
+msgstr "Launch arguments"
+
+msgid "Command before launch"
+msgstr "Command before launch"
+
+msgid "Category"
+msgstr "Category"
+
+msgid "Hide this game"
+msgstr "Hide this game"
+
+msgid "Create a shortcut"
+msgstr "Create a shortcut"
+
+msgid "Close"
+msgstr "Close"
+
+msgid "Save"
+msgstr "Save"
+
+msgid "Title"
+msgstr "Title"
+
+msgid "Game file"
+msgstr "Game file"
+
+msgid "Choose a file"
+msgstr "Choose a file"
+
+msgid "Add"
+msgstr "Add"

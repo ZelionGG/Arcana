@@ -1,0 +1,1038 @@
+import { ComboBox, LineEdit, Switch } from "std-widgets.slint";
+
+export struct GameCard {
+    id: string,
+    title: string,
+    initial: string,
+    cover: image,
+    has-cover: bool,
+    locked: bool,
+}
+
+component CardFace inherits Rectangle {
+    in property <GameCard> card;
+    in property <length> radius: 14px;
+    border-radius: root.radius;
+    clip: true;
+    background: #19191b;
+    if root.card.has-cover: Image {
+        width: 100%;
+        height: 100%;
+        source: root.card.cover;
+        image-fit: cover;
+    }
+    if !root.card.has-cover: Text {
+        text: root.card.initial;
+        color: #efe9de;
+        font-size: 28px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.card.locked: Rectangle {
+        background: #0f0f1099;
+        Text {
+            text: @tr("Locked");
+            color: #e0b48a;
+            font-size: 12px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+    height: 28px;
+    border-radius: 14px;
+    background: active ? #efe9de : (touch.has-hover ? #efe9de1f : #00000000);
+    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: active ? #19191b : #efe9dee6;
+            font-size: 14px;
+            font-weight: active ? 700 : 600;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+component StageButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 40px;
+    min-width: 112px;
+    border-radius: 20px;
+    border-width: 1px;
+    border-color: touch.has-hover && root.enabled ? #efe9de33 : #efe9de1a;
+    opacity: root.enabled ? 1 : 0.45;
+    backdrop-blur: 10px;
+    background: touch.has-hover && root.enabled ? #262421b8 : #14141585;
+    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: #efe9de;
+            font-size: 14px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component DialogButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> primary: false;
+    callback clicked();
+    height: 40px;
+    border-radius: 10px;
+    border-width: primary ? 0px : 1px;
+    border-color: #efe9de14;
+    opacity: root.enabled ? 1 : 0.45;
+    background: root.primary ? (touch.has-hover ? #f7f4ee : #efe9de) : (touch.has-hover ? #2e2e31 : #232325);
+    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: root.primary && root.enabled ? #19191b : #efe9de;
+            font-size: 14px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Keycap inherits Rectangle {
+    in property <string> label;
+    in property <bool> interactive: false;
+    callback clicked();
+    height: 20px;
+    min-width: 20px;
+    border-radius: 5px;
+    background: #efe9deeb;
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: #19191b;
+            font-size: 11px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+    if root.interactive: TouchArea { clicked => { root.clicked(); } }
+}
+
+export component MainWindow inherits Window {
+    preferred-width: 1360px;
+    preferred-height: 800px;
+    title: "Arcana";
+    background: #0f0f10;
+    default-font-size: 16px;
+
+    in-out property <[GameCard]> cards;
+    in-out property <int> selected: 0;
+    in-out property <int> mode: 0;
+    in-out property <int> filter-index: 0;
+    in-out property <[string]> extra-filters;
+    in-out property <int> notice: 0;
+    in-out property <string> current-clock: "";
+
+    in-out property <string> current-title: "";
+    in-out property <bool> current-locked: false;
+    in-out property <bool> current-steam: false;
+    in-out property <string> current-session: "—";
+    in-out property <string> current-total: "0 s";
+    in-out property <string> current-last-played: "—";
+    in-out property <string> current-release-year: "";
+    in-out property <[string]> current-genres;
+    in-out property <image> current-hero;
+    in-out property <bool> current-has-hero: false;
+    in-out property <image> current-logo;
+    in-out property <bool> current-has-logo: false;
+    in-out property <[image]> current-shots;
+    in-out property <image> preview-shot;
+
+    in-out property <[string]> protons;
+    in-out property <int> edit-proton-index: 0;
+    in-out property <bool> edit-gamemode: false;
+    in-out property <bool> edit-mangohud: false;
+    in-out property <bool> edit-gamescope: false;
+    in-out property <string> edit-arguments: "";
+    in-out property <string> edit-prelaunch: "";
+    in-out property <string> edit-category: "";
+    in-out property <bool> edit-hidden: false;
+    in-out property <string> new-title: "";
+    in-out property <string> new-path: "";
+
+    callback request-options();
+    callback request-add();
+    callback close-panel();
+    callback save-options();
+    callback confirm-add();
+    callback pick-exe();
+    callback play();
+    callback create-shortcut();
+    callback winecfg();
+    callback winetricks();
+    callback select(int);
+    callback pick-filter(int);
+    callback step-filter(int);
+    callback open-shot(int);
+    callback toggle-fullscreen();
+
+    property <length> tile: 120px;
+    property <length> sel-outer: 152px;
+    property <length> ring-inset: 6px;
+    property <length> gap: 16px;
+    property <length> shelf-y: 60px;
+    property <length> row-pad: 8px;
+    property <length> shelf-h: root.sel-outer + 24px;
+    property <length> tile-top: root.shelf-y + root.row-pad;
+    property <length> focus-x: 32px + root.tile + root.gap;
+    property <length> rail-x: root.focus-x + root.sel-outer + root.gap;
+    property <color> ink: #efe9de;
+    property <color> secondary: #cfc8bc;
+    property <color> muted: #bcb5a8;
+    property <length> stride: root.tile + root.gap;
+    in-out property <length> scroll-target: 0px;
+    in-out property <bool> rail-fade-on: true;
+    property <bool> scrolling: false;
+    property <int> prev-selected: 0;
+    property <int> tracked-selected: 0;
+    property <GameCard> shown-card;
+    property <GameCard> prev-active-card;
+    property <bool> has-prev-active: false;
+    property <bool> active-fade-on: false;
+    out property <float> active-fade: 1.0;
+    property <image> prev-hero;
+    property <bool> prev-has-hero: false;
+    property <bool> hero-fade-on: false;
+    out property <float> hero-fade: 1.0;
+    property <length> rail-span: max(0px, root.width - root.rail-x - 32px);
+    property <length> min-scroll: root.cards.length <= 1
+        ? 0px
+        : -max(0px, (root.cards.length - 2 - root.selected) * root.stride + root.tile - root.rail-span);
+    property <length> max-scroll: root.cards.length <= 1 ? 0px : root.selected * root.stride;
+    property <length> rail-shift: -root.selected * root.stride
+        + clamp(root.scroll-target, root.min-scroll, root.max-scroll);
+    property <int> hovered-index: -1;
+    property <string> hovered-title: "";
+    property <bool> previewing-hover: root.hovered-index >= 0
+        && root.hovered-index < root.cards.length
+        && root.hovered-index != root.selected
+        && root.hovered-title != "";
+    property <bool> has-shots: root.cards.length > 0 && root.current-shots.length > 0;
+    property <length> shot-gap: 16px;
+    property <length> shot-w: (root.width - 64px - 3 * root.shot-gap) / 4;
+    property <length> shot-h: min(root.shot-w * 9 / 16, root.height * 0.24);
+    property <length> shots-y: root.height - root.shot-h - 44px;
+    property <length> stage-bottom: root.has-shots ? (root.shots-y - 20px) : (root.height - 72px);
+    animate rail-shift {
+        duration: root.scrolling ? 150ms : 360ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+        enabled: root.rail-fade-on;
+    }
+    animate active-fade {
+        duration: 220ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+        enabled: root.active-fade-on;
+    }
+    animate hero-fade {
+        duration: 280ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+        enabled: root.hero-fade-on;
+    }
+
+    function restart-active-fade() {
+        root.active-fade-on = false;
+        root.active-fade = 0.0;
+        root.active-fade-on = true;
+        root.active-fade = 1.0;
+    }
+
+    public function transition-hero(next: image, has-next: bool) {
+        root.prev-hero = root.current-hero;
+        root.prev-has-hero = root.current-has-hero;
+        root.current-hero = next;
+        root.current-has-hero = has-next;
+        root.hero-fade-on = false;
+        root.hero-fade = 0.0;
+        root.hero-fade-on = true;
+        root.hero-fade = 1.0;
+    }
+
+    function handle-row-scroll(event: PointerScrollEvent) -> EventResult {
+        if (root.mode != 0 || root.cards.length <= 1) {
+            return reject;
+        }
+        let raw = abs(event.delta-x) >= abs(event.delta-y) ? event.delta-x : event.delta-y;
+        if (raw == 0px) {
+            return accept;
+        }
+        root.scrolling = true;
+        let step = abs(raw) >= 50px ? (raw * 3.0) : (raw * 1.6);
+        let base = clamp(root.scroll-target, root.min-scroll, root.max-scroll);
+        root.scroll-target = clamp(base + step, root.min-scroll, root.max-scroll);
+        return accept;
+    }
+
+    changed selected => {
+        root.scrolling = false;
+        root.scroll-target = 0px;
+        if (root.cards.length > 0) {
+            let next-card = root.cards[clamp(root.selected, 0, root.cards.length - 1)];
+            if (root.shown-card.id != "" && root.shown-card.id != next-card.id) {
+                root.prev-selected = root.tracked-selected;
+                root.prev-active-card = root.shown-card;
+                root.has-prev-active = true;
+                root.shown-card = next-card;
+                root.restart-active-fade();
+            } else {
+                root.shown-card = next-card;
+            }
+            root.tracked-selected = root.selected;
+        }
+    }
+
+    changed filter-index => {
+        root.scrolling = false;
+        root.scroll-target = 0px;
+        root.hovered-index = -1;
+        root.hovered-title = "";
+    }
+
+    changed cards => {
+        root.scrolling = false;
+        root.scroll-target = 0px;
+        root.hovered-index = -1;
+        root.hovered-title = "";
+        if (root.cards.length > 0) {
+            let next-card = root.cards[clamp(root.selected, 0, root.cards.length - 1)];
+            if (root.shown-card.id != "" && root.shown-card.id != next-card.id) {
+                root.prev-active-card = root.shown-card;
+                root.has-prev-active = true;
+                root.shown-card = next-card;
+                root.restart-active-fade();
+            } else {
+                root.shown-card = next-card;
+            }
+            root.prev-selected = root.selected;
+            root.tracked-selected = root.selected;
+        } else {
+            root.has-prev-active = false;
+            root.shown-card = { id: "", title: "", initial: "", has-cover: false, locked: false };
+        }
+    }
+
+    if root.prev-has-hero && root.hero-fade < 0.999: Image {
+        x: 0px;
+        y: 0px;
+        source: root.prev-hero;
+        width: 100%;
+        height: 100%;
+        image-fit: cover;
+        opacity: root.current-has-hero ? 1.0 : (1.0 - root.hero-fade);
+    }
+
+    if root.current-has-hero: Image {
+        x: 0px;
+        y: 0px;
+        source: root.current-hero;
+        width: 100%;
+        height: 100%;
+        image-fit: cover;
+        opacity: root.hero-fade;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 128px;
+        background: @linear-gradient(180deg, #0b0c0fc8 0%, #0b0c0f00 100%);
+    }
+
+    add-tile := Rectangle {
+        property <bool> hovered: root.mode == 0 && add-touch.has-hover;
+        property <length> grow: self.hovered ? 4px : 0px;
+        animate grow { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        x: 32px;
+        y: root.tile-top;
+        width: root.tile;
+        height: root.tile;
+        background: #00000000;
+
+        Rectangle {
+            x: -parent.grow;
+            y: -parent.grow;
+            width: parent.width + 2 * parent.grow;
+            height: parent.height + 2 * parent.grow;
+            border-radius: parent.hovered ? 16px : 14px;
+            backdrop-blur: 10px;
+            background: parent.hovered ? #2a2824b3 : #14141573;
+            border-width: parent.hovered ? 2px : 1px;
+            border-color: parent.hovered ? #efe9ded9 : #efe9de1a;
+            animate background, border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            Text {
+                text: "+";
+                color: root.ink;
+                font-size: 32px;
+                font-weight: 400;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        add-touch := TouchArea { clicked => { root.request-add(); } }
+    }
+
+    if root.cards.length == 0: VerticalLayout {
+        y: (parent.height - self.height) / 2;
+        width: 100%;
+        height: self.preferred-height;
+        spacing: 8px;
+        Text {
+            text: @tr("No games yet");
+            color: root.ink;
+            font-size: 32px;
+            font-weight: 500;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: @tr("Add a Windows executable to start the row");
+            color: root.secondary;
+            font-size: 14px;
+            horizontal-alignment: center;
+        }
+    }
+
+    if root.cards.length > 0: TouchArea {
+        x: root.focus-x;
+        y: root.shelf-y;
+        width: parent.width - self.x;
+        height: root.shelf-h;
+        scroll-event(event) => { return root.handle-row-scroll(event); }
+    }
+
+    if root.cards.length > 0: active-card := Rectangle {
+        property <GameCard> item: root.cards[clamp(root.selected, 0, root.cards.length - 1)];
+        property <length> arrive-inset: (1.0 - root.active-fade) * 3.5px;
+        x: root.focus-x;
+        y: root.tile-top;
+        width: root.sel-outer;
+        height: root.sel-outer;
+        border-radius: 20px;
+        border-width: 2.5px;
+        border-color: #ffffff;
+        background: #00000000;
+
+        Rectangle {
+            x: root.ring-inset;
+            y: root.ring-inset;
+            width: parent.width - 2 * root.ring-inset;
+            height: parent.height - 2 * root.ring-inset;
+            border-radius: 14px;
+            background: #19191b;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00000066;
+            drop-shadow-offset-y: 4px;
+
+            if root.has-prev-active && root.active-fade < 0.999: CardFace {
+                width: 100%;
+                height: 100%;
+                radius: 14px;
+                card: root.prev-active-card;
+            }
+
+            CardFace {
+                x: active-card.arrive-inset;
+                y: active-card.arrive-inset;
+                width: parent.width - 2 * active-card.arrive-inset;
+                height: parent.height - 2 * active-card.arrive-inset;
+                radius: 14px;
+                opacity: root.active-fade;
+                card: active-card.item;
+            }
+        }
+        TouchArea {
+            clicked => {
+                root.scrolling = false;
+                root.scroll-target = 0px;
+            }
+            scroll-event(event) => { return root.handle-row-scroll(event); }
+        }
+    }
+
+    if root.cards.length > 1: rail := Rectangle {
+        x: root.rail-x - 8px;
+        y: root.shelf-y;
+        width: parent.width - self.x;
+        height: root.shelf-h;
+        clip: true;
+        for card[index] in root.cards: card-slot := Rectangle {
+            property <bool> picked: index == root.selected;
+            property <bool> in-rail: !self.picked && (index > root.selected || root.scroll-target > 0px);
+            property <float> presence: self.in-rail ? 1.0 : 0.0;
+            property <bool> hovered: self.in-rail && root.mode == 0 && card-touch.has-hover;
+            property <length> grow: self.hovered ? 5px : 0px;
+            property <length> fade-shrink: (1.0 - self.presence) * 5px;
+            property <length> delta: self.grow - self.fade-shrink;
+            property <int> slot: !self.in-rail
+                ? (index < root.prev-selected ? index : max(0, index - 1))
+                : (index < root.selected ? index : (index - 1));
+            animate grow { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            animate presence {
+                duration: self.in-rail ? 220ms : 180ms;
+                easing: cubic-bezier(0.22, 1, 0.36, 1);
+                enabled: root.rail-fade-on;
+            }
+            x: 8px + slot * root.stride + root.rail-shift;
+            y: root.row-pad;
+            z: self.hovered ? 5 : 0;
+            width: root.tile;
+            height: root.tile;
+            opacity: self.presence;
+            visible: self.presence > 0.01
+                && self.x + self.width >= -24px
+                && self.x <= rail.width + 24px;
+            background: #00000000;
+
+            Rectangle {
+                x: -card-slot.delta;
+                y: -card-slot.delta;
+                width: card-slot.width + 2 * card-slot.delta;
+                height: card-slot.height + 2 * card-slot.delta;
+                border-radius: card-slot.hovered ? 16px : 14px;
+                background: #19191b;
+                drop-shadow-blur: card-slot.hovered ? 20px : 12px;
+                drop-shadow-color: card-slot.hovered ? #000000a6 : #00000066;
+                drop-shadow-offset-y: card-slot.hovered ? 6px : 4px;
+
+                CardFace {
+                    width: 100%;
+                    height: 100%;
+                    radius: card-slot.hovered ? 16px : 14px;
+                    card: card;
+                }
+
+                Rectangle {
+                    width: 100%;
+                    height: 100%;
+                    border-radius: parent.border-radius;
+                    background: card-slot.hovered
+                        ? @linear-gradient(180deg, #ffffff22 0%, #ffffff05 100%)
+                        : #00000000;
+                    border-width: card-slot.hovered ? 2px : 1px;
+                    border-color: card-slot.hovered ? #efe9dee6 : #efe9de14;
+                    animate border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                }
+            }
+            card-touch := TouchArea {
+                enabled: card-slot.in-rail;
+                clicked => {
+                    root.scrolling = false;
+                    root.scroll-target = 0px;
+                    root.select(index);
+                }
+                scroll-event(event) => { return root.handle-row-scroll(event); }
+                changed has-hover => {
+                    if self.has-hover {
+                        root.hovered-index = index;
+                        root.hovered-title = card.title;
+                    } else if root.hovered-index == index {
+                        root.hovered-index = -1;
+                        root.hovered-title = "";
+                    }
+                }
+            }
+        }
+    }
+
+    if root.cards.length > 0: Text {
+        x: root.rail-x;
+        y: root.tile-top + root.tile + 12px;
+        width: parent.width - self.x - 32px;
+        text: root.previewing-hover ? root.hovered-title : root.current-title;
+        color: root.previewing-hover ? root.secondary : root.ink;
+        font-size: 15px;
+        font-weight: 500;
+        overflow: elide;
+    }
+
+    HorizontalLayout {
+        x: 0px;
+        y: 16px;
+        width: 100%;
+        height: 28px;
+        alignment: center;
+        spacing: 8px;
+        Keycap {
+            y: 4px;
+            label: "Q";
+            interactive: true;
+            clicked => { root.step-filter(-1); }
+        }
+        Chip {
+            label: @tr("All");
+            active: root.filter-index == 0;
+            clicked => { root.pick-filter(0); }
+        }
+        Chip {
+            label: @tr("Hidden");
+            active: root.filter-index == 1;
+            clicked => { root.pick-filter(1); }
+        }
+        Chip {
+            label: @tr("Uncategorized");
+            active: root.filter-index == 2;
+            clicked => { root.pick-filter(2); }
+        }
+        for name[index] in root.extra-filters: Chip {
+            label: name;
+            active: root.filter-index == index + 3;
+            clicked => { root.pick-filter(index + 3); }
+        }
+        Keycap {
+            y: 4px;
+            label: "E";
+            interactive: true;
+            clicked => { root.step-filter(1); }
+        }
+    }
+
+    if root.current-clock != "": Text {
+        x: parent.width - self.width - 32px;
+        y: 16px;
+        text: root.current-clock;
+        color: root.ink;
+        font-size: 22px;
+        font-weight: 500;
+    }
+
+    if root.cards.length > 0: left-stage := VerticalLayout {
+        x: 32px;
+        y: root.stage-bottom - self.height;
+        width: 620px;
+        height: self.preferred-height;
+        spacing: 16px;
+
+        if root.current-has-logo: Rectangle {
+            width: root.height >= 920px ? 420px : 380px;
+            height: root.height >= 920px ? 168px : 144px;
+            background: #00000000;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: root.current-logo;
+                image-fit: contain;
+                horizontal-alignment: left;
+                vertical-alignment: bottom;
+            }
+        }
+
+        if !root.current-has-logo: Text {
+            text: root.current-title;
+            color: root.ink;
+            font-size: 28px;
+            font-weight: 500;
+            overflow: elide;
+        }
+
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            StageButton {
+                label: @tr("Play");
+                enabled: !root.current-locked;
+                clicked => { root.play(); }
+            }
+            StageButton {
+                label: @tr("Options");
+                clicked => { root.request-options(); }
+            }
+            if root.current-locked: Text {
+                text: @tr("Locked");
+                color: #e0b48a;
+                font-size: 13px;
+                font-weight: 500;
+                vertical-alignment: center;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 28px;
+            alignment: start;
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: @tr("Playtime"); color: root.muted; font-size: 12px; }
+                Text { text: root.current-total; color: root.ink; font-size: 15px; font-weight: 500; }
+            }
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: @tr("Last played"); color: root.muted; font-size: 12px; }
+                Text { text: root.current-last-played; color: root.ink; font-size: 15px; font-weight: 500; }
+            }
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: @tr("Session"); color: root.muted; font-size: 12px; }
+                Text { text: root.current-session; color: root.ink; font-size: 15px; font-weight: 500; }
+            }
+            if root.current-release-year != "": VerticalLayout {
+                spacing: 4px;
+                Text { text: @tr("Released"); color: root.muted; font-size: 12px; }
+                Text { text: root.current-release-year; color: root.ink; font-size: 15px; font-weight: 500; }
+            }
+        }
+
+        if root.current-genres.length > 0: HorizontalLayout {
+            height: 24px;
+            spacing: 8px;
+            alignment: start;
+            for genre in root.current-genres: Rectangle {
+                width: genre-text.preferred-width + 20px;
+                height: 24px;
+                border-radius: 12px;
+                backdrop-blur: 8px;
+                background: #14141578;
+                border-width: 1px;
+                border-color: #efe9de18;
+                genre-text := Text {
+                    width: 100%;
+                    height: 100%;
+                    text: genre;
+                    color: root.secondary;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    if root.has-shots: Rectangle {
+        x: 32px;
+        y: root.shots-y;
+        width: parent.width - 64px;
+        height: root.shot-h;
+        background: #00000000;
+        for shot[index] in root.current-shots: Rectangle {
+            x: index * (root.shot-w + root.shot-gap);
+            y: 0px;
+            width: root.shot-w;
+            height: root.shot-h;
+            background: #00000000;
+            opacity: shot-touch.has-hover ? 1.0 : 0.94;
+            animate opacity { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            Image {
+                width: 100%;
+                height: 100%;
+                source: shot;
+                image-fit: cover;
+            }
+            shot-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.open-shot(index); }
+            }
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: parent.height - self.height;
+        width: 100%;
+        height: 48px;
+        background: @linear-gradient(180deg, #0b0c0f00 0%, #0b0c0f66 100%);
+    }
+
+    HorizontalLayout {
+        x: 32px;
+        y: parent.height - 32px;
+        width: self.preferred-width;
+        height: 20px;
+        spacing: 8px;
+        alignment: start;
+        Keycap { label: "←"; }
+        Keycap { label: "→"; }
+        Text { text: @tr("Move"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+        Rectangle { width: 12px; }
+        Keycap { label: "F11"; }
+        Text { text: @tr("Fullscreen"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+    }
+
+    HorizontalLayout {
+        x: parent.width - self.width - 32px;
+        y: parent.height - 32px;
+        width: self.preferred-width;
+        height: 20px;
+        spacing: 8px;
+        alignment: end;
+        Keycap { label: "O"; }
+        Text { text: @tr("Options"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+        Rectangle { width: 12px; }
+        Keycap { label: @tr("Enter"); }
+        Text { text: @tr("Play"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+    }
+
+    if root.notice != 0: Rectangle {
+        y: 52px;
+        height: 32px;
+        x: (parent.width - self.width) / 2;
+        width: notice-label.preferred-width + 32px;
+        background: #efe9de;
+        border-radius: 8px;
+        notice-label := Text {
+            x: 16px;
+            text: root.notice == 1 ? @tr("This Proton was not found.")
+                : root.notice == 2 ? @tr("umu-run is not installed.")
+                : root.notice == 3 ? @tr("Could not start the game.")
+                : root.notice == 4 ? @tr("Shortcut created.")
+                : root.notice == 5 ? @tr("The game file is not available.")
+                : root.notice == 6 ? @tr("Could not write the shortcut.")
+                : root.notice == 7 ? @tr("Choose the game file first.")
+                : root.notice == 8 ? @tr("Could not create the prefix.")
+                : "";
+            color: #19191b;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.mode != 0: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #0b0c0fe0;
+        TouchArea { clicked => { root.close-panel(); } }
+    }
+
+    if root.mode == 3: Rectangle {
+        x: 48px;
+        y: 48px;
+        width: parent.width - 96px;
+        height: parent.height - 96px;
+        background: #00000000;
+        Image {
+            width: 100%;
+            height: 100%;
+            source: root.preview-shot;
+            image-fit: contain;
+        }
+        TouchArea { clicked => { root.close-panel(); } }
+    }
+
+    if root.mode == 1: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 560px;
+        height: options-body.preferred-height;
+        background: #19191b;
+        border-radius: 16px;
+        border-width: 1px;
+        border-color: #ffffff14;
+        TouchArea {}
+        options-body := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            Text {
+                text: @tr("Options");
+                color: root.ink;
+                font-size: 24px;
+                font-weight: 500;
+            }
+            if !root.current-steam: Text {
+                text: @tr("Proton");
+                color: root.secondary;
+                font-size: 13px;
+            }
+            if !root.current-steam: ComboBox {
+                model: root.protons;
+                current-index <=> root.edit-proton-index;
+            }
+            if !root.current-steam: HorizontalLayout {
+                spacing: 16px;
+                VerticalLayout {
+                    Text { text: "GameMode"; color: root.secondary; font-size: 13px; }
+                    Switch { checked <=> root.edit-gamemode; }
+                }
+                VerticalLayout {
+                    Text { text: "MangoHud"; color: root.secondary; font-size: 13px; }
+                    Switch { checked <=> root.edit-mangohud; }
+                }
+                VerticalLayout {
+                    Text { text: "Gamescope"; color: root.secondary; font-size: 13px; }
+                    Switch { checked <=> root.edit-gamescope; }
+                }
+            }
+            if !root.current-steam: Text {
+                text: @tr("Launch arguments");
+                color: root.secondary;
+                font-size: 13px;
+            }
+            if !root.current-steam: LineEdit {
+                text: root.edit-arguments;
+                edited(text) => { root.edit-arguments = text; }
+            }
+            if !root.current-steam: Text {
+                text: @tr("Command before launch");
+                color: root.secondary;
+                font-size: 13px;
+            }
+            if !root.current-steam: LineEdit {
+                text: root.edit-prelaunch;
+                edited(text) => { root.edit-prelaunch = text; }
+            }
+            Text {
+                text: @tr("Category");
+                color: root.secondary;
+                font-size: 13px;
+            }
+            LineEdit {
+                text: root.edit-category;
+                edited(text) => { root.edit-category = text; }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Switch { checked <=> root.edit-hidden; }
+                Text {
+                    text: @tr("Hide this game");
+                    color: root.ink;
+                    vertical-alignment: center;
+                }
+            }
+            if !root.current-steam: HorizontalLayout {
+                spacing: 8px;
+                DialogButton { label: "Winecfg"; clicked => { root.winecfg(); } }
+                DialogButton { label: "Winetricks"; clicked => { root.winetricks(); } }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                DialogButton {
+                    label: @tr("Create a shortcut");
+                    clicked => { root.create-shortcut(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                DialogButton { label: @tr("Close"); clicked => { root.close-panel(); } }
+                DialogButton {
+                    label: @tr("Save");
+                    primary: true;
+                    clicked => { root.save-options(); }
+                }
+            }
+        }
+    }
+
+    if root.mode == 2: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 520px;
+        height: add-body.preferred-height;
+        background: #19191b;
+        border-radius: 16px;
+        border-width: 1px;
+        border-color: #ffffff14;
+        TouchArea {}
+        add-body := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            Text {
+                text: @tr("Add a game");
+                color: root.ink;
+                font-size: 24px;
+                font-weight: 500;
+            }
+            Text { text: @tr("Title"); color: root.secondary; font-size: 13px; }
+            LineEdit {
+                text: root.new-title;
+                edited(text) => { root.new-title = text; }
+            }
+            Text { text: @tr("Game file"); color: root.secondary; font-size: 13px; }
+            Text {
+                text: root.new-path == "" ? @tr("Choose a file") : root.new-path;
+                color: root.ink;
+                font-size: 14px;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                DialogButton { label: @tr("Choose a file"); clicked => { root.pick-exe(); } }
+                Rectangle { horizontal-stretch: 1; }
+                DialogButton { label: @tr("Close"); clicked => { root.close-panel(); } }
+                DialogButton {
+                    label: @tr("Add");
+                    primary: true;
+                    clicked => { root.confirm-add(); }
+                }
+            }
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.F11 {
+                root.toggle-fullscreen();
+                accept
+            } else if event.text == Key.Escape {
+                if root.mode != 0 {
+                    root.close-panel();
+                }
+                accept
+            } else if root.mode == 3 && event.text == Key.Return {
+                root.close-panel();
+                accept
+            } else if root.mode != 0 {
+                reject
+            } else if event.text == Key.LeftArrow {
+                root.scroll-target = 0px;
+                root.select(root.selected - 1);
+                accept
+            } else if event.text == Key.RightArrow {
+                root.scroll-target = 0px;
+                root.select(root.selected + 1);
+                accept
+            } else if event.text == Key.Return {
+                root.play();
+                accept
+            } else if event.text == "o" || event.text == "O" {
+                root.request-options();
+                accept
+            } else if event.text == "q" || event.text == "Q" {
+                root.step-filter(-1);
+                accept
+            } else if event.text == "e" || event.text == "E" {
+                root.step-filter(1);
+                accept
+            } else {
+                reject
+            }
+        }
+    }
+
+    init => { keys.focus(); }
+}

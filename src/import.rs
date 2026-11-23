@@ -1,0 +1,362 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use crate::model::{game_id_from_arguments, slugify, umu_game_id, Game, GameKind, Library};
+use crate::DEFAULT_PROTON;
+
+pub fn load_library(path: &Path) -> Result<Library, String> {
+    let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
+    serde_json::from_str(&text).map_err(|error| error.to_string())
+}
+
+pub fn save_library(path: &Path, library: &Library) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let text = serde_json::to_string_pretty(library).map_err(|error| error.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, text).map_err(|error| error.to_string())?;
+    fs::rename(&tmp, path).map_err(|error| error.to_string())
+}
+
+pub fn load_or_import(library_path: &Path, faugus_json: &Path, artwork_dir: &Path) -> Result<Library, String> {
+    if library_path.is_file() {
+        return load_library(library_path);
+    }
+    let library = if faugus_json.is_file() {
+        import_faugus(faugus_json, artwork_dir)?
+    } else {
+        Library::empty()
+    };
+    save_library(library_path, &library)?;
+    Ok(library)
+}
+
+pub fn import_faugus(games_json: &Path, artwork_dir: &Path) -> Result<Library, String> {
+    let text = fs::read_to_string(games_json).map_err(|error| error.to_string())?;
+    let value: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+    let entries = value
+        .as_array()
+        .ok_or_else(|| "games.json n'est pas une liste".to_string())?;
+    fs::create_dir_all(artwork_dir).map_err(|error| error.to_string())?;
+
+    let mut games = Vec::new();
+    for entry in entries {
+        if let Some(game) = game_from_faugus(entry, artwork_dir) {
+            games.push(game);
+        }
+    }
+    Ok(Library {
+        version: 1,
+        games,
+    })
+}
+
+fn game_from_faugus(entry: &Value, artwork_dir: &Path) -> Option<Game> {
+    let id = entry.get("gameid")?.as_str()?.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let title = entry
+        .get("title")
+        .and_then(|value| value.as_str())
+        .filter(|title| !title.is_empty())
+        .unwrap_or(id)
+        .to_string();
+    let runner = entry.get("runner").and_then(|value| value.as_str()).unwrap_or("");
+    let kind = if runner == "Steam" {
+        GameKind::Steam
+    } else {
+        GameKind::Umu
+    };
+    let path = entry.get("path").and_then(|value| value.as_str()).unwrap_or("").to_string();
+    let prefix = entry.get("prefix").and_then(|value| value.as_str()).unwrap_or("").to_string();
+    let launch_arguments = text_field(entry, "launch_arguments");
+    let proton = if kind == GameKind::Steam {
+        String::new()
+    } else if runner.is_empty() || runner == "Default" {
+        DEFAULT_PROTON.to_string()
+    } else {
+        runner.to_string()
+    };
+    let umu_game_id = if kind == GameKind::Steam {
+        String::new()
+    } else if let Some(explicit) = game_id_from_arguments(&launch_arguments) {
+        explicit
+    } else {
+        umu_game_id(id)
+    };
+
+    let cover_src = entry.get("cover").and_then(|value| value.as_str()).unwrap_or("");
+    let cover = copy_if_file(Path::new(cover_src), artwork_dir, id, "cover");
+    let banner = sibling_named(Path::new(cover_src), "banners", id)
+        .map(|path| copy_if_file(&path, artwork_dir, id, "banner"))
+        .unwrap_or_default();
+    let icon_src = entry.get("icon").and_then(|value| value.as_str()).unwrap_or("");
+    let icon = copy_if_file(Path::new(icon_src), artwork_dir, id, "icon");
+
+    Some(Game {
+        id: id.to_string(),
+        title,
+        kind,
+        path,
+        prefix,
+        proton,
+        umu_game_id,
+        launch_arguments,
+        game_arguments: text_field(entry, "game_arguments"),
+        pre_launch: text_field(entry, "pre_launch"),
+        gamemode: truthy(entry.get("gamemode")),
+        mangohud: truthy(entry.get("mangohud")),
+        gamescope: false,
+        hidden: truthy(entry.get("hidden")),
+        categories: categories(entry.get("category")),
+        cover,
+        banner,
+        icon,
+        logo: String::new(),
+        genres: Vec::new(),
+        release_year: String::new(),
+        screenshots: Vec::new(),
+        playtime_seconds: entry.get("playtime").and_then(json_u64).unwrap_or(0),
+        last_session_seconds: 0,
+        last_played: text_field(entry, "last_played"),
+    })
+}
+
+pub fn new_game(title: &str, exe: &Path, prefix_root: &Path, existing: &std::collections::HashSet<String>) -> Game {
+    let title = {
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            exe.file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or("Game")
+                .to_string()
+        } else {
+            trimmed.to_string()
+        }
+    };
+    let id = crate::model::unique_id(&slugify(&title), existing);
+    let prefix = prefix_root.join(&id);
+    Game {
+        umu_game_id: umu_game_id(&id),
+        id,
+        title,
+        kind: GameKind::Umu,
+        path: exe.to_string_lossy().into_owned(),
+        prefix: prefix.to_string_lossy().into_owned(),
+        proton: DEFAULT_PROTON.to_string(),
+        launch_arguments: String::new(),
+        game_arguments: String::new(),
+        pre_launch: String::new(),
+        gamemode: false,
+        mangohud: false,
+        gamescope: false,
+        hidden: false,
+        categories: Vec::new(),
+        cover: String::new(),
+        banner: String::new(),
+        icon: String::new(),
+        logo: String::new(),
+        genres: Vec::new(),
+        release_year: String::new(),
+        screenshots: Vec::new(),
+        playtime_seconds: 0,
+        last_session_seconds: 0,
+        last_played: String::new(),
+    }
+}
+
+pub fn write_shortcut(game: &Game, applications_dir: &Path, executable: &Path) -> Result<PathBuf, String> {
+    fs::create_dir_all(applications_dir).map_err(|error| error.to_string())?;
+    let file_name = format!("arcana-{}.desktop", sanitize_file_name(&game.id));
+    let destination = applications_dir.join(file_name);
+    let icon = if !game.icon.is_empty() {
+        &game.icon
+    } else {
+        &game.cover
+    };
+    let exec = format!(
+        "{} --launch {}",
+        quote_desktop(&executable.to_string_lossy()),
+        quote_desktop(&game.id)
+    );
+    let mut body = format!(
+        "[Desktop Entry]\nType=Application\nName={}\nComment=Arcana\nExec={exec}\nCategories=Game;\nStartupNotify=true\n",
+        game.title.replace('\n', " ")
+    );
+    if !icon.is_empty() {
+        body.push_str(&format!("Icon={icon}\n"));
+    }
+    fs::write(&destination, body).map_err(|error| error.to_string())?;
+    Ok(destination)
+}
+
+fn quote_desktop(value: &str) -> String {
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+fn sanitize_file_name(id: &str) -> String {
+    id.chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' { ch } else { '-' })
+        .collect()
+}
+
+fn text_field(entry: &Value, key: &str) -> String {
+    entry
+        .get(key)
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .to_string()
+}
+
+fn truthy(value: Option<&Value>) -> bool {
+    match value {
+        Some(Value::Bool(flag)) => *flag,
+        Some(Value::String(text)) => {
+            let text = text.trim();
+            !text.is_empty() && !matches!(text, "0" | "False" | "false" | "None" | "none")
+        }
+        Some(Value::Number(number)) => number.as_i64().unwrap_or(0) != 0,
+        _ => false,
+    }
+}
+
+fn categories(value: Option<&Value>) -> Vec<String> {
+    match value {
+        Some(Value::String(text)) if !text.is_empty() && text != "False" => vec![text.clone()],
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(|item| item.as_str())
+            .filter(|text| !text.is_empty())
+            .map(str::to_string)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn json_u64(value: &Value) -> Option<u64> {
+    value
+        .as_u64()
+        .or_else(|| value.as_i64().map(|number| number.max(0) as u64))
+}
+
+fn copy_if_file(source: &Path, artwork_dir: &Path, id: &str, role: &str) -> String {
+    if !source.is_file() {
+        return String::new();
+    }
+    let extension = source
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("png");
+    let destination = artwork_dir.join(format!("{id}-{role}.{extension}"));
+    if fs::copy(source, &destination).is_ok() {
+        destination.to_string_lossy().into_owned()
+    } else {
+        String::new()
+    }
+}
+
+fn sibling_named(cover: &Path, folder: &str, id: &str) -> Option<PathBuf> {
+    let root = cover.parent()?.parent()?.join(folder);
+    for extension in ["png", "jpg", "jpeg", "webp"] {
+        let candidate = root.join(format!("{id}.{extension}"));
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::DEFAULT_PROTON;
+
+    #[test]
+    fn import_keeps_prefixes_and_resolves_default() {
+        let root = std::env::temp_dir().join(format!("arcana-import-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let covers = root.join("covers");
+        fs::create_dir_all(&covers).unwrap();
+        fs::write(covers.join("sample.png"), b"png").unwrap();
+        let games = root.join("games.json");
+        let cover = covers.join("sample.png");
+        let body = format!(
+            r#"[
+                {{
+                    "gameid": "sample",
+                    "title": "Sample",
+                    "runner": "Default",
+                    "path": "/games/Sample.exe",
+                    "prefix": "/home/player/Faugus/sample",
+                    "launch_arguments": "GAMEID=umu-explicit",
+                    "game_arguments": "",
+                    "pre_launch": "echo go",
+                    "gamemode": true,
+                    "mangohud": "",
+                    "hidden": false,
+                    "category": ["Special"],
+                    "cover": "{}",
+                    "playtime": 120,
+                    "last_played": "2026-01-01T00:00:00"
+                }},
+                {{
+                    "gameid": "store",
+                    "title": "Store",
+                    "runner": "Steam",
+                    "path": "12200",
+                    "prefix": "/home/player/Faugus/store",
+                    "category": "Launchers",
+                    "playtime": 5
+                }}
+            ]"#,
+            cover.display()
+        );
+        fs::write(&games, body).unwrap();
+        let artwork = root.join("artwork");
+        let library = import_faugus(&games, &artwork).unwrap();
+        assert_eq!(library.games.len(), 2);
+
+        let sample = &library.games[0];
+        assert_eq!(sample.proton, DEFAULT_PROTON);
+        assert_eq!(sample.prefix, "/home/player/Faugus/sample");
+        assert_eq!(sample.umu_game_id, "umu-explicit");
+        assert!(sample.gamemode);
+        assert!(!sample.mangohud);
+        assert_eq!(sample.categories, vec!["Special".to_string()]);
+        assert!(sample.cover.contains("sample-cover"));
+        assert!(cover.is_file(), "le fichier Faugus d'origine reste en place");
+        assert_eq!(sample.pre_launch, "echo go");
+        assert_eq!(sample.playtime_seconds, 120);
+
+        let store = &library.games[1];
+        assert_eq!(store.kind, GameKind::Steam);
+        assert!(store.proton.is_empty());
+        assert_eq!(store.categories, vec!["Launchers".to_string()]);
+
+        let faugus_bytes = fs::read(&games).unwrap();
+        assert!(!faugus_bytes.is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn existing_library_is_not_imported_again() {
+        let root = std::env::temp_dir().join(format!("arcana-keep-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let library_path = root.join("library.json");
+        let library = Library {
+            version: 1,
+            games: vec![new_game("Kept", Path::new("/tmp/Kept.exe"), &root.join("prefixes"), &Default::default())],
+        };
+        save_library(&library_path, &library).unwrap();
+        let faugus = root.join("games.json");
+        fs::write(&faugus, "[]").unwrap();
+        let loaded = load_or_import(&library_path, &faugus, &root.join("art")).unwrap();
+        assert_eq!(loaded.games[0].title, "Kept");
+        let _ = fs::remove_dir_all(&root);
+    }
+}

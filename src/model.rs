@@ -1,0 +1,376 @@
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GameKind {
+    Umu,
+    Steam,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Game {
+    pub id: String,
+    pub title: String,
+    pub kind: GameKind,
+    pub path: String,
+    pub prefix: String,
+    pub proton: String,
+    pub umu_game_id: String,
+    pub launch_arguments: String,
+    pub game_arguments: String,
+    pub pre_launch: String,
+    pub gamemode: bool,
+    pub mangohud: bool,
+    pub gamescope: bool,
+    pub hidden: bool,
+    pub categories: Vec<String>,
+    pub cover: String,
+    pub banner: String,
+    pub icon: String,
+    #[serde(default)]
+    pub logo: String,
+    #[serde(default)]
+    pub genres: Vec<String>,
+    #[serde(default)]
+    pub release_year: String,
+    #[serde(default)]
+    pub screenshots: Vec<String>,
+    pub playtime_seconds: u64,
+    #[serde(default)]
+    pub last_session_seconds: u64,
+    #[serde(default)]
+    pub last_played: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Library {
+    #[serde(default = "library_version")]
+    pub version: u32,
+    pub games: Vec<Game>,
+}
+
+fn library_version() -> u32 {
+    1
+}
+
+impl Library {
+    pub fn empty() -> Self {
+        Self {
+            version: 1,
+            games: Vec::new(),
+        }
+    }
+
+    pub fn ids(&self) -> HashSet<String> {
+        self.games.iter().map(|game| game.id.clone()).collect()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LibraryFilter {
+    All,
+    Hidden,
+    Uncategorized,
+    Category(String),
+}
+
+impl Game {
+    pub fn is_locked(&self) -> bool {
+        if self.kind == GameKind::Steam {
+            return false;
+        }
+        !PathBuf::from(&self.path).is_file()
+    }
+}
+
+pub fn slugify(title: &str) -> String {
+    let mut out = String::new();
+    let mut dash = false;
+    for ch in title.trim().chars() {
+        if ch.is_alphanumeric() {
+            for lower in ch.to_lowercase() {
+                out.push(lower);
+            }
+            dash = false;
+        } else if (ch == '-' || ch.is_whitespace()) && !out.is_empty() && !dash {
+            out.push('-');
+            dash = true;
+        }
+    }
+    if out.ends_with('-') {
+        out.pop();
+    }
+    if out.is_empty() {
+        "game".into()
+    } else {
+        out
+    }
+}
+
+pub fn unique_id(base: &str, existing: &HashSet<String>) -> String {
+    if !existing.contains(base) {
+        return base.to_string();
+    }
+    let mut n = 2;
+    loop {
+        let candidate = format!("{base}-{n}");
+        if !existing.contains(&candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+pub fn category_names(games: &[Game]) -> Vec<String> {
+    let mut names = Vec::new();
+    for game in games {
+        for category in &game.categories {
+            if !names.iter().any(|known| known == category) {
+                names.push(category.clone());
+            }
+        }
+    }
+    names.sort();
+    names
+}
+
+pub fn visible_games<'a>(games: &'a [Game], filter: &LibraryFilter) -> Vec<&'a Game> {
+    games
+        .iter()
+        .filter(|game| match filter {
+            LibraryFilter::Hidden => game.hidden,
+            LibraryFilter::All => !game.hidden,
+            LibraryFilter::Uncategorized => !game.hidden && game.categories.is_empty(),
+            LibraryFilter::Category(name) => !game.hidden && game.categories.iter().any(|c| c == name),
+        })
+        .collect()
+}
+
+pub fn format_total(seconds: u64) -> String {
+    if seconds < 60 {
+        return format!("{seconds} s");
+    }
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    if hours == 0 {
+        format!("{minutes} min")
+    } else {
+        format!("{hours} h {minutes:02}")
+    }
+}
+
+pub fn format_session(seconds: u64, live: bool) -> String {
+    if seconds == 0 && !live {
+        return "—".into();
+    }
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    let secs = seconds % 60;
+    if hours == 0 {
+        format!("{minutes}:{secs:02}")
+    } else {
+        format!("{hours}:{minutes:02}:{secs:02}")
+    }
+}
+
+pub fn format_last_played(raw: &str, now_unix: u64, lang: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || matches!(trimmed, "0" | "False" | "false" | "None" | "none") {
+        return "—".into();
+    }
+    let Some(stamp) = trimmed
+        .parse::<u64>()
+        .ok()
+        .filter(|&secs| secs > 0)
+        .or_else(|| parse_iso_unix(trimmed))
+    else {
+        return "—".into();
+    };
+    let elapsed = now_unix.saturating_sub(stamp);
+    let fr = lang == "fr";
+    if elapsed < 60 {
+        return if fr { "À l'instant".into() } else { "Just now".into() };
+    }
+    if elapsed < 3600 {
+        let mins = elapsed / 60;
+        return if fr { format!("Il y a {mins} min") } else { format!("{mins}m ago") };
+    }
+    if elapsed < 86_400 {
+        let hours = elapsed / 3600;
+        return if fr { format!("Il y a {hours} h") } else { format!("{hours}h ago") };
+    }
+    if elapsed < 86_400 * 30 {
+        let days = elapsed / 86_400;
+        return if fr { format!("Il y a {days} j") } else { format!("{days}d ago") };
+    }
+    if elapsed < 86_400 * 365 {
+        let months = (elapsed / (86_400 * 30)).max(1);
+        return if fr { format!("Il y a {months} mois") } else { format!("{months}mo ago") };
+    }
+    let years = (elapsed / (86_400 * 365)).max(1);
+    if fr { format!("Il y a {years} a") } else { format!("{years}y ago") }
+}
+
+fn parse_iso_unix(raw: &str) -> Option<u64> {
+    let bytes = raw.as_bytes();
+    if bytes.len() < 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let year: i64 = raw.get(0..4)?.parse().ok()?;
+    let month: i64 = raw.get(5..7)?.parse().ok()?;
+    let day: i64 = raw.get(8..10)?.parse().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let (hour, minute, second) = if bytes.len() >= 19 {
+        (
+            raw.get(11..13).and_then(|s| s.parse::<i64>().ok()).unwrap_or(0),
+            raw.get(14..16).and_then(|s| s.parse::<i64>().ok()).unwrap_or(0),
+            raw.get(17..19).and_then(|s| s.parse::<i64>().ok()).unwrap_or(0),
+        )
+    } else {
+        (0, 0, 0)
+    };
+    let y_adj = year - i64::from(month <= 2);
+    let era = if y_adj >= 0 { y_adj } else { y_adj - 399 } / 400;
+    let yoe = y_adj - era * 400;
+    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let secs = days * 86_400 + hour * 3600 + minute * 60 + second;
+    (secs > 0).then_some(secs as u64)
+}
+
+pub fn umu_game_id(gameid: &str) -> String {
+    let crc = crc32fast::hash(gameid.as_bytes());
+    format!("umu-faugus{crc:08x}")
+}
+
+pub fn game_id_from_arguments(arguments: &str) -> Option<String> {
+    for token in split_words(arguments) {
+        let Some((key, value)) = token.split_once('=') else {
+            continue;
+        };
+        if key == "GAMEID" && !value.is_empty() {
+            return Some(value.trim_matches('"').trim_matches('\'').to_string());
+        }
+    }
+    None
+}
+
+pub fn split_words(input: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    for ch in input.chars() {
+        match quote {
+            Some(mark) if ch == mark => quote = None,
+            Some(_) => current.push(ch),
+            None if ch == '"' || ch == '\'' => quote = Some(ch),
+            None if ch.is_whitespace() => {
+                if !current.is_empty() {
+                    out.push(std::mem::take(&mut current));
+                }
+            }
+            None => current.push(ch),
+        }
+    }
+    if !current.is_empty() {
+        out.push(current);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slug_matches_faugus_titles() {
+        assert_eq!(slugify("Battle.net"), "battlenet");
+        assert_eq!(slugify("The Sims 4"), "the-sims-4");
+        assert_eq!(slugify("  "), "game");
+    }
+
+    #[test]
+    fn unique_id_appends_a_number() {
+        let existing = HashSet::from(["battlenet".into()]);
+        assert_eq!(unique_id("battlenet", &existing), "battlenet-2");
+        assert_eq!(unique_id("fresh", &existing), "fresh");
+    }
+
+    #[test]
+    fn umu_ids_match_faugus_crc32() {
+        assert_eq!(umu_game_id("example-game"), "umu-faugus9f8d4bb1");
+        assert_eq!(umu_game_id("battlenet"), "umu-faugus5dd8f7d6");
+        assert_eq!(umu_game_id("amazon-games"), "umu-faugus58bb5459");
+    }
+
+    #[test]
+    fn explicit_gameid_in_arguments_wins() {
+        assert_eq!(
+            game_id_from_arguments("PROTON_LOG=1 GAMEID=umu-123 other"),
+            Some("umu-123".into())
+        );
+        assert_eq!(game_id_from_arguments("PROTON_ENABLE_WAYLAND=0"), None);
+    }
+
+    #[test]
+    fn hidden_games_stay_out_of_the_main_row() {
+        let games = vec![
+            sample("a", false, vec![]),
+            sample("b", true, vec!["Special".into()]),
+        ];
+        let all = visible_games(&games, &LibraryFilter::All);
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].id, "a");
+        let hidden = visible_games(&games, &LibraryFilter::Hidden);
+        assert_eq!(hidden.len(), 1);
+        assert_eq!(hidden[0].id, "b");
+    }
+
+    #[test]
+    fn last_played_formats_unix_and_iso_timestamps() {
+        let now = 1_767_279_600; // 2026-01-01T15:00:00Z
+        assert_eq!(format_last_played("", now, "fr"), "—");
+        assert_eq!(format_last_played("False", now, "en"), "—");
+        assert_eq!(format_last_played(&(now - 10).to_string(), now, "fr"), "À l'instant");
+        assert_eq!(format_last_played(&(now - 15 * 3600).to_string(), now, "en"), "15h ago");
+        assert_eq!(format_last_played(&(now - 15 * 3600).to_string(), now, "fr"), "Il y a 15 h");
+        assert_eq!(format_last_played("2026-01-01T00:00:00", now, "en"), "15h ago");
+        assert_eq!(format_last_played(&(now - 3 * 86_400).to_string(), now, "fr"), "Il y a 3 j");
+    }
+
+    fn sample(id: &str, hidden: bool, categories: Vec<String>) -> Game {
+        Game {
+            id: id.into(),
+            title: id.into(),
+            kind: GameKind::Umu,
+            path: format!("/tmp/{id}.exe"),
+            prefix: format!("/tmp/{id}"),
+            proton: "Proton-CachyOS Latest".into(),
+            umu_game_id: "umu-faugus00000000".into(),
+            launch_arguments: String::new(),
+            game_arguments: String::new(),
+            pre_launch: String::new(),
+            gamemode: false,
+            mangohud: false,
+            gamescope: false,
+            hidden,
+            categories,
+            cover: String::new(),
+            banner: String::new(),
+            icon: String::new(),
+            logo: String::new(),
+            genres: Vec::new(),
+            release_year: String::new(),
+            screenshots: Vec::new(),
+            playtime_seconds: 0,
+            last_session_seconds: 0,
+            last_played: String::new(),
+        }
+    }
+}
