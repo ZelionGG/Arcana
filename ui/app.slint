@@ -436,6 +436,20 @@ export component MainWindow inherits Window {
     property <length> shot-h: min(root.shot-w * 9 / 16, root.height * 0.24);
     property <length> shots-y: root.height - root.shot-h - 44px;
     property <length> stage-bottom: root.has-shots ? (root.shots-y - 20px) : (root.height - 72px);
+    property <bool> prev-panoramic: root.has-shots
+        && root.prev-hero.width > 0
+        && root.prev-hero.height > 0
+        && root.prev-hero.width * 10 > root.prev-hero.height * 24;
+    property <length> prev-hero-h: root.prev-panoramic
+        ? clamp(root.shots-y + root.shot-h * 0.78, root.height * 0.88, root.height)
+        : root.height;
+    property <bool> curr-panoramic: root.has-shots
+        && root.current-hero.width > 0
+        && root.current-hero.height > 0
+        && root.current-hero.width * 10 > root.current-hero.height * 24;
+    property <length> curr-hero-h: root.curr-panoramic
+        ? clamp(root.shots-y + root.shot-h * 0.78, root.height * 0.88, root.height)
+        : root.height;
     animate rail-shift {
         duration: root.scrolling ? 150ms : 360ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
@@ -610,24 +624,58 @@ export component MainWindow inherits Window {
             }
         }
 
-    if root.prev-has-hero && root.hero-fade < 0.999: Image {
+    if root.prev-has-hero && root.hero-fade < 0.999: Rectangle {
         x: 0px;
         y: 0px;
-        source: root.prev-hero;
         width: 100%;
         height: 100%;
-        image-fit: cover;
+        background: #0f0f10;
         opacity: root.current-has-hero ? 1.0 : (1.0 - root.hero-fade);
+
+        Image {
+            x: 0px;
+            y: 0px;
+            source: root.prev-hero;
+            width: 100%;
+            height: root.prev-hero-h;
+            image-fit: cover;
+            image-rendering: smooth;
+        }
+
+        if root.prev-panoramic: Rectangle {
+            x: 0px;
+            y: root.prev-hero-h * 0.74;
+            width: 100%;
+            height: root.prev-hero-h * 0.26 + 2px;
+            background: @linear-gradient(180deg, #0f0f1000 0%, #0f0f1059 45%, #0f0f10d9 82%, #0f0f10 98%, #0f0f10 100%);
+        }
     }
 
-    if root.current-has-hero: Image {
+    if root.current-has-hero: Rectangle {
         x: 0px;
         y: 0px;
-        source: root.current-hero;
         width: 100%;
         height: 100%;
-        image-fit: cover;
+        background: #0f0f10;
         opacity: root.hero-fade;
+
+        Image {
+            x: 0px;
+            y: 0px;
+            source: root.current-hero;
+            width: 100%;
+            height: root.curr-hero-h;
+            image-fit: cover;
+            image-rendering: smooth;
+        }
+
+        if root.curr-panoramic: Rectangle {
+            x: 0px;
+            y: root.curr-hero-h * 0.74;
+            width: 100%;
+            height: root.curr-hero-h * 0.26 + 2px;
+            background: @linear-gradient(180deg, #0f0f1000 0%, #0f0f1059 45%, #0f0f10d9 82%, #0f0f10 98%, #0f0f10 100%);
+        }
     }
 
     Rectangle {

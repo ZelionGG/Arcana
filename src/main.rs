@@ -32,7 +32,7 @@ const NOTICE_SHORTCUT_FAIL: i32 = 6;
 const NOTICE_NEED_FILE: i32 = 7;
 const NOTICE_PREFIX: i32 = 8;
 
-const DETAIL_CACHE_LIMIT: usize = 12;
+const DETAIL_CACHE_LIMIT: usize = 6;
 
 #[derive(Clone, PartialEq, Eq)]
 struct AssetFingerprint {
@@ -643,7 +643,7 @@ fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
                 .as_ref()
                 .and_then(|p| p.to_str())
                 .and_then(|s| load_cover_thumb_rgba(s).map(|px| (s.to_string(), px)));
-            let (refresh_tile, refresh_selected) = {
+            let (did_change, refresh_selected) = {
                 let mut app = state.lock().expect("library");
                 if had_art_req {
                     app.attempted_auto
@@ -654,9 +654,9 @@ fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
                     let _ = save_library(&app.library_path, &app.library);
                 }
                 let is_sel = selected_id(&app).as_deref() == Some(id.as_str());
-                (changed && decoded_tile.is_some(), changed && is_sel)
+                (changed, changed && is_sel)
             };
-            if !refresh_tile && !refresh_selected {
+            if !did_change {
                 continue;
             }
             let state = state.clone();
@@ -665,6 +665,9 @@ fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
                 let Some(window) = ui.upgrade() else {
                     return;
                 };
+                DETAIL_LRU.with(|lru| {
+                    lru.borrow_mut().retain(|item| item.fp.id != id);
+                });
                 let previewing = matches!(window.get_mode(), 2 | 5);
                 if let Some((tile_path, raw_px)) = decoded_tile {
                     COVER_CACHE.with(|cache| {
@@ -696,6 +699,7 @@ fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
                     }
                 }
                 if refresh_selected && !previewing {
+                    invalidate_game_caches(&id, &[]);
                     sync_selection(&window, &state, false);
                 }
             });
@@ -1892,7 +1896,8 @@ fn trigger_hd_preview(ui_weak: slint::Weak<MainWindow>, state: Arc<Mutex<AppStat
         }
         let stage_raw = match &prepared {
             PreparedArt::Tile { stage_thumb, .. } => stage_thumb.clone(),
-            PreparedArt::Banner(raw) | PreparedArt::Logo(raw) => raw.clone(),
+            PreparedArt::Banner { stage_rgb, .. } => stage_rgb.clone(),
+            PreparedArt::Logo(raw) => raw.clone(),
         };
         let key = cand.key.clone();
         {

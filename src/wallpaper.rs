@@ -10,6 +10,9 @@ use crate::model::{AppSettings, ArtMode, Game, GameKind, Library};
 const MIN_WIDTH: u32 = 1280;
 const MIN_HEIGHT: u32 = 720;
 const SHARP_WIDTH: u32 = 1920;
+const CRISP_HERO_HEIGHT: u32 = 1000;
+pub const HERO_MAX_W: u32 = 3840;
+pub const HERO_MAX_H: u32 = 2160;
 const MIN_TILE_EDGE: u32 = 128;
 const TILE_SAVE_EDGE: u32 = 256;
 pub const MAX_CANDIDATES_PER_SLOT: usize = 18;
@@ -84,7 +87,10 @@ pub enum PreparedArt {
         source_rgba: RawPixels,
         stage_thumb: RawPixels,
     },
-    Banner(RawPixels),
+    Banner {
+        source_file: (Vec<u8>, &'static str),
+        stage_rgb: RawPixels,
+    },
     Logo(RawPixels),
 }
 
@@ -102,6 +108,7 @@ pub struct MetadataJob {
     pub local_icon: String,
     pub need_tile: bool,
     pub need_banner: bool,
+    pub min_banner_height: u32,
     pub need_logo: bool,
     pub need_meta: bool,
     pub need_shots: bool,
@@ -131,7 +138,15 @@ pub fn jobs(library: &Library) -> Vec<MetadataJob> {
         .iter()
         .filter_map(|game| {
             let need_tile = game.cover_mode == ArtMode::Auto && !tile_art_is_ready(&game.cover);
-            let need_banner = game.banner_mode == ArtMode::Auto && !banner_is_ready(&game.banner);
+            let (need_banner, min_banner_height) = if game.banner_mode != ArtMode::Auto {
+                (false, 0)
+            } else {
+                match banner_dimensions(&game.banner) {
+                    None => (true, 0),
+                    Some((_, h)) if h < CRISP_HERO_HEIGHT => (true, CRISP_HERO_HEIGHT),
+                    Some(_) => (false, 0),
+                }
+            };
             let need_logo = game.logo_mode == ArtMode::Auto && !logo_is_ready(&game.logo);
             let need_meta = game.genres.is_empty() && game.release_year.is_empty();
             let need_shots = !shots_are_ready(&game.screenshots);
@@ -145,6 +160,7 @@ pub fn jobs(library: &Library) -> Vec<MetadataJob> {
                 local_icon: game.icon.clone(),
                 need_tile,
                 need_banner,
+                min_banner_height,
                 need_logo,
                 need_meta,
                 need_shots,
@@ -248,6 +264,7 @@ pub fn fetch_metadata(
             &mut steamcmd_slot,
             lang,
             settings,
+            job.min_banner_height,
             artwork_dir,
         );
     }
@@ -306,8 +323,11 @@ pub fn remember_metadata(library: &mut Library, id: &str, fetched: FetchedMetada
         }
     }
     if let Some(path) = fetched.banner {
-        if game.banner_mode == ArtMode::Auto && !banner_is_ready(&game.banner) {
-            game.banner = path.to_string_lossy().into_owned();
+        let next_banner = path.to_string_lossy().into_owned();
+        if game.banner_mode == ArtMode::Auto
+            && (!banner_is_ready(&game.banner) || banner_is_crisp(&next_banner))
+        {
+            game.banner = next_banner;
             changed = true;
         }
     }
@@ -346,18 +366,24 @@ fn save_best_banner(
     steamcmd_slot: &mut Option<Option<Value>>,
     lang: &str,
     settings: &AppSettings,
+    min_height: u32,
     artwork_dir: &Path,
 ) -> Option<PathBuf> {
-    // 0. Local Steam cache `library_hero` if already on disk
+    // 0. Local Steam cache: hold 2x (`>= 1000p`) at rank 2 and 1x (`1920x620`) at rank 6
+    let mut deferred_local_2x: Option<Vec<u8>> = None;
+    let mut deferred_local_1x: Option<Vec<u8>> = None;
     if let (Some(cache_root), Some(aid)) = (steam_cache_dir, app_id) {
         if let Some(cached_path) =
             read_cached_steam_file(&cache_root.join(aid), &["library_hero_2x.jpg", "library_hero.jpg"])
         {
             if let Ok(bytes) = fs::read(&cached_path) {
-                if tile_dimensions(&bytes).is_some_and(|(w, h)| art_is_usable(w, h, true)) {
-                    let dest = artwork_dir.join(format!("{id}-background.{}", extension(&bytes)));
-                    if fs::write(&dest, &bytes).is_ok() {
-                        return Some(dest);
+                if let Some((w, h)) = tile_dimensions(&bytes) {
+                    if art_is_usable(w, h, true) && h >= min_height {
+                        if h >= CRISP_HERO_HEIGHT {
+                            deferred_local_2x = Some(bytes);
+                        } else {
+                            deferred_local_1x = Some(bytes);
+                        }
                     }
                 }
             }
@@ -366,81 +392,110 @@ fn save_best_banner(
 
     let mut candidates = Vec::new();
 
-    // 1. Official Steam `library_hero` (CDN + steamcmd hashed path)
-    if let Some(aid) = app_id {
-        for name in ["library_hero_2x.jpg", "library_hero.jpg"] {
-            candidates.push(Candidate {
-                url: format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/{name}"),
-                allow_wide: true,
-                rank: 0,
-            });
-        }
-        if let Some(info) = fetch_steamcmd_info(aid, steamcmd_slot) {
-            for rel in extract_steamcmd_asset_rels(info, aid, "library_hero", lang) {
-                candidates.push(Candidate {
-                    url: format!("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/{rel}"),
-                    allow_wide: true,
-                    rank: 0,
-                });
-            }
-        }
-    }
-
-    // 2. Official Xbox PC `SuperHeroArt` / `TitledHeroArt` (and screenshots at rank 5)
+    // 1. Official Xbox PC 16:9 `SuperHeroArt` (rank 0) / `TitledHeroArt` (rank 1) at up to 4K, shots at rank 5
     if let Some(doc) = xbox_doc {
         let mut heroes = Vec::new();
         let mut shots = Vec::new();
         collect_xbox(doc, &mut heroes, &mut shots);
         for mut h in heroes {
             let sep = if h.url.contains('?') { '&' } else { '?' };
-            h.url = format!("{}{sep}w=1920&h=1080&q=90", h.url);
-            h.rank += 1; // rank 1 = SuperHeroArt, rank 2 = TitledHeroArt
-            candidates.push(h);
+            h.url = format!("{}{sep}w=3840&h=2160&q=90", h.url);
+            candidates.push(h); // rank 0 = SuperHeroArt, rank 1 = TitledHeroArt
         }
         for mut s in shots {
             let sep = if s.url.contains('?') { '&' } else { '?' };
-            s.url = format!("{}{sep}w=1920&h=1080&q=90", s.url);
+            s.url = format!("{}{sep}w=2560&h=1440&q=90", s.url);
             s.rank = 5;
             candidates.push(s);
         }
     }
 
-    // 3. Steam `background_raw` (rank 3) and `screenshots` (rank 5)
-    if let Some(data) = steam_data {
-        candidates.extend(steam_candidates_from_data(data));
-    }
-
-    // 4. SteamGridDB `heroes` (rank 4) when API key is configured
-    let token = settings.steamgriddb_api_key.trim();
-    if !token.is_empty() {
-        for (_, full_url, _, _) in
-            fetch_steamgriddb_candidates(title, app_id, token, settings.steamgriddb_nsfw, "heroes", "", 6)
-        {
+    // 2. Official Steam `library_hero_2x` (rank 2: steamcmd 2x -> CDN 2x) and 1x fallback (rank 6)
+    if let Some(aid) = app_id {
+        if deferred_local_2x.is_none() {
+            if let Some(info) = fetch_steamcmd_info(aid, steamcmd_slot) {
+                for rel in extract_steamcmd_group_rels(info, aid, "library_hero", lang, "image2x") {
+                    candidates.push(Candidate {
+                        url: format!("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/{rel}"),
+                        allow_wide: true,
+                        rank: 2,
+                    });
+                }
+                if min_height < CRISP_HERO_HEIGHT && deferred_local_1x.is_none() {
+                    for rel in extract_steamcmd_group_rels(info, aid, "library_hero", lang, "image") {
+                        candidates.push(Candidate {
+                            url: format!(
+                                "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/{rel}"
+                            ),
+                            allow_wide: true,
+                            rank: 6,
+                        });
+                    }
+                }
+            }
             candidates.push(Candidate {
-                url: full_url,
+                url: format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/library_hero_2x.jpg"),
                 allow_wide: true,
-                rank: 4,
+                rank: 2,
+            });
+        }
+        if min_height < CRISP_HERO_HEIGHT && deferred_local_1x.is_none() {
+            candidates.push(Candidate {
+                url: format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/library_hero.jpg"),
+                allow_wide: true,
+                rank: 6,
             });
         }
     }
 
-    if candidates.is_empty() {
-        return None;
+    // 3. Steam `background_raw` (rank 3) and 16:9 `screenshots` (rank 5)
+    if let Some(data) = steam_data {
+        candidates.extend(steam_candidates_from_data(data));
     }
+
+    // 4. SteamGridDB `heroes`: 2x / high-res at rank 4, 1x fallback at rank 6
+    let token = settings.steamgriddb_api_key.trim();
+    if !token.is_empty() {
+        for (_, full_url, w, h) in
+            fetch_steamgriddb_candidates(title, app_id, token, settings.steamgriddb_nsfw, "heroes", "", 8)
+        {
+            let is_hd = h >= CRISP_HERO_HEIGHT || w >= 2560 || (w == 0 && h == 0);
+            if !is_hd && min_height >= CRISP_HERO_HEIGHT {
+                continue;
+            }
+            candidates.push(Candidate {
+                url: full_url,
+                allow_wide: true,
+                rank: if is_hd { 4 } else { 6 },
+            });
+        }
+    }
+
     candidates.sort_by_key(|candidate| candidate.rank);
     for candidate in candidates {
+        if candidate.rank >= 2 {
+            if let Some(bytes) = deferred_local_2x.take() {
+                return write_banner_bytes(id, extension(&bytes), &bytes, artwork_dir);
+            }
+        }
+        if candidate.rank >= 6 {
+            if let Some(bytes) = deferred_local_1x.take() {
+                return write_banner_bytes(id, extension(&bytes), &bytes, artwork_dir);
+            }
+        }
         let Some(bytes) = get_bytes(&candidate.url) else {
             continue;
         };
         let Some((width, height)) = tile_dimensions(&bytes) else {
             continue;
         };
-        if !art_is_usable(width, height, candidate.allow_wide) {
+        if height < min_height || !art_is_usable(width, height, candidate.allow_wide) {
             continue;
         }
-        let path = artwork_dir.join(format!("{id}-background.{}", extension(&bytes)));
-        fs::write(&path, &bytes).ok()?;
-        return Some(path);
+        return write_banner_bytes(id, extension(&bytes), &bytes, artwork_dir);
+    }
+    if let Some(bytes) = deferred_local_2x.or(deferred_local_1x) {
+        return write_banner_bytes(id, extension(&bytes), &bytes, artwork_dir);
     }
     None
 }
@@ -687,7 +742,11 @@ fn fetch_steamgriddb_candidates(
             "https://www.steamgriddb.com/api/v2/{endpoint}/{target}?types=static&humor=false&nsfw={nsfw}{extra_query}"
         );
         if let Some(resp) = get_json_bearer(&url, token) {
-            let items = extract_sgdb_items(&resp, limit);
+            let items = if endpoint == "heroes" {
+                extract_sgdb_heroes(&resp, limit)
+            } else {
+                extract_sgdb_items(&resp, limit)
+            };
             if !items.is_empty() {
                 return items;
             }
@@ -718,6 +777,19 @@ fn extract_sgdb_items(resp: &Value, limit: usize) -> Vec<(String, String, u32, u
         }
     }
     out
+}
+
+fn extract_sgdb_heroes(resp: &Value, limit: usize) -> Vec<(String, String, u32, u32)> {
+    let mut pool = extract_sgdb_items(resp, limit.max(24));
+    pool.sort_by_key(|(_, _, w, h)| {
+        if *h >= CRISP_HERO_HEIGHT || *w >= 2560 {
+            0u8
+        } else {
+            1u8
+        }
+    });
+    pool.truncate(limit);
+    pool
 }
 
 fn fetch_best_logo(
@@ -834,25 +906,38 @@ fn extract_steamcmd_logo_rels(info: &Value, app_id: &str, lang: &str) -> Vec<Str
 }
 
 fn extract_steamcmd_asset_rels(info: &Value, app_id: &str, asset_key: &str, lang: &str) -> Vec<String> {
-    let Some(asset) = info
+    let mut out = extract_steamcmd_group_rels(info, app_id, asset_key, lang, "image2x");
+    for rel in extract_steamcmd_group_rels(info, app_id, asset_key, lang, "image") {
+        if !out.iter().any(|existing| existing == &rel) {
+            out.push(rel);
+        }
+    }
+    out
+}
+
+fn extract_steamcmd_group_rels(
+    info: &Value,
+    app_id: &str,
+    asset_key: &str,
+    lang: &str,
+    group: &str,
+) -> Vec<String> {
+    let Some(map) = info
         .get("data")
         .and_then(|d| d.get(app_id))
         .and_then(|a| a.get("common"))
         .and_then(|c| c.get("library_assets_full"))
         .and_then(|l| l.get(asset_key))
+        .and_then(|a| a.get(group))
     else {
         return Vec::new();
     };
     let steam_lang = if lang == "fr" { "french" } else { "english" };
     let mut out = Vec::new();
-    for group in ["image2x", "image"] {
-        if let Some(map) = asset.get(group) {
-            for key in [steam_lang, "english"] {
-                if let Some(rel) = map.get(key).and_then(Value::as_str) {
-                    if !rel.is_empty() && !out.iter().any(|existing| existing == rel) {
-                        out.push(rel.to_string());
-                    }
-                }
+    for key in [steam_lang, "english"] {
+        if let Some(rel) = map.get(key).and_then(Value::as_str) {
+            if !rel.is_empty() && !out.iter().any(|existing| existing == rel) {
+                out.push(rel.to_string());
             }
         }
     }
@@ -1044,14 +1129,33 @@ pub fn tile_art_is_ready(path: &str) -> bool {
     tile_dimensions(&bytes).is_some_and(|(w, h)| is_square_tile(w, h))
 }
 
-fn banner_is_ready(path: &str) -> bool {
+fn banner_dimensions(path: &str) -> Option<(u32, u32)> {
     if path.is_empty() || path.contains("-wallpaper.") {
-        return false;
+        return None;
     }
-    let Ok(bytes) = fs::read(path) else {
-        return false;
-    };
-    tile_dimensions(&bytes).is_some_and(|(width, height)| art_is_usable(width, height, true))
+    let bytes = fs::read(path).ok()?;
+    let (width, height) = tile_dimensions(&bytes)?;
+    art_is_usable(width, height, true).then_some((width, height))
+}
+
+fn banner_is_ready(path: &str) -> bool {
+    banner_dimensions(path).is_some()
+}
+
+fn banner_is_crisp(path: &str) -> bool {
+    banner_dimensions(path).is_some_and(|(_, height)| height >= CRISP_HERO_HEIGHT)
+}
+
+fn write_banner_bytes(id: &str, ext: &str, bytes: &[u8], artwork_dir: &Path) -> Option<PathBuf> {
+    fs::create_dir_all(artwork_dir).ok()?;
+    for other in ["jpg", "png", "webp"] {
+        if other != ext {
+            let _ = fs::remove_file(artwork_dir.join(format!("{id}-background.{other}")));
+        }
+    }
+    let dest = artwork_dir.join(format!("{id}-background.{ext}"));
+    fs::write(&dest, bytes).ok()?;
+    Some(dest)
 }
 
 fn logo_is_ready(path: &str) -> bool {
@@ -1359,14 +1463,20 @@ fn get_json_bearer(url: &str, token: &str) -> Option<Value> {
     serde_json::from_slice(&bytes).ok()
 }
 
-fn extension(bytes: &[u8]) -> &'static str {
-    if bytes.starts_with(b"\x89PNG") {
-        "png"
+fn raster_file_extension(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("jpg")
     } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        "webp"
+        Some("webp")
     } else {
-        "jpg"
+        None
     }
+}
+
+fn extension(bytes: &[u8]) -> &'static str {
+    raster_file_extension(bytes).unwrap_or("jpg")
 }
 
 pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -1500,11 +1610,45 @@ fn decode_image_file(path: &Path) -> Option<image::DynamicImage> {
 
 pub fn cap_hero_rgb(img: image::DynamicImage, max_w: u32, max_h: u32) -> RawPixels {
     let resized = if img.width() > max_w || img.height() > max_h {
-        img.resize(max_w, max_h, image::imageops::FilterType::Triangle)
+        img.resize(max_w, max_h, image::imageops::FilterType::CatmullRom)
     } else {
         img
     };
     let rgb = resized.into_rgb8();
+    let (width, height) = (rgb.width(), rgb.height());
+    RawPixels {
+        bytes: rgb.into_raw(),
+        width,
+        height,
+        rgba: false,
+    }
+}
+
+pub fn prepare_stage_hero_rgb(img: image::DynamicImage) -> RawPixels {
+    let (w, h) = (img.width(), img.height());
+    if w > HERO_MAX_W || h > HERO_MAX_H {
+        return cap_hero_rgb(img, HERO_MAX_W, HERO_MAX_H);
+    }
+    if w >= MIN_WIDTH && h >= 600 && h < 1080 {
+        let scale_h = 1240.0 / (h as f32);
+        let scale_w = (HERO_MAX_W as f32) / (w as f32);
+        let scale = scale_h.min(scale_w).min(2.0);
+        if scale > 1.05 {
+            let nw = ((w as f32) * scale).round() as u32;
+            let nh = ((h as f32) * scale).round() as u32;
+            let rgb = img
+                .resize_exact(nw, nh, image::imageops::FilterType::CatmullRom)
+                .into_rgb8();
+            let (width, height) = (rgb.width(), rgb.height());
+            return RawPixels {
+                bytes: rgb.into_raw(),
+                width,
+                height,
+                rgba: false,
+            };
+        }
+    }
+    let rgb = img.into_rgb8();
     let (width, height) = (rgb.width(), rgb.height());
     RawPixels {
         bytes: rgb.into_raw(),
@@ -1519,7 +1663,7 @@ pub fn load_hero_rgb(path: &str) -> Option<RawPixels> {
         return None;
     }
     let img = decode_image_file(Path::new(path))?;
-    Some(cap_hero_rgb(img, 1920, 1080))
+    Some(prepare_stage_hero_rgb(img))
 }
 
 pub fn trim_logo_rgba(src_rgba: &[u8], w: u32, h: u32) -> Option<RawPixels> {
@@ -1975,26 +2119,63 @@ pub fn discover_art_catalog(
         );
     }
 
-    // --- BANNERS (Steam library_hero -> Xbox SuperHeroArt -> Steam background_raw -> SGDB heroes -> 16:9 captures) ---
+    // --- BANNERS (Xbox SuperHeroArt 16:9 4K -> Steam library_hero_2x -> Steam background_raw -> SGDB heroes -> 16:9 captures) ---
+    let mut xbox_shots_deferred = Vec::new();
+    if let Some(ref doc) = xbox_doc {
+        let mut heroes = Vec::new();
+        let mut shots = Vec::new();
+        collect_xbox(doc, &mut heroes, &mut shots);
+        heroes.sort_by_key(|c| c.rank);
+        for (idx, h) in heroes.into_iter().take(4).enumerate() {
+            let sep = if h.url.contains('?') { '&' } else { '?' };
+            push_unique_candidate(
+                &mut catalog.banners,
+                ArtCandidate {
+                    key: format!("xbox:hero:{idx}:{}", h.url),
+                    slot: ArtSlot::Banner,
+                    source: ArtSource::Xbox,
+                    badge: "Xbox".into(),
+                    detail: "Hero 16:9".into(),
+                    thumb_url: format!("{}{sep}w=320&h=180&q=80", h.url),
+                    full_url: format!("{}{sep}w=3840&h=2160&q=90", h.url),
+                    is_local: false,
+                },
+            );
+        }
+        xbox_shots_deferred = shots;
+    }
+
     if let Some(ref aid) = app_id {
-        let mut added_local_hero = false;
+        let mut local_hero_cand = None;
+        let mut local_hero_is_crisp = false;
         if let Some(cache_root) = steam_cache_dir {
             if let Some(cached_hero) =
                 read_cached_steam_file(&cache_root.join(aid), &["library_hero_2x.jpg", "library_hero.jpg"])
             {
+                let dims = fs::read(&cached_hero).ok().and_then(|b| tile_dimensions(&b));
+                local_hero_is_crisp = dims.is_some_and(|(_, h)| h >= CRISP_HERO_HEIGHT);
                 if let Some(mut c) = candidate_from_local_file(ArtSlot::Banner, &cached_hero, ArtSource::Steam) {
-                    c.detail = "Hero".into();
-                    push_unique_candidate(&mut catalog.banners, c);
-                    added_local_hero = true;
+                    c.detail = if local_hero_is_crisp {
+                        "Hero 2×".into()
+                    } else {
+                        "Hero".into()
+                    };
+                    local_hero_cand = Some(c);
                 }
             }
         }
-        if !added_local_hero {
+        if local_hero_is_crisp {
+            if let Some(c) = local_hero_cand {
+                push_unique_candidate(&mut catalog.banners, c);
+            }
+        } else {
             let mut pushed_cmd_hero = false;
             if let Some(ref info) = steamcmd_info {
-                let rels = extract_steamcmd_asset_rels(info, aid, "library_hero", lang);
-                if let Some(full_rel) = rels.first() {
-                    let thumb_rel = rels.last().unwrap_or(full_rel);
+                let rels_2x = extract_steamcmd_group_rels(info, aid, "library_hero", lang, "image2x");
+                let rels_all = extract_steamcmd_asset_rels(info, aid, "library_hero", lang);
+                if let Some(full_rel) = rels_2x.first().or_else(|| rels_all.first()) {
+                    let thumb_rel = rels_all.last().unwrap_or(full_rel);
+                    let detail = if !rels_2x.is_empty() { "Hero 2×" } else { "Hero" };
                     push_unique_candidate(
                         &mut catalog.banners,
                         ArtCandidate {
@@ -2002,7 +2183,7 @@ pub fn discover_art_catalog(
                             slot: ArtSlot::Banner,
                             source: ArtSource::Steam,
                             badge: "Steam".into(),
-                            detail: "Hero".into(),
+                            detail: detail.into(),
                             thumb_url: format!(
                                 "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/{thumb_rel}"
                             ),
@@ -2023,7 +2204,7 @@ pub fn discover_art_catalog(
                         slot: ArtSlot::Banner,
                         source: ArtSource::Steam,
                         badge: "Steam".into(),
-                        detail: "Hero".into(),
+                        detail: "Hero 2×".into(),
                         thumb_url: format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/library_hero.jpg"),
                         full_url: format!(
                             "https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/library_hero_2x.jpg"
@@ -2032,32 +2213,10 @@ pub fn discover_art_catalog(
                     },
                 );
             }
+            if let Some(c) = local_hero_cand {
+                push_unique_candidate(&mut catalog.banners, c);
+            }
         }
-    }
-
-    let mut xbox_shots_deferred = Vec::new();
-    if let Some(ref doc) = xbox_doc {
-        let mut heroes = Vec::new();
-        let mut shots = Vec::new();
-        collect_xbox(doc, &mut heroes, &mut shots);
-        heroes.sort_by_key(|c| c.rank);
-        for (idx, h) in heroes.into_iter().take(4).enumerate() {
-            let sep = if h.url.contains('?') { '&' } else { '?' };
-            push_unique_candidate(
-                &mut catalog.banners,
-                ArtCandidate {
-                    key: format!("xbox:hero:{idx}:{}", h.url),
-                    slot: ArtSlot::Banner,
-                    source: ArtSource::Xbox,
-                    badge: "Xbox".into(),
-                    detail: "Hero 16:9".into(),
-                    thumb_url: format!("{}{sep}w=320&h=180&q=80", h.url),
-                    full_url: format!("{}{sep}w=1920&h=1080&q=90", h.url),
-                    is_local: false,
-                },
-            );
-        }
-        xbox_shots_deferred = shots;
     }
 
     if let Some(ref data) = steam_data {
@@ -2138,7 +2297,7 @@ pub fn discover_art_catalog(
                 badge: "Xbox".into(),
                 detail: "Capture".into(),
                 thumb_url: format!("{}{sep}w=320&h=180&q=80", s.url),
-                full_url: format!("{}{sep}w=1920&h=1080&q=90", s.url),
+                full_url: format!("{}{sep}w=2560&h=1440&q=90", s.url),
                 is_local: false,
             },
         );
@@ -2298,16 +2457,21 @@ pub fn load_candidate_thumb(cand: &ArtCandidate) -> Option<RawPixels> {
 }
 
 pub fn prepare_candidate_art(cand: &ArtCandidate) -> Option<PreparedArt> {
-    let bytes = read_candidate_bytes(&cand.full_url, cand.is_local, 14 * 1024 * 1024).or_else(|| {
+    let max_bytes = if cand.slot == ArtSlot::Banner {
+        24 * 1024 * 1024
+    } else {
+        14 * 1024 * 1024
+    };
+    let bytes = read_candidate_bytes(&cand.full_url, cand.is_local, max_bytes).or_else(|| {
         (!cand.is_local && cand.thumb_url != cand.full_url)
             .then(|| get_bytes_capped(&cand.thumb_url, 6 * 1024 * 1024))
             .flatten()
     })?;
     let img = decode_best_icon_bytes(&bytes)?;
-    drop(bytes);
 
     match cand.slot {
         ArtSlot::Tile => {
+            drop(bytes);
             if !cand.is_local && !is_square_tile(img.width(), img.height()) {
                 return None;
             }
@@ -2336,12 +2500,40 @@ pub fn prepare_candidate_art(cand: &ArtCandidate) -> Option<PreparedArt> {
             })
         }
         ArtSlot::Banner => {
-            if !cand.is_local && !art_is_usable(img.width(), img.height(), true) {
+            let (orig_w, orig_h) = (img.width(), img.height());
+            if !cand.is_local && !art_is_usable(orig_w, orig_h, true) {
                 return None;
             }
-            Some(PreparedArt::Banner(cap_hero_rgb(img, 1920, 1080)))
+            let source_file = if orig_w <= HERO_MAX_W && orig_h <= HERO_MAX_H {
+                if let Some(ext) = raster_file_extension(&bytes) {
+                    Some((bytes, ext))
+                } else {
+                    drop(bytes);
+                    encode_rgb_jpeg(&img.to_rgb8(), 92).map(|jpg| (jpg, "jpg"))
+                }
+            } else {
+                drop(bytes);
+                None
+            };
+            let stage_rgb = prepare_stage_hero_rgb(img);
+            let source_file = match source_file {
+                Some(pair) => pair,
+                None => {
+                    let buf = image::RgbImage::from_raw(
+                        stage_rgb.width,
+                        stage_rgb.height,
+                        stage_rgb.bytes.clone(),
+                    )?;
+                    (encode_rgb_jpeg(&buf, 92)?, "jpg")
+                }
+            };
+            Some(PreparedArt::Banner {
+                source_file,
+                stage_rgb,
+            })
         }
         ArtSlot::Logo => {
+            drop(bytes);
             let rgba = img.into_rgba8();
             if !cand.is_local && !rgba.as_raw().chunks_exact(4).any(|px| px[3] < 245) {
                 return None;
@@ -2365,6 +2557,13 @@ pub fn prepare_candidate_art(cand: &ArtCandidate) -> Option<PreparedArt> {
     }
 }
 
+fn encode_rgb_jpeg(buf: &image::RgbImage, quality: u8) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
+    enc.encode_image(buf).ok()?;
+    Some(out)
+}
+
 pub fn save_prepared_art(id: &str, prepared: &PreparedArt, artwork_dir: &Path) -> Option<PathBuf> {
     fs::create_dir_all(artwork_dir).ok()?;
     match prepared {
@@ -2376,14 +2575,10 @@ pub fn save_prepared_art(id: &str, prepared: &PreparedArt, artwork_dir: &Path) -
                 .ok()?;
             Some(dest)
         }
-        PreparedArt::Banner(raw) => {
-            let buf = image::RgbImage::from_raw(raw.width, raw.height, raw.bytes.clone())?;
-            let dest = artwork_dir.join(format!("{id}-background.jpg"));
-            let mut out = fs::File::create(&dest).ok()?;
-            let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90);
-            enc.encode_image(&buf).ok()?;
-            Some(dest)
-        }
+        PreparedArt::Banner {
+            source_file: (bytes, ext),
+            ..
+        } => write_banner_bytes(id, ext, bytes, artwork_dir),
         PreparedArt::Logo(raw) => {
             let buf = image::RgbaImage::from_raw(raw.width, raw.height, raw.bytes.clone())?;
             let dest = artwork_dir.join(format!("{id}-logo.png"));
@@ -3010,6 +3205,163 @@ mod tests {
         assert!(!pending[0].need_tile);
         assert!(!pending[0].need_banner);
         assert!(!pending[0].need_logo);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn high_res_heroes_keep_native_pixels_upscale_1x_stage_and_upgrade_auto_banners() {
+        let root = std::env::temp_dir().join(format!("arcana-hdhero-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+
+        // 1. 3840x1240 (2x Steam/SGDB hero) stays native 3840x1240 on stage AND lossless on disk
+        let hero_2x_path = root.join("hero_2x.png");
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(3840, 1240, image::Rgb([24, 68, 120])))
+            .save(&hero_2x_path)
+            .unwrap();
+        let stage_2x = load_hero_rgb(&hero_2x_path.to_string_lossy()).expect("2x hero");
+        assert_eq!((stage_2x.width, stage_2x.height, stage_2x.rgba), (3840, 1240, false));
+
+        let cand_2x = candidate_from_local_file(ArtSlot::Banner, &hero_2x_path, ArtSource::Local).unwrap();
+        let prep_2x = prepare_candidate_art(&cand_2x).expect("prepared 2x");
+        let saved_2x = save_prepared_art("helldivers-2", &prep_2x, &root).expect("saved 2x");
+        assert!(saved_2x.to_string_lossy().ends_with("helldivers-2-background.png"));
+        assert_eq!(banner_dimensions(&saved_2x.to_string_lossy()), Some((3840, 1240)));
+
+        // 2. 1920x620 (1x hero) keeps 1920x620 on disk when saved, while bicubic stage buffer reaches 3840x1240
+        let hero_1x_path = root.join("hero_1x.png");
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(1920, 620, image::Rgb([90, 40, 20])))
+            .save(&hero_1x_path)
+            .unwrap();
+        let cand_1x = candidate_from_local_file(ArtSlot::Banner, &hero_1x_path, ArtSource::Local).unwrap();
+        let prep_1x = prepare_candidate_art(&cand_1x).expect("prepared 1x");
+        let saved_1x = save_prepared_art("bully", &prep_1x, &root).expect("saved 1x");
+        assert_eq!(banner_dimensions(&saved_1x.to_string_lossy()), Some((1920, 620)));
+        let stage_1x = load_hero_rgb(&saved_1x.to_string_lossy()).expect("1x stage");
+        assert_eq!((stage_1x.width, stage_1x.height), (3840, 1240));
+
+        // 3. Oversized > 4K (5120x2880) caps cleanly at 3840x2160
+        let huge = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            5120,
+            2880,
+            image::Rgb([12, 34, 56]),
+        ));
+        let capped = prepare_stage_hero_rgb(huge);
+        assert_eq!((capped.width, capped.height), (3840, 2160));
+
+        // 4. SteamGridDB hero extractor puts 3840x1240 / >=1000p heroes ahead of 1920x620 while preserving order
+        let sgdb_resp = serde_json::json!({
+            "data": [
+                {"url": "https://sgdb.test/h1_1x.png", "width": 1920, "height": 620},
+                {"url": "https://sgdb.test/h2_2x.png", "width": 3840, "height": 1240},
+                {"url": "https://sgdb.test/h3_1x.png", "width": 1920, "height": 620},
+                {"url": "https://sgdb.test/h4_2x.png", "width": 3840, "height": 1240}
+            ]
+        });
+        let ordered: Vec<String> = extract_sgdb_heroes(&sgdb_resp, 4)
+            .into_iter()
+            .map(|(_, full, _, _)| full)
+            .collect();
+        assert_eq!(
+            ordered,
+            vec![
+                "https://sgdb.test/h2_2x.png",
+                "https://sgdb.test/h4_2x.png",
+                "https://sgdb.test/h1_1x.png",
+                "https://sgdb.test/h3_1x.png",
+            ]
+        );
+
+        // 5. Auto 1920x620 banner requests a >=1000px upgrade, upgrades when 2x arrives, and Custom stays untouched
+        let shot_full = root.join("shot-0.png");
+        let shot_thumb = shot_thumb_path(&shot_full);
+        let dummy_png = png_header_with_color(256, 256, 6);
+        fs::write(&shot_full, &dummy_png).unwrap();
+        fs::write(&shot_thumb, &dummy_png).unwrap();
+
+        let mut lib = Library {
+            version: 1,
+            games: vec![
+                Game {
+                    id: "auto-1x".into(),
+                    title: "No Man's Sky".into(),
+                    kind: GameKind::Steam,
+                    path: "275850".into(),
+                    prefix: String::new(),
+                    proton: String::new(),
+                    umu_game_id: String::new(),
+                    launch_arguments: String::new(),
+                    game_arguments: String::new(),
+                    pre_launch: String::new(),
+                    gamemode: false,
+                    mangohud: false,
+                    gamescope: false,
+                    hidden: false,
+                    categories: Vec::new(),
+                    cover: shot_full.to_string_lossy().into_owned(),
+                    banner: saved_1x.to_string_lossy().into_owned(),
+                    icon: shot_full.to_string_lossy().into_owned(),
+                    logo: shot_full.to_string_lossy().into_owned(),
+                    cover_mode: ArtMode::Auto,
+                    banner_mode: ArtMode::Auto,
+                    logo_mode: ArtMode::Auto,
+                    genres: vec!["Exploration".into()],
+                    release_year: "2016".into(),
+                    screenshots: vec![shot_full.to_string_lossy().into_owned()],
+                    playtime_seconds: 0,
+                    last_session_seconds: 0,
+                    last_played: String::new(),
+                },
+                Game {
+                    id: "custom-1x".into(),
+                    title: "Subnautica 2".into(),
+                    kind: GameKind::Umu,
+                    path: "/bin/true".into(),
+                    prefix: String::new(),
+                    proton: String::new(),
+                    umu_game_id: String::new(),
+                    launch_arguments: String::new(),
+                    game_arguments: String::new(),
+                    pre_launch: String::new(),
+                    gamemode: false,
+                    mangohud: false,
+                    gamescope: false,
+                    hidden: false,
+                    categories: Vec::new(),
+                    cover: shot_full.to_string_lossy().into_owned(),
+                    banner: saved_1x.to_string_lossy().into_owned(),
+                    icon: shot_full.to_string_lossy().into_owned(),
+                    logo: shot_full.to_string_lossy().into_owned(),
+                    cover_mode: ArtMode::Auto,
+                    banner_mode: ArtMode::Custom,
+                    logo_mode: ArtMode::Auto,
+                    genres: vec!["Survie".into()],
+                    release_year: "2026".into(),
+                    screenshots: vec![shot_full.to_string_lossy().into_owned()],
+                    playtime_seconds: 0,
+                    last_session_seconds: 0,
+                    last_played: String::new(),
+                },
+            ],
+        };
+        let pending = jobs(&lib);
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].id, "auto-1x");
+        assert!(pending[0].need_banner);
+        assert_eq!(pending[0].min_banner_height, CRISP_HERO_HEIGHT);
+
+        let changed = remember_metadata(
+            &mut lib,
+            "auto-1x",
+            FetchedMetadata {
+                banner: Some(saved_2x.clone()),
+                ..Default::default()
+            },
+        );
+        assert!(changed);
+        assert_eq!(lib.games[0].banner, saved_2x.to_string_lossy().as_ref());
+        assert!(jobs(&lib).is_empty());
 
         let _ = fs::remove_dir_all(&root);
     }
