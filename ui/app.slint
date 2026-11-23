@@ -190,11 +190,15 @@ export component MainWindow inherits Window {
     in-out property <bool> edit-hidden: false;
     in-out property <string> new-title: "";
     in-out property <string> new-path: "";
+    in-out property <string> edit-sgdb-key: "";
+    in-out property <bool> edit-sgdb-nsfw: false;
 
     callback request-options();
     callback request-add();
+    callback request-settings();
     callback close-panel();
     callback save-options();
+    callback save-settings();
     callback confirm-add();
     callback pick-exe();
     callback play();
@@ -286,6 +290,12 @@ export component MainWindow inherits Window {
         root.hero-fade = 0.0;
         root.hero-fade-on = true;
         root.hero-fade = 1.0;
+    }
+
+    public function sync-shown-card() {
+        if (root.cards.length > 0) {
+            root.shown-card = root.cards[clamp(root.selected, 0, root.cards.length - 1)];
+        }
     }
 
     function handle-row-scroll(event: PointerScrollEvent) -> EventResult {
@@ -623,6 +633,32 @@ export component MainWindow inherits Window {
             label: "E";
             interactive: true;
             clicked => { root.step-filter(1); }
+        }
+    }
+
+    settings-btn := Rectangle {
+        x: 32px;
+        y: 14px;
+        width: 32px;
+        height: 32px;
+        border-radius: 16px;
+        background: settings-touch.has-hover ? #efe9de1f : #00000000;
+        animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        Path {
+            x: 7px;
+            y: 7px;
+            width: 18px;
+            height: 18px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            fill: #00000000;
+            stroke: settings-touch.has-hover ? root.ink : #efe9ded9;
+            stroke-width: 1.85px;
+            commands: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z";
+        }
+        settings-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.request-settings(); }
         }
     }
 
@@ -988,6 +1024,64 @@ export component MainWindow inherits Window {
                     label: @tr("Add");
                     primary: true;
                     clicked => { root.confirm-add(); }
+                }
+            }
+        }
+    }
+
+    if root.mode == 4: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 520px;
+        height: settings-body.preferred-height;
+        background: #19191b;
+        border-radius: 16px;
+        border-width: 1px;
+        border-color: #ffffff14;
+        TouchArea {}
+        settings-body := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            Text {
+                text: @tr("Settings");
+                color: root.ink;
+                font-size: 24px;
+                font-weight: 500;
+            }
+            Text {
+                text: @tr("SteamGridDB API key");
+                color: root.secondary;
+                font-size: 13px;
+            }
+            LineEdit {
+                input-type: InputType.password;
+                placeholder-text: "steamgriddb.com/profile/preferences/api";
+                text: root.edit-sgdb-key;
+                edited(text) => { root.edit-sgdb-key = text; }
+            }
+            Text {
+                text: @tr("Used when no official square icon is available.");
+                color: root.muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Switch { checked <=> root.edit-sgdb-nsfw; }
+                Text {
+                    text: @tr("Allow NSFW icons (SteamGridDB)");
+                    color: root.ink;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; }
+                DialogButton { label: @tr("Close"); clicked => { root.close-panel(); } }
+                DialogButton {
+                    label: @tr("Save");
+                    primary: true;
+                    clicked => { root.save-settings(); }
                 }
             }
         }

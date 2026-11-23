@@ -1,15 +1,17 @@
 use std::fs;
-use std::io::Read;
+use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::model::{Game, GameKind, Library};
+use crate::model::{AppSettings, Game, GameKind, Library};
 
 const MIN_WIDTH: u32 = 1280;
 const MIN_HEIGHT: u32 = 720;
 const SHARP_WIDTH: u32 = 1920;
+const MIN_TILE_EDGE: u32 = 128;
+const TILE_SAVE_EDGE: u32 = 256;
 
 struct Candidate {
     url: String,
@@ -22,6 +24,8 @@ pub struct MetadataJob {
     pub id: String,
     pub title: String,
     pub app_id: Option<String>,
+    pub local_icon: String,
+    pub need_tile: bool,
     pub need_banner: bool,
     pub need_logo: bool,
     pub need_meta: bool,
@@ -30,6 +34,7 @@ pub struct MetadataJob {
 
 #[derive(Debug, Default)]
 pub struct FetchedMetadata {
+    pub tile: Option<PathBuf>,
     pub banner: Option<PathBuf>,
     pub logo: Option<PathBuf>,
     pub genres: Vec<String>,
@@ -50,17 +55,20 @@ pub fn jobs(library: &Library) -> Vec<MetadataJob> {
         .games
         .iter()
         .filter_map(|game| {
+            let need_tile = !tile_art_is_ready(&game.cover);
             let need_banner = !banner_is_ready(&game.banner);
             let need_logo = !logo_is_ready(&game.logo);
             let need_meta = game.genres.is_empty() && game.release_year.is_empty();
             let need_shots = !shots_are_ready(&game.screenshots);
-            if !(need_banner || need_logo || need_meta || need_shots) {
+            if !(need_tile || need_banner || need_logo || need_meta || need_shots) {
                 return None;
             }
             Some(MetadataJob {
                 id: game.id.clone(),
                 title: game.title.clone(),
                 app_id: steam_app_id(game),
+                local_icon: game.icon.clone(),
+                need_tile,
                 need_banner,
                 need_logo,
                 need_meta,
@@ -68,6 +76,36 @@ pub fn jobs(library: &Library) -> Vec<MetadataJob> {
             })
         })
         .collect()
+}
+
+pub fn upgrade_local_tiles(library: &mut Library, artwork_dir: &Path) -> bool {
+    if fs::create_dir_all(artwork_dir).is_err() {
+        return false;
+    }
+    let mut changed = false;
+    for game in &mut library.games {
+        if tile_art_is_ready(&game.cover) || game.icon.is_empty() {
+            continue;
+        }
+        let Some(bytes) = fs::read(&game.icon).ok() else {
+            continue;
+        };
+        let Some(img) = decode_best_icon_bytes(&bytes) else {
+            continue;
+        };
+        if !is_square_tile(img.width(), img.height()) {
+            continue;
+        }
+        if let Some(saved) = save_tile_png(&game.id, img, artwork_dir) {
+            let saved_str = saved.to_string_lossy().into_owned();
+            game.cover = saved_str.clone();
+            if game.icon.to_ascii_lowercase().ends_with(".ico") {
+                game.icon = saved_str;
+            }
+            changed = true;
+        }
+    }
+    changed
 }
 
 pub fn shot_thumb_path(path: &Path) -> PathBuf {
@@ -81,6 +119,7 @@ pub fn fetch_metadata(
     artwork_dir: &Path,
     steam_cache_dir: Option<&Path>,
     lang: &str,
+    settings: &AppSettings,
 ) -> FetchedMetadata {
     let mut out = FetchedMetadata::default();
     if fs::create_dir_all(artwork_dir).is_err() {
@@ -102,19 +141,34 @@ pub fn fetch_metadata(
         None
     };
 
-    let xbox_doc = if job.need_banner || (steam_data.is_none() && (job.need_meta || job.need_shots)) {
-        xbox_product_id(&job.title).and_then(|pid| fetch_xbox_product(&pid, lang))
-    } else {
-        None
-    };
+    let mut steamcmd_slot: Option<Option<Value>> = None;
+    let mut xbox_slot: Option<Option<Value>> = None;
+
+    if job.need_banner || (steam_data.is_none() && (job.need_meta || job.need_shots)) {
+        xbox_slot = Some(xbox_product_id(&job.title).and_then(|pid| fetch_xbox_product(&pid, lang)));
+    }
+
+    if job.need_tile {
+        out.tile = save_best_tile(
+            job,
+            app_id.as_deref(),
+            &mut steamcmd_slot,
+            &mut xbox_slot,
+            lang,
+            settings,
+            artwork_dir,
+        );
+    }
+
+    let xbox_doc = xbox_slot.as_ref().and_then(Option::as_ref);
 
     if job.need_banner {
-        out.banner = save_best_banner(&job.id, app_id.as_deref(), steam_data.as_ref(), xbox_doc.as_ref(), artwork_dir);
+        out.banner = save_best_banner(&job.id, app_id.as_deref(), steam_data.as_ref(), xbox_doc, artwork_dir);
     }
 
     if job.need_logo {
         if let Some(ref id) = app_id {
-            out.logo = fetch_steam_logo(&job.id, id, lang, artwork_dir, steam_cache_dir);
+            out.logo = fetch_steam_logo(&job.id, id, lang, artwork_dir, steam_cache_dir, &mut steamcmd_slot);
         }
     }
 
@@ -125,7 +179,7 @@ pub fn fetch_metadata(
             out.release_year = year;
         }
         if out.genres.is_empty() && out.release_year.is_empty() {
-            if let Some(ref doc) = xbox_doc {
+            if let Some(doc) = xbox_doc {
                 let (genres, year) = extract_xbox_meta(doc);
                 out.genres = genres;
                 out.release_year = year;
@@ -134,7 +188,7 @@ pub fn fetch_metadata(
     }
 
     if job.need_shots {
-        out.screenshots = save_screenshots(&job.id, steam_data.as_ref(), xbox_doc.as_ref(), artwork_dir);
+        out.screenshots = save_screenshots(&job.id, steam_data.as_ref(), xbox_doc, artwork_dir);
     }
 
     out
@@ -145,6 +199,17 @@ pub fn remember_metadata(library: &mut Library, id: &str, fetched: FetchedMetada
         return false;
     };
     let mut changed = false;
+    if let Some(path) = fetched.tile {
+        let path_str = path.to_string_lossy().into_owned();
+        if game.cover != path_str {
+            game.cover = path_str.clone();
+            changed = true;
+        }
+        if !tile_art_is_ready(&game.icon) {
+            game.icon = path_str;
+            changed = true;
+        }
+    }
     if let Some(path) = fetched.banner {
         if !banner_is_ready(&game.banner) {
             game.banner = path.to_string_lossy().into_owned();
@@ -224,12 +289,216 @@ fn save_best_banner(
     None
 }
 
+fn fetch_steamcmd_info<'a>(app_id: &str, slot: &'a mut Option<Option<Value>>) -> Option<&'a Value> {
+    if slot.is_none() {
+        let info_url = format!("https://api.steamcmd.net/v1/info/{app_id}");
+        let parsed = get_bytes(&info_url).and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        *slot = Some(parsed);
+    }
+    slot.as_ref().and_then(Option::as_ref)
+}
+
+fn save_best_tile(
+    job: &MetadataJob,
+    app_id: Option<&str>,
+    steamcmd_slot: &mut Option<Option<Value>>,
+    xbox_slot: &mut Option<Option<Value>>,
+    lang: &str,
+    settings: &AppSettings,
+    artwork_dir: &Path,
+) -> Option<PathBuf> {
+    // 1. Official Steam `clienticon.ico` (>= 128x128 square layer)
+    if let Some(id) = app_id {
+        if let Some(info) = fetch_steamcmd_info(id, steamcmd_slot) {
+            if let Some(hash) = extract_steamcmd_clienticon(info, id) {
+                for url in [
+                    format!("https://shared.akamai.steamstatic.com/community_assets/images/apps/{id}/{hash}.ico"),
+                    format!("https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/{id}/{hash}.ico"),
+                ] {
+                    if let Some(img) = get_bytes(&url).and_then(|b| decode_best_icon_bytes(&b)) {
+                        if is_square_tile(img.width(), img.height()) {
+                            return save_tile_png(&job.id, img, artwork_dir);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Existing local `game.icon` (>= 128x128 square)
+    if !job.local_icon.is_empty() {
+        if let Some(img) = fs::read(&job.local_icon).ok().and_then(|b| decode_best_icon_bytes(&b)) {
+            if is_square_tile(img.width(), img.height()) {
+                return save_tile_png(&job.id, img, artwork_dir);
+            }
+        }
+    }
+
+    // 3. Official Xbox PC `BoxArt` (1:1 square)
+    if xbox_slot.is_none() {
+        *xbox_slot = Some(xbox_product_id(&job.title).and_then(|pid| fetch_xbox_product(&pid, lang)));
+    }
+    if let Some(doc) = xbox_slot.as_ref().and_then(Option::as_ref) {
+        let mut tiles = Vec::new();
+        collect_xbox_tiles(doc, &mut tiles);
+        tiles.sort_by_key(|candidate| candidate.rank);
+        for candidate in tiles {
+            let sep = if candidate.url.contains('?') { '&' } else { '?' };
+            let sized = format!("{}{sep}w=512&h=512&q=90", candidate.url);
+            if let Some(img) = get_bytes(&sized)
+                .or_else(|| get_bytes(&candidate.url))
+                .and_then(|b| decode_best_icon_bytes(&b))
+            {
+                if is_square_tile(img.width(), img.height()) {
+                    return save_tile_png(&job.id, img, artwork_dir);
+                }
+            }
+        }
+    }
+
+    // 4. SteamGridDB v2 fallback (icons >= 128x128 first, then 1:1 square grids)
+    let token = settings.steamgriddb_api_key.trim();
+    if !token.is_empty() {
+        if let Some(img) = fetch_steamgriddb_tile(&job.title, app_id, token, settings.steamgriddb_nsfw) {
+            return save_tile_png(&job.id, img, artwork_dir);
+        }
+    }
+
+    None
+}
+
+fn save_tile_png(id: &str, img: image::DynamicImage, artwork_dir: &Path) -> Option<PathBuf> {
+    let normalized = if img.width() > TILE_SAVE_EDGE || img.height() > TILE_SAVE_EDGE {
+        img.resize(TILE_SAVE_EDGE, TILE_SAVE_EDGE, image::imageops::FilterType::Lanczos3)
+    } else {
+        img
+    };
+    let dest = artwork_dir.join(format!("{id}-tile.png"));
+    normalized.save_with_format(&dest, image::ImageFormat::Png).ok()?;
+    Some(dest)
+}
+
+fn extract_steamcmd_clienticon(info: &Value, app_id: &str) -> Option<String> {
+    let raw = info
+        .get("data")?
+        .get(app_id)?
+        .get("common")?
+        .get("clienticon")?
+        .as_str()?
+        .trim();
+    (!raw.is_empty() && raw.chars().all(|ch| ch.is_ascii_hexdigit())).then(|| raw.to_string())
+}
+
+fn sgdb_nsfw_param(allow_nsfw: bool) -> &'static str {
+    if allow_nsfw { "any" } else { "false" }
+}
+
+fn fetch_steamgriddb_tile(
+    title: &str,
+    app_id: Option<&str>,
+    token: &str,
+    allow_nsfw: bool,
+) -> Option<image::DynamicImage> {
+    let nsfw = sgdb_nsfw_param(allow_nsfw);
+    let mut targets = Vec::new();
+    if let Some(id) = app_id {
+        targets.push(format!("steam/{id}"));
+    }
+    for step in 0..2 {
+        if step == 1 {
+            if title.trim().is_empty() {
+                break;
+            }
+            let search_url = format!(
+                "https://www.steamgriddb.com/api/v2/search/autocomplete/{}",
+                encode_path(title)
+            );
+            let Some(resp) = get_json_bearer(&search_url, token) else {
+                break;
+            };
+            let Some(game_id) = extract_sgdb_game_id(&resp, title) else {
+                break;
+            };
+            targets.clear();
+            targets.push(format!("game/{game_id}"));
+        }
+        let Some(target) = targets.first() else {
+            continue;
+        };
+
+        let icons_url = format!(
+            "https://www.steamgriddb.com/api/v2/icons/{target}?types=static&humor=false&nsfw={nsfw}"
+        );
+        if let Some(resp) = get_json_bearer(&icons_url, token) {
+            for url in extract_sgdb_asset_urls(&resp, 6) {
+                if let Some(img) = get_bytes(&url).and_then(|b| decode_best_icon_bytes(&b)) {
+                    if is_square_tile(img.width(), img.height()) {
+                        return Some(img);
+                    }
+                }
+            }
+        }
+
+        let grids_url = format!(
+            "https://www.steamgriddb.com/api/v2/grids/{target}?dimensions=512x512,1024x1024&types=static&humor=false&nsfw={nsfw}"
+        );
+        if let Some(resp) = get_json_bearer(&grids_url, token) {
+            for url in extract_sgdb_asset_urls(&resp, 4) {
+                if let Some(img) = get_bytes(&url).and_then(|b| decode_best_icon_bytes(&b)) {
+                    if is_square_tile(img.width(), img.height()) {
+                        return Some(img);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn extract_sgdb_game_id(resp: &Value, title: &str) -> Option<String> {
+    let items = resp.get("data")?.as_array()?;
+    for item in items {
+        let name = item.get("name").and_then(Value::as_str).unwrap_or("");
+        if titles_match(title, name) {
+            if let Some(id) = item.get("id").and_then(json_id) {
+                return Some(id);
+            }
+        }
+    }
+    items.first().and_then(|item| item.get("id")).and_then(json_id)
+}
+
+fn extract_sgdb_asset_urls(resp: &Value, limit: usize) -> Vec<String> {
+    let Some(items) = resp.get("data").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut urls = Vec::new();
+    for item in items {
+        let w = item.get("width").and_then(Value::as_u64).unwrap_or(0) as u32;
+        let h = item.get("height").and_then(Value::as_u64).unwrap_or(0) as u32;
+        if (w > 0 && w < MIN_TILE_EDGE) || (h > 0 && h < MIN_TILE_EDGE) {
+            continue;
+        }
+        if w > 0 && h > 0 && !is_square_aspect(w, h) {
+            continue;
+        }
+        if let Some(url) = item.get("url").and_then(Value::as_str).filter(|u| !u.is_empty()) {
+            urls.push(url.to_string());
+            if urls.len() >= limit {
+                break;
+            }
+        }
+    }
+    urls
+}
+
 fn fetch_steam_logo(
     id: &str,
     app_id: &str,
     lang: &str,
     artwork_dir: &Path,
     steam_cache_dir: Option<&Path>,
+    steamcmd_slot: &mut Option<Option<Value>>,
 ) -> Option<PathBuf> {
     let dest = artwork_dir.join(format!("{id}-logo.png"));
     if let Some(cache_root) = steam_cache_dir {
@@ -250,9 +519,8 @@ fn fetch_steam_logo(
         }
     }
 
-    let info_url = format!("https://api.steamcmd.net/v1/info/{app_id}");
-    let info: Value = serde_json::from_slice(&get_bytes(&info_url)?).ok()?;
-    for rel in extract_steamcmd_logo_rels(&info, app_id, lang) {
+    let info = fetch_steamcmd_info(app_id, steamcmd_slot)?;
+    for rel in extract_steamcmd_logo_rels(info, app_id, lang) {
         let url = format!("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{app_id}/{rel}");
         if let Some(bytes) = get_bytes(&url).filter(|b| png_has_alpha(b)) {
             fs::write(&dest, &bytes).ok()?;
@@ -483,6 +751,24 @@ fn steam_app_id(game: &Game) -> Option<String> {
     } else {
         None
     }
+}
+
+pub fn is_square_tile(width: u32, height: u32) -> bool {
+    width >= MIN_TILE_EDGE && height >= MIN_TILE_EDGE && is_square_aspect(width, height)
+}
+
+fn is_square_aspect(width: u32, height: u32) -> bool {
+    width > 0 && height > 0 && width * 10 >= height * 9 && height * 10 >= width * 9
+}
+
+pub fn tile_art_is_ready(path: &str) -> bool {
+    if path.is_empty() {
+        return false;
+    }
+    let Ok(bytes) = fs::read(path) else {
+        return false;
+    };
+    tile_dimensions(&bytes).is_some_and(|(w, h)| is_square_tile(w, h))
 }
 
 fn banner_is_ready(path: &str) -> bool {
@@ -719,6 +1005,45 @@ fn collect_xbox(node: &Value, heroes: &mut Vec<Candidate>, shots: &mut Vec<Candi
     }
 }
 
+fn collect_xbox_tiles(node: &Value, tiles: &mut Vec<Candidate>) {
+    match node {
+        Value::Object(fields) => {
+            let purpose = fields.get("ImagePurpose").and_then(Value::as_str).unwrap_or("");
+            let uri = fields.get("Uri").and_then(Value::as_str).unwrap_or("");
+            let width = fields.get("Width").and_then(Value::as_u64).unwrap_or(0) as u32;
+            let height = fields.get("Height").and_then(Value::as_u64).unwrap_or(0) as u32;
+            let square_ok = (width == 0 && height == 0) || is_square_tile(width, height);
+            if !uri.is_empty() && square_ok {
+                if let Some(rank) = match purpose {
+                    "BoxArt" => Some(0),
+                    "FeaturePromotionalSquareArt" => Some(1),
+                    _ => None,
+                } {
+                    let url = if let Some(rest) = uri.strip_prefix("//") {
+                        format!("https://{rest}")
+                    } else {
+                        uri.to_string()
+                    };
+                    tiles.push(Candidate {
+                        url,
+                        allow_wide: false,
+                        rank,
+                    });
+                }
+            }
+            for value in fields.values() {
+                collect_xbox_tiles(value, tiles);
+            }
+        }
+        Value::Array(items) => {
+            for value in items {
+                collect_xbox_tiles(value, tiles);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn json_id(value: &Value) -> Option<String> {
     value
         .as_u64()
@@ -741,6 +1066,22 @@ fn get_bytes(url: &str) -> Option<Vec<u8>> {
     if bytes.is_empty() { None } else { Some(bytes) }
 }
 
+fn get_json_bearer(url: &str, token: &str) -> Option<Value> {
+    let response = ureq::get(url)
+        .timeout(Duration::from_secs(15))
+        .set("User-Agent", "arcana")
+        .set("Authorization", &format!("Bearer {}", token.trim()))
+        .call()
+        .ok()?;
+    let mut bytes = Vec::new();
+    response
+        .into_reader()
+        .take(8 * 1024 * 1024)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
 fn extension(bytes: &[u8]) -> &'static str {
     if bytes.starts_with(b"\x89PNG") {
         "png"
@@ -753,16 +1094,129 @@ pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
     png_size(bytes).or_else(|| jpeg_size(bytes))
 }
 
+fn tile_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() >= 22 && &bytes[0..4] == &[0, 0, 1, 0] {
+        return ico_best_dimensions(bytes);
+    }
+    image_size(bytes).or_else(|| {
+        image::ImageReader::new(Cursor::new(bytes))
+            .with_guessed_format()
+            .ok()?
+            .into_dimensions()
+            .ok()
+    })
+}
+
+fn ico_best_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 22 || &bytes[0..4] != &[0, 0, 1, 0] {
+        return None;
+    }
+    let count = u16::from_le_bytes([bytes[4], bytes[5]]) as usize;
+    let dir_end = 6usize.checked_add(count.checked_mul(16)?)?;
+    if count == 0 || dir_end > bytes.len() {
+        return None;
+    }
+    let mut best: Option<(u64, u16, u32, u32)> = None;
+    for i in 0..count {
+        let entry = &bytes[6 + i * 16..6 + (i + 1) * 16];
+        let mut w = if entry[0] == 0 { 256u32 } else { entry[0] as u32 };
+        let mut h = if entry[1] == 0 { 256u32 } else { entry[1] as u32 };
+        let raw_bpp = u16::from_le_bytes([entry[6], entry[7]]);
+        let len = u32::from_le_bytes([entry[8], entry[9], entry[10], entry[11]]) as usize;
+        let off = u32::from_le_bytes([entry[12], entry[13], entry[14], entry[15]]) as usize;
+        let Some(end) = off.checked_add(len) else {
+            continue;
+        };
+        if len == 0 || end > bytes.len() {
+            continue;
+        }
+        let payload = &bytes[off..end];
+        if let Some((pw, ph)) = png_size(payload) {
+            w = pw;
+            h = ph;
+        }
+        let eff_bpp = if payload.starts_with(b"\x89PNG\r\n\x1a\n") || raw_bpp == 0 {
+            32u16.max(raw_bpp)
+        } else {
+            raw_bpp
+        };
+        let cand = (w as u64 * h as u64, eff_bpp, w, h);
+        if best.is_none_or(|prev| (cand.0, cand.1) > (prev.0, prev.1)) {
+            best = Some(cand);
+        }
+    }
+    best.map(|(_, _, w, h)| (w, h))
+}
+
+pub fn decode_best_icon_bytes(bytes: &[u8]) -> Option<image::DynamicImage> {
+    if bytes.len() >= 22 && &bytes[0..4] == &[0, 0, 1, 0] {
+        let count = u16::from_le_bytes([bytes[4], bytes[5]]) as usize;
+        if let Some(dir_end) = 6usize.checked_add(count.checked_mul(16)?) {
+            if count > 0 && dir_end <= bytes.len() {
+                let mut candidates: Vec<(u64, u16, u8, usize)> = Vec::new();
+                for i in 0..count {
+                    let entry = &bytes[6 + i * 16..6 + (i + 1) * 16];
+                    let mut w = if entry[0] == 0 { 256u32 } else { entry[0] as u32 };
+                    let mut h = if entry[1] == 0 { 256u32 } else { entry[1] as u32 };
+                    let raw_bpp = u16::from_le_bytes([entry[6], entry[7]]);
+                    let len = u32::from_le_bytes([entry[8], entry[9], entry[10], entry[11]]) as usize;
+                    let off = u32::from_le_bytes([entry[12], entry[13], entry[14], entry[15]]) as usize;
+                    let Some(end) = off.checked_add(len) else {
+                        continue;
+                    };
+                    if len == 0 || end > bytes.len() {
+                        continue;
+                    }
+                    let payload = &bytes[off..end];
+                    let is_png = payload.starts_with(b"\x89PNG\r\n\x1a\n");
+                    if let Some((pw, ph)) = png_size(payload) {
+                        w = pw;
+                        h = ph;
+                    }
+                    let eff_bpp = if is_png || raw_bpp == 0 {
+                        32u16.max(raw_bpp)
+                    } else {
+                        raw_bpp
+                    };
+                    candidates.push((w as u64 * h as u64, eff_bpp, u8::from(is_png), i));
+                }
+                candidates.sort_by(|a, b| b.cmp(a));
+                for (_, _, _, idx) in candidates {
+                    let entry = &bytes[6 + idx * 16..6 + (idx + 1) * 16];
+                    let len = u32::from_le_bytes([entry[8], entry[9], entry[10], entry[11]]) as usize;
+                    let off = u32::from_le_bytes([entry[12], entry[13], entry[14], entry[15]]) as usize;
+                    let payload = &bytes[off..off + len];
+                    if payload.starts_with(b"\x89PNG\r\n\x1a\n") {
+                        if let Ok(img) = image::load_from_memory_with_format(payload, image::ImageFormat::Png) {
+                            return Some(img);
+                        }
+                    } else {
+                        let mut single = Vec::with_capacity(22 + payload.len());
+                        single.extend_from_slice(&[0, 0, 1, 0, 1, 0]);
+                        single.extend_from_slice(&entry[0..12]);
+                        single.extend_from_slice(&22u32.to_le_bytes());
+                        single.extend_from_slice(payload);
+                        if let Ok(img) = image::load_from_memory_with_format(&single, image::ImageFormat::Ico) {
+                            return Some(img);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    image::load_from_memory(bytes).ok()
+}
+
 fn decode_image_file(path: &Path) -> Option<image::DynamicImage> {
     if !path.is_file() {
         return None;
     }
-    image::ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?
-        .decode()
-        .ok()
+    let reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    if reader.format() == Some(image::ImageFormat::Ico) {
+        let bytes = fs::read(path).ok()?;
+        return decode_best_icon_bytes(&bytes);
+    }
+    reader.decode().ok()
 }
 
 pub fn cap_hero_rgb(img: image::DynamicImage, max_w: u32, max_h: u32) -> RawPixels {
@@ -860,25 +1314,67 @@ pub fn load_inlaid_shot_rgba(full_path: &str) -> Option<RawPixels> {
 
 pub fn square_cover_thumb(img: image::DynamicImage, max_edge: u32) -> RawPixels {
     let (w, h) = (img.width(), img.height());
+    let canvas_edge = max_edge.max(1);
+
+    if img.color().has_alpha() && is_square_aspect(w, h) {
+        let rgba = img.to_rgba8();
+        if has_cutout_transparency(&rgba) {
+            if let Some((x0, y0, cw, ch)) = alpha_bounds(&rgba, 8) {
+                let cropped = image::imageops::crop_imm(&rgba, x0, y0, cw, ch).to_image();
+                let inner_box = ((canvas_edge * 80) / 100).max(1);
+                let max_dim = cw.max(ch).max(1);
+                let fit_box = inner_box.min(max_dim.saturating_mul(3) / 2).max(1);
+                let nw = ((cw as u64 * fit_box as u64 + (max_dim / 2) as u64) / max_dim as u64).max(1) as u32;
+                let nh = ((ch as u64 * fit_box as u64 + (max_dim / 2) as u64) / max_dim as u64).max(1) as u32;
+                let fitted = if (nw, nh) != (cw, ch) {
+                    image::imageops::resize(&cropped, nw, nh, image::imageops::FilterType::Lanczos3)
+                } else {
+                    cropped
+                };
+                let mut canvas = image::RgbaImage::new(canvas_edge, canvas_edge);
+                let ox = ((canvas_edge - nw) / 2) as i64;
+                let oy = ((canvas_edge - nh) / 2) as i64;
+                image::imageops::replace(&mut canvas, &fitted, ox, oy);
+                return RawPixels {
+                    bytes: canvas.into_raw(),
+                    width: canvas_edge,
+                    height: canvas_edge,
+                    rgba: true,
+                };
+            }
+        }
+    }
+
     let side = w.min(h).max(1);
     let cropped = if w != h {
         img.crop_imm((w - side) / 2, (h - side) / 2, side, side)
     } else {
         img
     };
-    let scaled = if side > max_edge {
-        cropped.resize_exact(max_edge, max_edge, image::imageops::FilterType::Triangle)
+    let scaled = if side > canvas_edge {
+        cropped.resize_exact(canvas_edge, canvas_edge, image::imageops::FilterType::Lanczos3)
     } else {
         cropped
     };
     if scaled.color().has_alpha() {
         let rgba = scaled.into_rgba8();
         let (width, height) = (rgba.width(), rgba.height());
-        RawPixels {
-            bytes: rgba.into_raw(),
-            width,
-            height,
-            rgba: true,
+        let any_transparent = rgba.as_raw().chunks_exact(4).any(|px| px[3] < 255);
+        if any_transparent {
+            RawPixels {
+                bytes: rgba.into_raw(),
+                width,
+                height,
+                rgba: true,
+            }
+        } else {
+            let rgb = image::DynamicImage::ImageRgba8(rgba).into_rgb8();
+            RawPixels {
+                bytes: rgb.into_raw(),
+                width,
+                height,
+                rgba: false,
+            }
         }
     } else {
         let rgb = scaled.into_rgb8();
@@ -890,6 +1386,70 @@ pub fn square_cover_thumb(img: image::DynamicImage, max_edge: u32) -> RawPixels 
             rgba: false,
         }
     }
+}
+
+fn has_cutout_transparency(rgba: &image::RgbaImage) -> bool {
+    let (w, h) = (rgba.width(), rgba.height());
+    if w < 16 || h < 16 {
+        return false;
+    }
+    let wf = w as f32;
+    let hf = h as f32;
+    let rad = (w.min(h) as f32 * 0.14).max(2.0);
+    let raw = rgba.as_raw();
+    let mut ring_total = 0u32;
+    let mut ring_clear = 0u32;
+    let mut area_total = 0u32;
+    let mut area_clear = 0u32;
+
+    for y in 0..h {
+        let py = y as f32 + 0.5;
+        let dy = (rad - py).max(0.0).max(py - (hf - rad));
+        for x in 0..w {
+            let px = x as f32 + 0.5;
+            let dx = (rad - px).max(0.0).max(px - (wf - rad));
+            let inside_dist = if dx > 0.0 || dy > 0.0 {
+                rad - (dx * dx + dy * dy).sqrt()
+            } else {
+                px.min(wf - px).min(py).min(hf - py)
+            };
+            if inside_dist < 2.0 {
+                continue;
+            }
+            let alpha = raw[((y * w + x) as usize) * 4 + 3];
+            area_total += 1;
+            if alpha < 200 {
+                area_clear += 1;
+            }
+            if inside_dist <= 6.0 {
+                ring_total += 1;
+                if alpha < 200 {
+                    ring_clear += 1;
+                }
+            }
+        }
+    }
+
+    (ring_total > 0 && ring_clear * 100 >= ring_total * 6)
+        || (area_total > 0 && area_clear * 100 >= area_total * 8)
+}
+
+fn alpha_bounds(rgba: &image::RgbaImage, min_alpha: u8) -> Option<(u32, u32, u32, u32)> {
+    let (w, h) = (rgba.width(), rgba.height());
+    let raw = rgba.as_raw();
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0u32, 0u32);
+    for y in 0..h {
+        let row = (y * w) as usize;
+        for x in 0..w {
+            if raw[(row + x as usize) * 4 + 3] > min_alpha {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x + 1);
+                y1 = y1.max(y + 1);
+            }
+        }
+    }
+    (x0 < x1 && y0 < y1).then_some((x0, y0, x1 - x0, y1 - y0))
 }
 
 pub fn load_cover_thumb_rgba(path: &str) -> Option<RawPixels> {
@@ -1106,6 +1666,17 @@ fn encode(value: &str) -> String {
     out
 }
 
+fn encode_path(value: &str) -> String {
+    let mut out = String::new();
+    for byte in value.as_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(*byte as char),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1289,6 +1860,142 @@ mod tests {
         ));
         let cover = square_cover_thumb(portrait, 256);
         assert_eq!((cover.width, cover.height, cover.rgba), (256, 256, false));
+    }
+
+    #[test]
+    fn ico_decoder_prefers_256px_zero_bpp_png_over_32px_32bpp_layer() {
+        let small = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            32,
+            32,
+            image::Rgba([200, 10, 10, 255]),
+        ));
+        let large = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            256,
+            256,
+            image::Rgba([10, 190, 80, 255]),
+        ));
+        let mut small_png = Vec::new();
+        small
+            .write_to(&mut Cursor::new(&mut small_png), image::ImageFormat::Png)
+            .unwrap();
+        let mut large_png = Vec::new();
+        large
+            .write_to(&mut Cursor::new(&mut large_png), image::ImageFormat::Png)
+            .unwrap();
+
+        let off0 = (6 + 2 * 16) as u32;
+        let off1 = off0 + small_png.len() as u32;
+        let mut ico = Vec::new();
+        ico.extend_from_slice(&[0, 0, 1, 0, 2, 0]);
+        // Entry 0: 32x32 with explicit 32 bpp
+        ico.extend_from_slice(&[32, 32, 0, 0]);
+        ico.extend_from_slice(&1u16.to_le_bytes());
+        ico.extend_from_slice(&32u16.to_le_bytes());
+        ico.extend_from_slice(&(small_png.len() as u32).to_le_bytes());
+        ico.extend_from_slice(&off0.to_le_bytes());
+        // Entry 1: 256x256 (0, 0) with 0 bpp ("unspecified", common in Windows PNG-in-ICO)
+        ico.extend_from_slice(&[0, 0, 0, 0]);
+        ico.extend_from_slice(&1u16.to_le_bytes());
+        ico.extend_from_slice(&0u16.to_le_bytes());
+        ico.extend_from_slice(&(large_png.len() as u32).to_le_bytes());
+        ico.extend_from_slice(&off1.to_le_bytes());
+        ico.extend_from_slice(&small_png);
+        ico.extend_from_slice(&large_png);
+
+        assert_eq!(tile_dimensions(&ico), Some((256, 256)));
+        let decoded = decode_best_icon_bytes(&ico).expect("256x256 ico");
+        assert_eq!((decoded.width(), decoded.height()), (256, 256));
+        let px = decoded.to_rgba8();
+        assert_eq!(px.get_pixel(128, 128).0, [10, 190, 80, 255]);
+    }
+
+    #[test]
+    fn square_tile_gate_and_adaptive_cutout_padding_behave_cleanly() {
+        assert!(is_square_tile(256, 256));
+        assert!(is_square_tile(128, 128));
+        assert!(is_square_tile(512, 512));
+        assert!(!is_square_tile(48, 48));
+        assert!(!is_square_tile(32, 32));
+        assert!(!is_square_tile(460, 690));
+
+        // 1. Cutout circular icon touching 0..256 edges gets centered inside ~204x204 (~26px padding)
+        let mut circle = image::RgbaImage::new(256, 256);
+        for y in 0..256 {
+            for x in 0..256 {
+                let dx = x as f32 - 127.5;
+                let dy = y as f32 - 127.5;
+                if dx * dx + dy * dy <= 126.0 * 126.0 {
+                    circle.put_pixel(x, y, image::Rgba([230, 180, 60, 255]));
+                }
+            }
+        }
+        let padded = square_cover_thumb(image::DynamicImage::ImageRgba8(circle), 256);
+        assert_eq!((padded.width, padded.height, padded.rgba), (256, 256, true));
+        // Top-center at y=10 (within 26px margin) is now transparent breathing room:
+        assert_eq!(padded.bytes[(10 * 256 + 128) * 4 + 3], 0);
+        // Center is opaque:
+        assert_eq!(padded.bytes[(128 * 256 + 128) * 4 + 3], 255);
+        // Inner edge around y=30 (just inside 26px margin) is opaque:
+        assert_eq!(padded.bytes[(30 * 256 + 128) * 4 + 3], 255);
+
+        // 2. Full-bleed opaque RGBA square stays 100% edge-to-edge (0px margin) and packs into RGB8
+        let opaque_rgba = image::RgbaImage::from_pixel(256, 256, image::Rgba([40, 90, 200, 255]));
+        let bleed = square_cover_thumb(image::DynamicImage::ImageRgba8(opaque_rgba), 256);
+        assert_eq!((bleed.width, bleed.height, bleed.rgba), (256, 256, false));
+        assert_eq!(&bleed.bytes[0..3], &[40, 90, 200]);
+    }
+
+    #[test]
+    fn xbox_boxart_and_steamgriddb_extractors_filter_square_assets() {
+        let xbox = serde_json::json!({
+            "Images": [
+                {"ImagePurpose": "Poster", "Uri": "//example.test/poster.png", "Width": 720, "Height": 1080},
+                {"ImagePurpose": "FeaturePromotionalSquareArt", "Uri": "//example.test/promo.png", "Width": 1080, "Height": 1080},
+                {"ImagePurpose": "BoxArt", "Uri": "https://example.test/box.png", "Width": 1080, "Height": 1080},
+                {"ImagePurpose": "BoxArt", "Uri": "https://example.test/tiny.png", "Width": 64, "Height": 64}
+            ]
+        });
+        let mut tiles = Vec::new();
+        collect_xbox_tiles(&xbox, &mut tiles);
+        tiles.sort_by_key(|c| c.rank);
+        assert_eq!(tiles.len(), 2);
+        assert_eq!(tiles[0].url, "https://example.test/box.png");
+        assert_eq!(tiles[1].url, "https://example.test/promo.png");
+
+        let cmd = serde_json::json!({
+            "data": {"553850": {"common": {"clienticon": "8bb33f9fa1b3fb001122"}}}
+        });
+        assert_eq!(
+            extract_steamcmd_clienticon(&cmd, "553850").as_deref(),
+            Some("8bb33f9fa1b3fb001122")
+        );
+
+        assert_eq!(sgdb_nsfw_param(false), "false");
+        assert_eq!(sgdb_nsfw_param(true), "any");
+
+        let sgdb_search = serde_json::json!({
+            "data": [
+                {"id": 99, "name": "Other Edition"},
+                {"id": 42, "name": "Subnautica 2"}
+            ]
+        });
+        assert_eq!(extract_sgdb_game_id(&sgdb_search, "Subnautica 2").as_deref(), Some("42"));
+
+        let sgdb_icons = serde_json::json!({
+            "data": [
+                {"url": "https://sgdb.test/tiny.png", "width": 32, "height": 32},
+                {"url": "https://sgdb.test/wide.png", "width": 920, "height": 430},
+                {"url": "https://sgdb.test/ico_untyped.ico", "width": 0, "height": 0},
+                {"url": "https://sgdb.test/crisp.png", "width": 256, "height": 256}
+            ]
+        });
+        assert_eq!(
+            extract_sgdb_asset_urls(&sgdb_icons, 4),
+            vec![
+                "https://sgdb.test/ico_untyped.ico".to_string(),
+                "https://sgdb.test/crisp.png".to_string()
+            ]
+        );
     }
 
     fn png_header_with_color(width: u32, height: u32, color_type: u8) -> Vec<u8> {

@@ -45,6 +45,14 @@ pub struct Game {
     pub last_played: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppSettings {
+    #[serde(default)]
+    pub steamgriddb_api_key: String,
+    #[serde(default)]
+    pub steamgriddb_nsfw: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Library {
     #[serde(default = "library_version")]

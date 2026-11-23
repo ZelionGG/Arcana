@@ -3,8 +3,27 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::model::{game_id_from_arguments, slugify, umu_game_id, Game, GameKind, Library};
+use crate::model::{
+    game_id_from_arguments, slugify, umu_game_id, AppSettings, Game, GameKind, Library,
+};
 use crate::DEFAULT_PROTON;
+
+pub fn load_settings(path: &Path) -> AppSettings {
+    let Ok(text) = fs::read_to_string(path) else {
+        return AppSettings::default();
+    };
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
+pub fn save_settings(path: &Path, settings: &AppSettings) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let text = serde_json::to_string_pretty(settings).map_err(|error| error.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, text).map_err(|error| error.to_string())?;
+    fs::rename(&tmp, path).map_err(|error| error.to_string())
+}
 
 pub fn load_library(path: &Path) -> Result<Library, String> {
     let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
@@ -357,6 +376,22 @@ mod tests {
         fs::write(&faugus, "[]").unwrap();
         let loaded = load_or_import(&library_path, &faugus, &root.join("art")).unwrap();
         assert_eq!(loaded.games[0].title, "Kept");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn settings_default_when_missing_and_roundtrip_cleanly() {
+        let root = std::env::temp_dir().join(format!("arcana-settings-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let path = root.join("settings.json");
+        assert_eq!(load_settings(&path), AppSettings::default());
+
+        let saved = AppSettings {
+            steamgriddb_api_key: "token-123".into(),
+            steamgriddb_nsfw: true,
+        };
+        save_settings(&path, &saved).unwrap();
+        assert_eq!(load_settings(&path), saved);
         let _ = fs::remove_dir_all(&root);
     }
 }

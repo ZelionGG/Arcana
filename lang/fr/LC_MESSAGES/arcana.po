@@ -117,3 +117,15 @@ msgstr "Choisir un fichier"
 
 msgid "Add"
 msgstr "Ajouter"
+
+msgid "Settings"
+msgstr "Paramètres"
+
+msgid "SteamGridDB API key"
+msgstr "Clé API SteamGridDB"
+
+msgid "Used when no official square icon is available."
+msgstr "Utilisée en secours si aucune icône carrée officielle n'est trouvée."
+
+msgid "Allow NSFW icons (SteamGridDB)"
+msgstr "Autoriser les icônes NSFW (SteamGridDB)"

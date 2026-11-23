@@ -1,16 +1,17 @@
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use arcana::import::{self, load_or_import, save_library};
 use arcana::launch::{plan_game, plan_tool, spawn, PrefixTool, ToolPaths};
 use arcana::model::{
-    category_names, format_last_played, format_session, format_total, visible_games, Game, GameKind, LibraryFilter,
+    category_names, format_last_played, format_session, format_total, visible_games, AppSettings, Game, GameKind,
+    LibraryFilter,
 };
 use arcana::paths::{self, which};
 use arcana::proton::{compatibility_dirs, list_proton_names, resolve_proton, system_proton};
@@ -94,6 +95,9 @@ impl DetailLoader {
 
 struct AppState {
     library_path: PathBuf,
+    settings_path: PathBuf,
+    settings: AppSettings,
+    attempted_tiles: HashSet<(String, String, bool)>,
     library: arcana::model::Library,
     filter: LibraryFilter,
     categories: Vec<String>,
@@ -152,7 +156,11 @@ fn discover_tools() -> ToolPaths {
 
 fn open_library() -> Result<(PathBuf, arcana::model::Library), String> {
     let library_path = paths::library_path();
-    let library = load_or_import(&library_path, &paths::faugus_games_json(), &paths::artwork_dir())?;
+    let artwork = paths::artwork_dir();
+    let mut library = load_or_import(&library_path, &paths::faugus_games_json(), &artwork)?;
+    if arcana::wallpaper::upgrade_local_tiles(&mut library, &artwork) {
+        let _ = save_library(&library_path, &library);
+    }
     Ok((library_path, library))
 }
 
@@ -244,9 +252,14 @@ fn run_ui() -> Result<(), String> {
         }
     }
     let categories = category_names(&library.games);
+    let settings_path = paths::settings_path();
+    let settings = import::load_settings(&settings_path);
     let loader = DetailLoader::new();
     let state = Arc::new(Mutex::new(AppState {
         library_path,
+        settings_path,
+        settings,
+        attempted_tiles: HashSet::new(),
         library,
         filter: LibraryFilter::All,
         categories,
@@ -365,6 +378,14 @@ fn run_ui() -> Result<(), String> {
         }
     });
 
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    ui.on_request_settings(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            open_settings(&ui, &ui_state);
+        }
+    });
+
     let ui_weak = ui.as_weak();
     ui.on_close_panel(move || {
         if let Some(ui) = ui_weak.upgrade() {
@@ -375,6 +396,10 @@ fn run_ui() -> Result<(), String> {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_save_options(move || save_options(&ui_weak, &ui_state));
+
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    ui.on_save_settings(move || save_settings_panel(&ui_weak, &ui_state));
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
@@ -444,9 +469,25 @@ fn run_ui() -> Result<(), String> {
 }
 
 fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
-    let (pending, lang) = {
+    let (pending, lang, settings) = {
         let app = state.lock().expect("library");
-        (arcana::wallpaper::jobs(&app.library), app.lang)
+        let settings = app.settings.clone();
+        let key_sig = settings.steamgriddb_api_key.trim().to_string();
+        let jobs = arcana::wallpaper::jobs(&app.library)
+            .into_iter()
+            .filter_map(|mut job| {
+                if job.need_tile
+                    && app
+                        .attempted_tiles
+                        .contains(&(job.id.clone(), key_sig.clone(), settings.steamgriddb_nsfw))
+                {
+                    job.need_tile = false;
+                }
+                (job.need_tile || job.need_banner || job.need_logo || job.need_meta || job.need_shots)
+                    .then_some(job)
+            })
+            .collect::<Vec<_>>();
+        (jobs, app.lang, settings)
     };
     if pending.is_empty() {
         return;
@@ -455,24 +496,66 @@ fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
     let steam_cache = paths::steam_library_cache_dir();
     std::thread::spawn(move || {
         let cache_opt = steam_cache.is_dir().then_some(steam_cache.as_path());
+        let key_sig = settings.steamgriddb_api_key.trim().to_string();
         for job in pending {
             let id = job.id.clone();
-            let fetched = arcana::wallpaper::fetch_metadata(&job, &artwork, cache_opt, lang);
-            let refresh_ui = {
+            let had_tile_req = job.need_tile;
+            let fetched = arcana::wallpaper::fetch_metadata(&job, &artwork, cache_opt, lang, &settings);
+            let decoded_tile = fetched
+                .tile
+                .as_ref()
+                .and_then(|p| p.to_str())
+                .and_then(|s| load_cover_thumb_rgba(s).map(|px| (s.to_string(), px)));
+            let (refresh_tile, refresh_selected) = {
                 let mut app = state.lock().expect("library");
+                if had_tile_req {
+                    app.attempted_tiles
+                        .insert((id.clone(), key_sig.clone(), settings.steamgriddb_nsfw));
+                }
                 let changed = arcana::wallpaper::remember_metadata(&mut app.library, &id, fetched);
                 if changed {
                     let _ = save_library(&app.library_path, &app.library);
                 }
-                changed && selected_id(&app).as_deref() == Some(id.as_str())
+                let is_sel = selected_id(&app).as_deref() == Some(id.as_str());
+                (changed && decoded_tile.is_some(), changed && is_sel)
             };
-            if !refresh_ui {
+            if !refresh_tile && !refresh_selected {
                 continue;
             }
             let state = state.clone();
             let ui = ui.clone();
             let _ = slint::invoke_from_event_loop(move || {
-                if let Some(window) = ui.upgrade() {
+                let Some(window) = ui.upgrade() else {
+                    return;
+                };
+                if let Some((tile_path, raw_px)) = decoded_tile {
+                    COVER_CACHE.with(|cache| {
+                        cache
+                            .borrow_mut()
+                            .insert(tile_path, (raw_to_slint_image(raw_px), true));
+                    });
+                    let row_target = {
+                        let app = state.lock().expect("library");
+                        app.visible_ids.iter().position(|vid| vid == &id).and_then(|row| {
+                            app.library
+                                .games
+                                .iter()
+                                .find(|g| g.id == id)
+                                .cloned()
+                                .map(|fresh| (row, row == app.selected, fresh))
+                        })
+                    };
+                    if let Some((row, row_is_sel, fresh_game)) = row_target {
+                        let cards_model = window.get_cards();
+                        if row < cards_model.row_count() {
+                            cards_model.set_row_data(row, card_from(&fresh_game));
+                            if row_is_sel {
+                                window.invoke_sync_shown_card();
+                            }
+                        }
+                    }
+                }
+                if refresh_selected {
                     sync_selection(&window, &state, false);
                 }
             });
@@ -553,6 +636,7 @@ fn apply_pad(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, action:
             1 => ui.invoke_save_options(),
             2 => ui.invoke_confirm_add(),
             3 => ui.set_mode(0),
+            4 => ui.invoke_save_settings(),
             _ => ui.invoke_play(),
         },
         PadAction::Options => {
@@ -1218,6 +1302,35 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     publish(&window, state);
 }
 
+fn open_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+    let settings = state.lock().expect("library").settings.clone();
+    ui.set_edit_sgdb_key(settings.steamgriddb_api_key.into());
+    ui.set_edit_sgdb_nsfw(settings.steamgriddb_nsfw);
+    ui.set_mode(4);
+    ui.set_notice(0);
+}
+
+fn save_settings_panel(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+    let Some(window) = ui.upgrade() else {
+        return;
+    };
+    let next = AppSettings {
+        steamgriddb_api_key: window.get_edit_sgdb_key().trim().to_string(),
+        steamgriddb_nsfw: window.get_edit_sgdb_nsfw(),
+    };
+    let changed = {
+        let mut app = state.lock().expect("library");
+        let diff = app.settings != next;
+        app.settings = next;
+        let _ = import::save_settings(&app.settings_path, &app.settings);
+        diff
+    };
+    window.set_mode(0);
+    if changed {
+        spawn_wallpapers(ui.clone(), state.clone());
+    }
+}
+
 fn confirm_add(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let Some(window) = ui.upgrade() else {
         return;
@@ -1597,5 +1710,28 @@ mod tests {
         );
         advance_ms(300);
         assert!((ui.get_hero_fade() - 1.0).abs() < 0.001);
+
+        // 11. Top-left gear button (`x = 32..64, y = 14..46`) opens Global Settings (`mode == 4`).
+        let ui_weak_settings = ui.as_weak();
+        ui.on_request_settings(move || {
+            if let Some(w) = ui_weak_settings.upgrade() {
+                w.set_mode(4);
+            }
+        });
+        let gear_pos = LogicalPosition::new(48.0, 30.0);
+        ui.window().dispatch_event(WindowEvent::PointerMoved { position: gear_pos });
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position: gear_pos,
+            button: PointerEventButton::Left,
+        });
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: gear_pos,
+            button: PointerEventButton::Left,
+        });
+        assert_eq!(ui.get_mode(), 4);
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+        ui.set_mode(0);
     }
 }

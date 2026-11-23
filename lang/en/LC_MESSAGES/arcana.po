@@ -117,3 +117,15 @@ msgstr "Choose a file"
 
 msgid "Add"
 msgstr "Add"
+
+msgid "Settings"
+msgstr "Settings"
+
+msgid "SteamGridDB API key"
+msgstr "SteamGridDB API key"
+
+msgid "Used when no official square icon is available."
+msgstr "Used when no official square icon is available."
+
+msgid "Allow NSFW icons (SteamGridDB)"
+msgstr "Allow NSFW icons (SteamGridDB)"

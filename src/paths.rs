@@ -17,6 +17,10 @@ pub fn library_path() -> PathBuf {
     data_dir().join("library.json")
 }
 
+pub fn settings_path() -> PathBuf {
+    data_dir().join("settings.json")
+}
+
 pub fn artwork_dir() -> PathBuf {
     data_dir().join("artwork")
 }
