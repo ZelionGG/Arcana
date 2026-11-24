@@ -12,6 +12,15 @@ export struct GameCard {
     favorite: bool,
 }
 
+export struct ShelfTile {
+    card: GameCard,
+    leaving: bool,
+    logical: int,
+    origin-x: length,
+    fresh: bool,
+    was-shown: bool,
+}
+
 export struct ArtItem {
     key: string,
     badge: string,
@@ -580,6 +589,145 @@ component ArtThumbCard inherits Rectangle {
     }
 }
 
+component SlideTile inherits Rectangle {
+    in property <GameCard> card;
+    in property <int> logical: -1;
+    in property <bool> leaving: false;
+    in property <bool> fresh: false;
+    in property <bool> was-shown: false;
+    in property <length> origin-x: 0px;
+    in property <int> selected: 0;
+    in property <int> prev-selected: 0;
+    in property <length> scroll-target: 0px;
+    in property <length> rail-shift: 0px;
+    in property <length> stride: 136px;
+    in property <length> tile-size: 120px;
+    in property <length> rail-span: 0px;
+    in property <length> pad: 0px;
+    in property <length> clip-width: 0px;
+    in property <length> row-pad: 8px;
+    in property <int> mode: 0;
+    in property <bool> slide-armed: false;
+    in property <bool> cull-armed: false;
+    in property <string> probe-id: "";
+    callback chosen(int);
+    callback hover-on(int, string);
+    callback hover-off(int);
+    callback scrolled(PointerScrollEvent) -> EventResult;
+    callback tracked(float, length);
+
+    property <bool> picked: !root.leaving && root.logical == root.selected;
+    property <bool> in-rail: !root.picked && (root.logical > root.selected || root.scroll-target > 0px);
+    property <bool> arrive: !root.leaving && !root.fresh && self.in-rail;
+    property <float> presence: root.fresh
+        ? 0.0
+        : ((root.leaving && root.cull-armed)
+            ? 0.0
+            : (root.leaving ? (root.was-shown ? 1.0 : 0.0) : (self.in-rail ? 1.0 : 0.0)));
+    property <int> slot: !self.in-rail
+        ? (root.logical < root.prev-selected ? root.logical : max(0, root.logical - 1))
+        : (root.logical < root.selected ? root.logical : (root.logical - 1));
+    property <length> goal-rel: self.slot * root.stride + root.rail-shift;
+    property <bool> hold: false;
+    property <length> held-x: 0px;
+    property <length> shown-rel: self.hold
+        ? self.held-x
+        : ((root.leaving || !root.slide-armed) ? root.origin-x : self.goal-rel);
+    property <length> vis-left: max(0px, self.shown-rel);
+    property <length> vis-right: min(root.rail-span, self.shown-rel + root.tile-size);
+    property <length> vis-w: clamp(self.vis-right - self.vis-left, 0px, root.tile-size);
+    property <float> edge-alpha: self.vis-w >= root.tile-size - 0.5px
+        ? 1.0
+        : clamp(0.15 + 0.75 * (self.vis-w / root.tile-size), 0.0, 0.9);
+    property <bool> hovered: self.in-rail && !root.leaving && root.mode == 0 && card-touch.has-hover;
+    property <length> grow: (self.hovered && self.vis-w >= root.tile-size * 0.75) ? 5px : 0px;
+    property <length> fade-shrink: (1.0 - self.presence) * 5px;
+    property <length> delta: self.grow - self.fade-shrink;
+    animate grow { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate presence {
+        duration: self.arrive ? 220ms : 180ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    animate shown-rel {
+        duration: 180ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    changed leaving => {
+        if (self.leaving) {
+            self.held-x = self.shown-rel;
+            self.hold = true;
+        } else {
+            self.hold = false;
+        }
+    }
+    changed presence => {
+        if (root.probe-id != "" && root.card.id == root.probe-id) {
+            root.tracked(self.presence, self.shown-rel);
+        }
+    }
+    changed shown-rel => {
+        if (root.probe-id != "" && root.card.id == root.probe-id) {
+            root.tracked(self.presence, self.shown-rel);
+        }
+    }
+
+    x: root.pad + self.shown-rel;
+    y: root.row-pad;
+    z: root.leaving ? 0 : (self.hovered ? 5 : 1);
+    width: root.tile-size;
+    height: root.tile-size;
+    opacity: self.presence * self.edge-alpha;
+    visible: self.presence > 0.01
+        && self.x + self.width >= -24px
+        && self.x <= root.clip-width + 24px;
+    background: #00000000;
+
+    Rectangle {
+        x: -parent.delta;
+        y: -parent.delta;
+        width: parent.width + 2 * parent.delta;
+        height: parent.height + 2 * parent.delta;
+        border-radius: parent.hovered ? 16px : 14px;
+        background: #19191b;
+        drop-shadow-blur: parent.hovered ? 20px : 12px;
+        drop-shadow-color: parent.vis-w < root.tile-size - 0.5px
+            ? #00000026
+            : (parent.hovered ? #000000a6 : #00000066);
+        drop-shadow-offset-y: parent.hovered ? 6px : 4px;
+
+        CardFace {
+            width: 100%;
+            height: 100%;
+            radius: root.hovered ? 16px : 14px;
+            card: root.card;
+        }
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            border-radius: parent.border-radius;
+            background: root.hovered
+                ? @linear-gradient(180deg, #ffffff22 0%, #ffffff05 100%)
+                : #00000000;
+            border-width: root.hovered ? 2px : 1px;
+            border-color: root.hovered ? #efe9dee6 : #efe9de14;
+            animate border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        }
+    }
+    card-touch := TouchArea {
+        enabled: root.mode == 0 && !root.leaving && parent.in-rail;
+        clicked => { root.chosen(root.logical); }
+        scroll-event(event) => { return root.scrolled(event); }
+        changed has-hover => {
+            if (self.has-hover) {
+                root.hover-on(root.logical, root.card.title);
+            } else {
+                root.hover-off(root.logical);
+            }
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     min-width: 960px;
     preferred-width: 1360px;
@@ -682,6 +830,7 @@ export component MainWindow inherits Window {
     callback open-shot(int);
     callback toggle-fullscreen();
     callback viewport-resized();
+    callback shelf-bumped();
 
     property <length> tile: 120px;
     property <length> sel-outer: 152px;
@@ -696,7 +845,15 @@ export component MainWindow inherits Window {
     property <color> ink: #efe9de;
     property <color> secondary: #cfc8bc;
     property <color> muted: #bcb5a8;
-    property <length> stride: root.tile + root.gap;
+    out property <length> stride: root.tile + root.gap;
+    in-out property <[ShelfTile]> shelf;
+    in-out property <bool> row-slide: false;
+    in-out property <bool> slide-armed: false;
+    in-out property <bool> cull-armed: false;
+    in-out property <bool> row-seen: false;
+    in-out property <string> probe-id: "";
+    in-out property <float> probe-presence: 1.0;
+    in-out property <length> probe-x: 0px;
     in-out property <length> scroll-target: 0px;
     in-out property <length> filter-scroll: 0px;
     out property <length> search-field-width: 140px + 80px * clamp((root.width - 960px) / 400px, 0.0, 1.0);
@@ -725,6 +882,7 @@ export component MainWindow inherits Window {
     property <bool> has-prev-active: false;
     property <bool> active-fade-on: false;
     out property <float> active-fade: 1.0;
+    out property <float> hero-live: (root.cards.length > 0 || root.draft-stage) ? 1.0 : 0.0;
     property <image> prev-hero;
     property <image> prev-blurred-hero;
     property <bool> prev-has-hero: false;
@@ -736,7 +894,7 @@ export component MainWindow inherits Window {
         : -max(0px, (root.cards.length - 2 - root.selected) * root.stride + root.tile - root.rail-span);
     property <length> max-scroll: root.cards.length <= 1 ? 0px : root.selected * root.stride;
     property <length> clamped-scroll: clamp(root.scroll-target, root.min-scroll, root.max-scroll);
-    property <length> rail-shift: -root.selected * root.stride + root.clamped-scroll;
+    out property <length> rail-shift: -root.selected * root.stride + root.clamped-scroll;
     out property <bool> show-rail-left: root.cards.length > 1 && root.clamped-scroll < -1px;
     out property <bool> show-rail-right: root.cards.length > 1
         && (root.selected < root.cards.length - 1 || root.clamped-scroll > 0px)
@@ -796,7 +954,12 @@ export component MainWindow inherits Window {
     animate rail-shift {
         duration: 250ms;
         easing: cubic-bezier(0.25, 1, 0.5, 1);
-        enabled: root.rail-fade-on;
+        enabled: root.rail-fade-on && !root.row-slide;
+    }
+    animate hero-live {
+        duration: (root.cards.length > 0 || root.draft-stage) ? 220ms : 180ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+        enabled: root.row-slide;
     }
     animate smooth-shots-lift {
         duration: 220ms;
@@ -1007,9 +1170,15 @@ export component MainWindow inherits Window {
             }
             root.prev-selected = root.selected;
             root.tracked-selected = root.selected;
-        } else {
+        } else if (!root.row-slide) {
             root.has-prev-active = false;
-            root.shown-card = { id: "", title: "", initial: "", initial-len: 0, has-cover: false, locked: false, running: false };
+            root.shown-card = { id: "", title: "", initial: "", initial-len: 0, has-cover: false, locked: false, running: false, favorite: false };
+        }
+    }
+
+    changed scroll-target => {
+        if (root.row-slide) {
+            root.shelf-bumped();
         }
     }
 
@@ -1290,17 +1459,19 @@ export component MainWindow inherits Window {
         scroll-event(event) => { return root.handle-row-scroll(event); }
     }
 
-    if root.cards.length > 0 || root.draft-stage: active-card := Rectangle {
+    if root.draft-stage || root.cards.length > 0 || root.hero-live > 0.02: active-card := Rectangle {
         property <GameCard> item: root.draft-stage
             ? root.draft-card
-            : root.cards[clamp(root.selected, 0, root.cards.length - 1)];
+            : (root.cards.length > 0
+                ? root.cards[clamp(root.selected, 0, root.cards.length - 1)]
+                : root.shown-card);
         property <length> arrive-inset: (1.0 - root.active-fade) * 3.5px;
         x: root.focus-x;
         y: root.tile-top + root.top-drift;
         width: root.sel-outer;
         height: root.sel-outer;
         visible: root.show-library-ui;
-        opacity: root.ui-alpha;
+        opacity: root.ui-alpha * root.hero-live;
         border-radius: 20px;
         border-width: 2.5px;
         border-color: #ffffff;
@@ -1342,7 +1513,7 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.cards.length > 1: rail := Rectangle {
+    if root.cards.length > 1 || root.row-slide: rail := Rectangle {
         x: root.rail-x - root.rail-pad-left;
         y: root.shelf-y + root.top-drift;
         width: max(0px, parent.width - 32px + root.rail-pad-right - self.x);
@@ -1350,7 +1521,10 @@ export component MainWindow inherits Window {
         visible: root.show-library-ui;
         opacity: (root.draft-stage ? 0.22 : 1.0) * root.ui-alpha;
         clip: true;
-        for card[index] in root.cards: card-slot := Rectangle {
+        if !root.row-slide: Rectangle {
+            width: 100%;
+            height: 100%;
+            for card[index] in root.cards: card-slot := Rectangle {
             property <bool> picked: index == root.selected;
             property <bool> in-rail: !self.picked && (index > root.selected || root.scroll-target > 0px);
             property <float> presence: self.in-rail ? 1.0 : 0.0;
@@ -1431,6 +1605,49 @@ export component MainWindow inherits Window {
                         root.hovered-index = -1;
                         root.hovered-title = "";
                     }
+                }
+            }
+        }
+        }
+        if root.row-slide: Rectangle {
+            width: 100%;
+            height: 100%;
+            for tile in root.shelf: SlideTile {
+                card: tile.card;
+                logical: tile.logical;
+                leaving: tile.leaving;
+                fresh: tile.fresh;
+                was-shown: tile.was-shown;
+                origin-x: tile.origin-x;
+                selected: root.selected;
+                prev-selected: root.prev-selected;
+                scroll-target: root.scroll-target;
+                rail-shift: root.rail-shift;
+                stride: root.stride;
+                tile-size: root.tile;
+                rail-span: root.rail-span;
+                pad: root.rail-pad-left;
+                clip-width: rail.width;
+                row-pad: root.row-pad;
+                mode: root.mode;
+                slide-armed: root.slide-armed;
+                cull-armed: root.cull-armed;
+                probe-id: root.probe-id;
+                chosen(idx) => { root.select(idx); }
+                hover-on(idx, title) => {
+                    root.hovered-index = idx;
+                    root.hovered-title = title;
+                }
+                hover-off(idx) => {
+                    if (root.hovered-index == idx) {
+                        root.hovered-index = -1;
+                        root.hovered-title = "";
+                    }
+                }
+                scrolled(event) => { return root.handle-row-scroll(event); }
+                tracked(presence, at-x) => {
+                    root.probe-presence = presence;
+                    root.probe-x = at-x;
                 }
             }
         }

@@ -1,6 +1,7 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -518,22 +519,17 @@ fn run_ui() -> Result<(), String> {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_pick_filter(move |index| {
-        let categories = ui_state.lock().expect("library").categories.clone();
-        {
-            let mut app = ui_state.lock().expect("library");
-            app.filter = filter_from_index(index, &categories);
-            app.search.clear();
-            app.selected = 0;
-            app.confirm_stop_for = None;
-        }
         if let Some(ui) = ui_weak.upgrade() {
-            ui.set_confirm_stop(false);
-            ui.set_search_open(false);
-            ui.set_search_text(SharedString::new());
-            ui.set_search_active(false);
-            ui.set_filter_index(index);
-            ui_state.lock().expect("library").selected = 0;
-            publish(&ui, &ui_state);
+            apply_filter(&ui, &ui_state, index);
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_shelf_bumped(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            if ui.get_row_slide() {
+                schedule_row_rest(&ui);
+            }
         }
     });
 
@@ -1110,17 +1106,24 @@ fn filter_from_index(index: i32, categories: &[String]) -> LibraryFilter {
 }
 
 fn apply_search(ui: &MainWindow, state: &Arc<Mutex<AppState>>, text: &str) {
+    state.lock().expect("library").search = text.to_string();
+    publish_gap(ui, state, SelectGap::First);
+}
+
+fn apply_filter(ui: &MainWindow, state: &Arc<Mutex<AppState>>, index: i32) {
+    let categories = state.lock().expect("library").categories.clone();
     {
         let mut app = state.lock().expect("library");
-        let keep_id = app.visible_ids.get(app.selected).cloned();
-        app.search = text.to_string();
-        let visible = row_games(&app.library.games, &app.filter, &app.search, now_unix());
-        app.selected = keep_id
-            .as_ref()
-            .and_then(|id| visible.iter().position(|game| &game.id == id))
-            .unwrap_or(0);
+        app.filter = filter_from_index(index, &categories);
+        app.search.clear();
+        app.confirm_stop_for = None;
     }
-    publish(ui, state);
+    ui.set_confirm_stop(false);
+    ui.set_search_open(false);
+    ui.set_search_text(SharedString::new());
+    ui.set_search_active(false);
+    ui.set_filter_index(index);
+    publish_gap(ui, state, SelectGap::First);
 }
 
 fn close_search(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
@@ -1129,54 +1132,365 @@ fn close_search(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     apply_search(ui, state, "");
 }
 
+#[derive(Clone, Copy)]
+enum SelectGap {
+    /// The selected game is gone because the query or the chip changed.
+    First,
+    /// The selected game itself left the row. Keep the index so the next game
+    /// takes the hole, or the previous one when it was last.
+    Neighbor,
+}
+
 fn publish(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+    publish_gap(ui, state, SelectGap::Neighbor);
+}
+
+thread_local! {
+    static SHELF_MODEL: RefCell<Option<Rc<VecModel<ShelfTile>>>> = const { RefCell::new(None) };
+    static SHELF_GEN: Cell<u32> = const { Cell::new(0) };
+}
+
+fn shelf_rel(index: i32, selected: i32, rail_shift: f32, stride: f32) -> f32 {
+    let slot = if index < selected { index } else { index - 1 };
+    slot as f32 * stride + rail_shift
+}
+
+fn was_on_shelf(index: i32, selected: i32, scroll: f32) -> bool {
+    index != selected && (index > selected || scroll > 0.5)
+}
+
+fn cards_by_id(model: &ModelRc<GameCard>) -> HashMap<String, GameCard> {
+    let mut map = HashMap::new();
+    for row in 0..model.row_count() {
+        if let Some(card) = model.row_data(row) {
+            map.insert(card.id.to_string(), card);
+        }
+    }
+    map
+}
+
+fn shelf_tile(
+    card: GameCard,
+    logical: i32,
+    origin_x: f32,
+    fresh: bool,
+    was_shown: bool,
+) -> ShelfTile {
+    ShelfTile {
+        card,
+        leaving: false,
+        logical,
+        origin_x,
+        fresh,
+        was_shown,
+    }
+}
+
+fn install_shelf(
+    ui: &MainWindow,
+    old_ids: &[String],
+    old_selected: i32,
+    old_faces: &HashMap<String, GameCard>,
+    new_cards: &[GameCard],
+    new_selected: i32,
+    shift: f32,
+    stride: f32,
+) {
+    let scroll = shift + old_selected as f32 * stride;
+    let new_shift = -new_selected as f32 * stride;
+    let new_pos: HashMap<String, usize> = new_cards
+        .iter()
+        .enumerate()
+        .map(|(index, card)| (card.id.to_string(), index))
+        .collect();
+    let mut seen = HashSet::new();
+    let mut tiles = Vec::new();
+    for (old_i, id) in old_ids.iter().enumerate() {
+        let old_i = old_i as i32;
+        if let Some(&ni) = new_pos.get(id) {
+            seen.insert(id.clone());
+            let was_hero = old_i == old_selected;
+            let origin = if was_hero {
+                shelf_rel(ni as i32, new_selected, new_shift, stride)
+            } else {
+                shelf_rel(old_i, old_selected, shift, stride)
+            };
+            tiles.push(shelf_tile(
+                new_cards[ni].clone(),
+                ni as i32,
+                origin,
+                was_hero && ni as i32 != new_selected,
+                was_on_shelf(old_i, old_selected, scroll),
+            ));
+        } else if old_i != old_selected {
+            let Some(card) = old_faces.get(id).cloned() else {
+                continue;
+            };
+            let mut tile = shelf_tile(
+                card,
+                -1,
+                shelf_rel(old_i, old_selected, shift, stride),
+                false,
+                was_on_shelf(old_i, old_selected, scroll),
+            );
+            tile.leaving = true;
+            tiles.push(tile);
+        }
+    }
+    for (ni, card) in new_cards.iter().enumerate() {
+        let id = card.id.to_string();
+        if seen.contains(&id) {
+            continue;
+        }
+        tiles.push(shelf_tile(
+            card.clone(),
+            ni as i32,
+            shelf_rel(ni as i32, new_selected, new_shift, stride),
+            true,
+            false,
+        ));
+    }
+    let model = Rc::new(VecModel::from(tiles));
+    SHELF_MODEL.with(|slot| *slot.borrow_mut() = Some(model.clone()));
+    ui.set_shelf(ModelRc::new(model));
+}
+
+fn retarget_shelf(new_cards: &[GameCard], new_selected: i32, stride: f32) {
+    let Some(model) = SHELF_MODEL.with(|slot| slot.borrow().clone()) else {
+        return;
+    };
+    let new_shift = -new_selected as f32 * stride;
+    let new_pos: HashMap<String, usize> = new_cards
+        .iter()
+        .enumerate()
+        .map(|(index, card)| (card.id.to_string(), index))
+        .collect();
+    let mut seen = HashSet::new();
+    for row in 0..model.row_count() {
+        let Some(mut tile) = model.row_data(row) else {
+            continue;
+        };
+        let id = tile.card.id.to_string();
+        if let Some(&ni) = new_pos.get(&id) {
+            seen.insert(id);
+            tile.card = new_cards[ni].clone();
+            tile.leaving = false;
+            tile.logical = ni as i32;
+            tile.fresh = false;
+            model.set_row_data(row, tile);
+        } else if !tile.leaving {
+            tile.leaving = true;
+            tile.logical = -1;
+            model.set_row_data(row, tile);
+        }
+    }
+    for (ni, card) in new_cards.iter().enumerate() {
+        let id = card.id.to_string();
+        if seen.contains(&id) {
+            continue;
+        }
+        model.push(shelf_tile(
+            card.clone(),
+            ni as i32,
+            shelf_rel(ni as i32, new_selected, new_shift, stride),
+            true,
+            false,
+        ));
+    }
+}
+
+fn refresh_shelf_faces(cards: &[GameCard]) {
+    let Some(model) = SHELF_MODEL.with(|slot| slot.borrow().clone()) else {
+        return;
+    };
+    let faces: HashMap<String, GameCard> = cards
+        .iter()
+        .map(|card| (card.id.to_string(), card.clone()))
+        .collect();
+    for row in 0..model.row_count() {
+        let Some(mut tile) = model.row_data(row) else {
+            continue;
+        };
+        if let Some(card) = faces.get(tile.card.id.as_str()) {
+            tile.card = card.clone();
+            model.set_row_data(row, tile);
+        }
+    }
+}
+
+fn clear_shelf_fresh() {
+    let Some(model) = SHELF_MODEL.with(|slot| slot.borrow().clone()) else {
+        return;
+    };
+    for row in 0..model.row_count() {
+        let Some(mut tile) = model.row_data(row) else {
+            continue;
+        };
+        if tile.fresh {
+            tile.fresh = false;
+            model.set_row_data(row, tile);
+        }
+    }
+}
+
+fn queue_row_arm(ui: &MainWindow, entering: bool) {
+    let weak = ui.as_weak();
+    slint::Timer::single_shot(Duration::ZERO, move || {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        if !window.get_row_slide() {
+            return;
+        }
+        clear_shelf_fresh();
+        if entering {
+            window.set_cull_armed(true);
+            window.set_slide_armed(true);
+        }
+    });
+}
+
+fn schedule_row_rest(ui: &MainWindow) {
+    let generation = SHELF_GEN.with(|gen| {
+        let next = gen.get().wrapping_add(1);
+        gen.set(next);
+        next
+    });
+    let weak = ui.as_weak();
+    slint::Timer::single_shot(Duration::from_millis(240), move || {
+        if SHELF_GEN.with(|gen| gen.get()) != generation {
+            return;
+        }
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        if !window.get_row_slide() {
+            return;
+        }
+        window.set_slide_armed(false);
+        window.set_cull_armed(false);
+        window.set_row_slide(false);
+        let empty = Rc::new(VecModel::from(Vec::<ShelfTile>::new()));
+        SHELF_MODEL.with(|slot| *slot.borrow_mut() = Some(empty.clone()));
+        window.set_shelf(ModelRc::new(empty));
+    });
+}
+
+fn place_selection(
+    selected: usize,
+    visible: &[Game],
+    previous_id: Option<&str>,
+    gap: SelectGap,
+) -> usize {
+    let Some(id) = previous_id else {
+        if visible.is_empty() {
+            return 0;
+        }
+        return selected.min(visible.len() - 1);
+    };
+    if let Some(pos) = visible.iter().position(|game| game.id == id) {
+        return pos;
+    }
+    if visible.is_empty() || matches!(gap, SelectGap::First) {
+        return 0;
+    }
+    selected.min(visible.len() - 1)
+}
+
+fn publish_gap(ui: &MainWindow, state: &Arc<Mutex<AppState>>, gap: SelectGap) {
     let scale = ui.window().scale_factor();
     let (bw, bh, pct) = window_viewport_bucket(ui);
-    let mut app = state.lock().expect("library");
-    app.loader.set_viewport(bw, bh, pct);
-    app.categories = category_names(&app.library.games);
-    let visible: Vec<Game> = row_games(
-        &app.library.games,
-        &app.filter,
-        &app.search,
-        now_unix(),
-    )
-    .into_iter()
-    .cloned()
-    .collect();
-    let search_active = !app.search.trim().is_empty();
-    if visible.is_empty() {
-        app.selected = 0;
-    } else if app.selected >= visible.len() {
-        app.selected = visible.len() - 1;
-    }
-    app.visible_ids = visible.iter().map(|game| game.id.clone()).collect();
-    let live_ids: HashSet<String> = app.live.keys().cloned().collect();
-    let selected = app.selected as i32;
-    let library_empty = app.library.games.is_empty();
-    let filters: Vec<SharedString> = app
-        .categories
-        .iter()
-        .map(|name| name.as_str().into())
-        .collect();
-    drop(app);
+    let (visible, selected, search_active, library_empty, filters, live_ids, old_ids, new_ids) = {
+        let mut app = state.lock().expect("library");
+        app.loader.set_viewport(bw, bh, pct);
+        app.categories = category_names(&app.library.games);
+        let old_ids = app.visible_ids.clone();
+        let previous_id = app.visible_ids.get(app.selected).cloned();
+        let visible: Vec<Game> =
+            row_games(&app.library.games, &app.filter, &app.search, now_unix())
+                .into_iter()
+                .cloned()
+                .collect();
+        app.selected = place_selection(app.selected, &visible, previous_id.as_deref(), gap);
+        let new_ids: Vec<String> = visible.iter().map(|game| game.id.clone()).collect();
+        app.visible_ids = new_ids.clone();
+        let live_ids: HashSet<String> = app.live.keys().cloned().collect();
+        let filters: Vec<SharedString> = app
+            .categories
+            .iter()
+            .map(|name| name.as_str().into())
+            .collect();
+        (
+            visible,
+            app.selected as i32,
+            !app.search.trim().is_empty(),
+            app.library.games.is_empty(),
+            filters,
+            live_ids,
+            old_ids,
+            new_ids,
+        )
+    };
+    let old_faces = cards_by_id(&ui.get_cards());
+    let shift = ui.get_rail_shift();
+    let stride = ui.get_stride().max(1.0);
+    let old_selected = ui.get_selected();
     preload_covers(&visible, scale);
     let cards: Vec<GameCard> = visible
         .iter()
         .map(|game| card_from(game, live_ids.contains(&game.id), scale))
         .collect();
-    ui.set_rail_fade_on(false);
-    ui.set_selected(selected);
-    ui.set_library_empty(library_empty);
-    ui.set_search_active(search_active);
-    ui.set_cards(ModelRc::new(VecModel::from(cards)));
-    ui.set_extra_filters(ModelRc::new(VecModel::from(filters)));
-    let ui_weak = ui.as_weak();
-    slint::Timer::single_shot(Duration::ZERO, move || {
-        if let Some(window) = ui_weak.upgrade() {
-            window.set_rail_fade_on(true);
+    let filters = ModelRc::new(VecModel::from(filters));
+    let animate = ui.get_row_seen() && old_ids != new_ids;
+    if animate {
+        let sliding = ui.get_row_slide() && SHELF_MODEL.with(|slot| slot.borrow().is_some());
+        if sliding {
+            retarget_shelf(&cards, selected, stride);
+            queue_row_arm(ui, false);
+        } else {
+            install_shelf(
+                ui,
+                &old_ids,
+                old_selected,
+                &old_faces,
+                &cards,
+                selected,
+                shift,
+                stride,
+            );
+            ui.set_slide_armed(false);
+            ui.set_cull_armed(false);
+            ui.set_row_slide(true);
+            queue_row_arm(ui, true);
         }
-    });
+        ui.set_selected(selected);
+        ui.set_library_empty(library_empty);
+        ui.set_search_active(search_active);
+        ui.set_cards(ModelRc::new(VecModel::from(cards)));
+        ui.set_extra_filters(filters);
+        schedule_row_rest(ui);
+    } else if ui.get_row_slide() {
+        ui.set_selected(selected);
+        ui.set_library_empty(library_empty);
+        ui.set_search_active(search_active);
+        ui.set_cards(ModelRc::new(VecModel::from(cards.clone())));
+        ui.set_extra_filters(filters);
+        refresh_shelf_faces(&cards);
+    } else {
+        ui.set_rail_fade_on(false);
+        ui.set_selected(selected);
+        ui.set_library_empty(library_empty);
+        ui.set_search_active(search_active);
+        ui.set_cards(ModelRc::new(VecModel::from(cards)));
+        ui.set_extra_filters(filters);
+        let ui_weak = ui.as_weak();
+        slint::Timer::single_shot(Duration::ZERO, move || {
+            if let Some(window) = ui_weak.upgrade() {
+                window.set_rail_fade_on(true);
+            }
+        });
+    }
+    ui.set_row_seen(true);
     sync_selection(ui, state, false);
 }
 
@@ -4008,7 +4322,9 @@ mod tests {
         ui.set_current_hero(slint::Image::from_rgb8(wide_hero.clone()));
         ui.set_current_blurred_hero(slint::Image::from_rgb8(wide_hero));
         ui.set_current_has_hero(true);
-        ui.set_current_shots(ModelRc::new(VecModel::from(vec![slint::Image::from_rgb8(shot)])));
+        ui.set_current_shots(ModelRc::new(VecModel::from(vec![slint::Image::from_rgb8(
+            shot,
+        )])));
         advance_ms(16);
         sw.draw_if_needed(|renderer| {
             renderer.render(&mut fb, 1360);
@@ -4419,5 +4735,244 @@ mod tests {
             "left chevron should scroll back toward the start: {after_right} -> {after_left}"
         );
         assert_eq!(ui.get_filter_index(), 0);
+    }
+
+    fn paint_shelf() {
+        let sw = TEST_WIN.with(|slot| slot.borrow().clone().expect("software window"));
+        let mut fb = vec![slint::Rgb8Pixel::new(0, 0, 0); 1360 * 800];
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+    }
+
+    fn card_ids(ui: &MainWindow) -> Vec<String> {
+        let cards = ui.get_cards();
+        (0..cards.row_count())
+            .filter_map(|row| cards.row_data(row).map(|card| card.id.to_string()))
+            .collect()
+    }
+
+    fn shelf_rows(ui: &MainWindow) -> Vec<(String, bool)> {
+        let shelf = ui.get_shelf();
+        (0..shelf.row_count())
+            .filter_map(|row| {
+                shelf
+                    .row_data(row)
+                    .map(|tile| (tile.card.id.to_string(), tile.leaving))
+            })
+            .collect()
+    }
+
+    fn row_game(id: &str, title: &str, favorite: bool, category: &str) -> arcana::model::Game {
+        arcana::model::Game {
+            id: id.into(),
+            title: title.into(),
+            kind: arcana::model::GameKind::Umu,
+            path: String::new(),
+            prefix: String::new(),
+            proton: String::new(),
+            umu_game_id: String::new(),
+            launch_arguments: String::new(),
+            game_arguments: String::new(),
+            pre_launch: String::new(),
+            gamemode: false,
+            mangohud: false,
+            gamescope: false,
+            hidden: false,
+            favorite,
+            categories: if category.is_empty() {
+                Vec::new()
+            } else {
+                vec![category.into()]
+            },
+            cover: String::new(),
+            banner: String::new(),
+            icon: String::new(),
+            logo: String::new(),
+            cover_mode: arcana::model::ArtMode::Auto,
+            banner_mode: arcana::model::ArtMode::Auto,
+            logo_mode: arcana::model::ArtMode::Auto,
+            genres: Vec::new(),
+            release_year: String::new(),
+            screenshots: Vec::new(),
+            playtime_seconds: 0,
+            last_session_seconds: 0,
+            last_played: String::new(),
+        }
+    }
+
+    #[test]
+    fn row_fade_keeps_departed_tiles_until_the_fade_ends() {
+        let _ = slint::platform::set_platform(Box::new(TestPlatform));
+        let ui = MainWindow::new().expect("window");
+        ui.window().set_size(PhysicalSize::new(1360, 800));
+        let library_path = std::env::temp_dir().join(format!(
+            "arcana-row-fade-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let state = Arc::new(Mutex::new(AppState {
+            library_path: library_path.clone(),
+            settings_path: library_path.with_extension("settings.json"),
+            settings: arcana::model::AppSettings::default(),
+            attempted_auto: HashSet::new(),
+            library: arcana::model::Library {
+                version: 1,
+                games: vec![
+                    row_game("amber", "Amber", false, ""),
+                    row_game("bolt", "Bolt", true, ""),
+                    row_game("cedar", "Cedar", true, "Shooter"),
+                    row_game("dune", "Dune", true, ""),
+                ],
+            },
+            filter: LibraryFilter::All,
+            search: String::new(),
+            categories: Vec::new(),
+            selected: 0,
+            visible_ids: Vec::new(),
+            live: HashMap::new(),
+            launching: None,
+            confirm_stop_for: None,
+            protons: Vec::new(),
+            tools: discover_tools(),
+            fullscreen: false,
+            lang: "en",
+            loader: DetailLoader::new(),
+            vis_async: VisualsAsync::new(),
+            visuals: None,
+        }));
+
+        publish(&ui, &state);
+        paint_shelf();
+        advance_ms(0);
+        assert!(!ui.get_row_slide(), "the first row appears at once");
+        assert_eq!(card_ids(&ui), vec!["amber", "bolt", "cedar", "dune"]);
+
+        publish(&ui, &state);
+        paint_shelf();
+        advance_ms(0);
+        assert!(!ui.get_row_slide());
+        assert!(
+            shelf_rows(&ui).iter().all(|(_, leaving)| !leaving),
+            "a refresh that keeps the same order marks no tile as leaving: {:?}",
+            shelf_rows(&ui)
+        );
+
+        ui.set_probe_id("cedar".into());
+        apply_search(&ui, &state, "a");
+        assert_eq!(card_ids(&ui), vec!["amber", "cedar"]);
+        assert_eq!(ui.get_selected(), 0);
+        assert!(ui.get_row_slide());
+        let departing = shelf_rows(&ui);
+        assert!(
+            departing
+                .iter()
+                .any(|(id, leaving)| id == "dune" && *leaving),
+            "dune stays on the shelf while it fades, got {departing:?}"
+        );
+        assert!(
+            departing
+                .iter()
+                .any(|(id, leaving)| id == "bolt" && *leaving),
+            "bolt stays on the shelf while it fades, got {departing:?}"
+        );
+        assert!(departing
+            .iter()
+            .any(|(id, leaving)| id == "cedar" && !*leaving));
+
+        paint_shelf();
+        advance_ms(0);
+        advance_ms(32);
+        let cedar_x = ui.get_probe_x();
+        assert!(
+            cedar_x > 16.0 && cedar_x < 130.0,
+            "cedar should be sliding toward its new place, got {cedar_x}"
+        );
+        ui.set_probe_id("dune".into());
+        advance_ms(16);
+        let mid = ui.get_probe_presence();
+        assert!(
+            mid > 0.05 && mid < 0.95,
+            "dune should still be fading, got {mid}"
+        );
+
+        apply_search(&ui, &state, "d");
+        assert_eq!(card_ids(&ui), vec!["cedar", "dune"]);
+        assert_eq!(selected_card_id(&ui), "cedar");
+        assert!(
+            shelf_rows(&ui)
+                .iter()
+                .any(|(id, leaving)| id == "dune" && !*leaving),
+            "dune comes back before the fade finishes: {:?}",
+            shelf_rows(&ui)
+        );
+        paint_shelf();
+        advance_ms(0);
+        let returned = ui.get_probe_presence();
+        assert!(
+            returned > 0.02 && returned < 0.98,
+            "dune should resume from its current opacity, got {returned} after {mid}"
+        );
+
+        advance_ms(240);
+        paint_shelf();
+        assert!(!ui.get_row_slide(), "the shelf rests once the fade is over");
+        assert!(
+            shelf_rows(&ui).iter().all(|(_, leaving)| !leaving),
+            "departed tiles are gone after the fade: {:?}",
+            shelf_rows(&ui)
+        );
+
+        apply_search(&ui, &state, "");
+        advance_ms(240);
+        paint_shelf();
+        assert_eq!(selected_card_id(&ui), "cedar");
+        apply_filter(&ui, &state, 5);
+        assert_eq!(selected_card_id(&ui), "cedar");
+        apply_filter(&ui, &state, 4);
+        assert_eq!(selected_card_id(&ui), "amber");
+        apply_filter(&ui, &state, 1);
+        assert_eq!(selected_card_id(&ui), "bolt");
+        toggle_favorite(&ui, &state);
+        assert_eq!(
+            selected_card_id(&ui),
+            "cedar",
+            "unfavoriting the selected game selects the next one, cards {:?}",
+            card_ids(&ui)
+        );
+
+        apply_search(&ui, &state, "");
+        advance_ms(240);
+        paint_shelf();
+        apply_search(&ui, &state, "zzz");
+        assert!(card_ids(&ui).is_empty());
+        assert!(ui.get_row_slide());
+        paint_shelf();
+        advance_ms(0);
+        advance_ms(90);
+        let hero = ui.get_hero_live();
+        assert!(
+            hero > 0.02 && hero < 0.98,
+            "the selected cover fades out when nothing matches, got {hero}"
+        );
+        advance_ms(240);
+        paint_shelf();
+        assert!(
+            ui.get_hero_live() < 0.02,
+            "the selected cover is gone once the empty fade finishes"
+        );
+        let _ = std::fs::remove_file(&library_path);
+    }
+
+    fn selected_card_id(ui: &MainWindow) -> String {
+        let cards = ui.get_cards();
+        let index = ui.get_selected().max(0) as usize;
+        cards
+            .row_data(index)
+            .map(|card| card.id.to_string())
+            .unwrap_or_default()
     }
 }
