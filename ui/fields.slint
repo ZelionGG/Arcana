@@ -1,0 +1,456 @@
+import { ScrollView } from "std-widgets.slint";
+
+// Fluent draws a purple underline and paints switches with the accent color.
+// These fields keep that behavior and use the app ink instead.
+component FieldIcon inherits Rectangle {
+    in property <string> commands;
+    in property <color> glyph: #ffffff;
+    callback clicked();
+
+    width: 16px;
+    vertical-stretch: 1;
+
+    Path {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: root.glyph;
+        commands: root.commands;
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component LineEdit inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <string> placeholder-text;
+    in property <InputType> input-type: InputType.text;
+    in-out property <string> text <=> input.text;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(text: string);
+    callback accepted(text: string);
+
+    private property <bool> revealed: false;
+    private property <bool> show-clear: !root.text.is-empty && root.enabled && root.has-focus && root.input-type != InputType.password;
+    private property <bool> show-eye: root.input-type == InputType.password && !root.text.is-empty && root.has-focus;
+    private property <string> clear-path: "m4.397 4.554.073-.084a.75.75 0 0 1 .976-.073l.084.073L12 10.939l6.47-6.47a.75.75 0 1 1 1.06 1.061L13.061 12l6.47 6.47a.75.75 0 0 1 .072.976l-.073.084a.75.75 0 0 1-.976.073l-.084-.073L12 13.061l-6.47 6.47a.75.75 0 0 1-1.06-1.061L10.939 12l-6.47-6.47a.75.75 0 0 1-.072-.976l.073-.084-.073.084Z";
+    private property <string> eye-path: "M12 9.005a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm0 1.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM12 5.5c4.613 0 8.596 3.15 9.701 7.564a.75.75 0 1 1-1.455.365 8.503 8.503 0 0 0-16.493.004.75.75 0 0 1-1.455-.363A10.003 10.003 0 0 1 12 5.5Z";
+    private property <string> eye-off-path: "M2.22 2.22a.75.75 0 0 0-.073.976l.073.084 4.034 4.035a9.986 9.986 0 0 0-3.955 5.75.75.75 0 0 0 1.455.364 8.49 8.49 0 0 1 3.58-5.034l1.81 1.81A4 4 0 0 0 14.8 15.86l5.919 5.92a.75.75 0 0 0 1.133-.977l-.073-.084-6.113-6.114.001-.002-1.2-1.198-2.87-2.87h.002L8.719 7.658l.001-.002-1.133-1.13L3.28 2.22a.75.75 0 0 0-1.06 0Zm7.984 9.045 3.535 3.536a2.5 2.5 0 0 1-3.535-3.535ZM12 5.5c-1 0-1.97.148-2.889.425l1.237 1.236a8.503 8.503 0 0 1 9.899 6.272.75.75 0 0 0 1.455-.363A10.003 10.003 0 0 0 12 5.5Zm.195 3.51 3.801 3.8a4.003 4.003 0 0 0-3.801-3.8Z";
+
+    min-width: 32px;
+    min-height: 32px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    forward-focus: input;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: root.has-focus ? #efe9de : @linear-gradient(180deg, #ffffff14 99.98%, #ffffff8a 100%, #ffffff8a 100%);
+    background: root.has-focus ? #1e1e1eb3 : #ffffff0f;
+    accessible-role: text-input;
+    accessible-enabled: root.enabled;
+    accessible-value <=> root.text;
+    accessible-placeholder-text: root.placeholder-text;
+    accessible-read-only: false;
+
+    changed has-focus => {
+        if !root.has-focus {
+            root.revealed = false;
+        }
+    }
+
+    HorizontalLayout {
+        width: 100%;
+        height: 100%;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+
+        editor := Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+
+            Text {
+                width: 100%;
+                height: 100%;
+                vertical-alignment: center;
+                text: (root.text == "" && input.preedit-text == "") ? root.placeholder-text : "";
+                color: #ffffffc9;
+                accessible-role: none;
+            }
+
+            ContextMenuArea {
+                width: 100%;
+                height: 100%;
+                enabled: root.enabled;
+
+                Menu {
+                    MenuItem {
+                        title: @tr("Undo");
+                        activated => { input.undo(); }
+                    }
+                    MenuItem {
+                        title: @tr("Redo");
+                        activated => { input.redo(); }
+                    }
+                    MenuSeparator {}
+                    MenuItem {
+                        title: @tr("Cut");
+                        enabled: input.has-selection && root.input-type != InputType.password;
+                        activated => { input.cut(); }
+                    }
+                    MenuItem {
+                        title: @tr("Copy");
+                        enabled: input.has-selection && root.input-type != InputType.password;
+                        activated => { input.copy(); }
+                    }
+                    MenuItem {
+                        title: @tr("Paste");
+                        activated => { input.paste(); }
+                    }
+                    MenuItem {
+                        title: @tr("Select All");
+                        enabled: !root.text.is-empty;
+                        activated => { input.select-all(); }
+                    }
+                }
+
+                input := TextInput {
+                    property <length> shift: 0px;
+
+                    x: min(0px, max(parent.width - self.width - self.text-cursor-width, self.shift));
+                    width: max(parent.width - self.text-cursor-width, self.preferred-width);
+                    height: 100%;
+                    vertical-alignment: center;
+                    color: #ffffff;
+                    selection-background-color: #efe9de;
+                    selection-foreground-color: #000000;
+                    single-line: true;
+                    enabled: root.enabled;
+                    input-type: root.revealed ? InputType.text : root.input-type;
+                    accessible-role: none;
+
+                    cursor-position-changed(cursor-position) => {
+                        if cursor-position.x + self.shift < 0px {
+                            self.shift = -cursor-position.x;
+                        } else if cursor-position.x + self.shift > parent.width - self.text-cursor-width {
+                            self.shift = parent.width - cursor-position.x - self.text-cursor-width;
+                        }
+                    }
+                    accepted => { root.accepted(self.text); }
+                    edited => { root.edited(self.text); }
+                }
+            }
+        }
+
+        if root.show-clear: FieldIcon {
+            commands: root.clear-path;
+            clicked => {
+                root.text = "";
+                root.edited("");
+                input.focus();
+            }
+        }
+
+        if root.show-eye: FieldIcon {
+            commands: root.revealed ? root.eye-off-path : root.eye-path;
+            clicked => {
+                root.revealed = !root.revealed;
+                input.focus();
+            }
+        }
+    }
+}
+
+export component Switch inherits Rectangle {
+    in-out property <bool> checked;
+    out property <bool> has-focus: keys.has-focus;
+    callback toggled();
+
+    private property <color> rail-on: touch.pressed ? #efe9decc : touch.has-hover ? #efe9dee6 : #efe9de;
+
+    preferred-width: 40px;
+    preferred-height: 20px;
+    min-width: 40px;
+    max-width: 40px;
+    min-height: 20px;
+    max-height: 20px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    forward-focus: keys;
+    background: transparent;
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked <=> root.checked;
+
+    function toggle() {
+        root.checked = !root.checked;
+        root.toggled();
+    }
+
+    box := Rectangle {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: 40px;
+        height: 20px;
+
+        rail := Rectangle {
+            width: 100%;
+            height: 100%;
+            border-radius: 10px;
+            border-width: root.checked ? 0px : 1px;
+            border-color: #ffffff99;
+            background: root.checked ? root.rail-on : (touch.pressed ? #ffffff12 : touch.has-hover ? #ffffff0a : #0000001a);
+
+            animate background { duration: 150ms; easing: linear; }
+        }
+
+        thumb := Rectangle {
+            x: root.checked ? parent.width - self.width - 4px : 4px;
+            y: (parent.height - self.height) / 2;
+            width: touch.pressed ? 17px : touch.has-hover ? 14px : 12px;
+            height: touch.pressed && root.checked ? 14px : self.width;
+            border-radius: self.height / 2;
+            background: root.checked ? #000000 : #ffffffc9;
+            border-width: root.checked ? 1px : 0px;
+            border-color: #ffffff22;
+
+            animate background, width, x { duration: 150ms; easing: linear; }
+        }
+
+        if root.has-focus: Rectangle {
+            x: -1px;
+            y: -1px;
+            width: parent.width + 2px;
+            height: parent.height + 2px;
+            border-radius: 11px;
+            border-width: 1px;
+            border-color: #efe9de;
+        }
+
+        touch := TouchArea {
+            clicked => { root.toggle(); }
+        }
+    }
+
+    keys := FocusScope {
+        x: 0px;
+        width: 0px;
+
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                root.toggle();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+component MenuRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> picked;
+    callback choose();
+
+    height: 40px;
+    vertical-stretch: 0;
+    horizontal-stretch: 1;
+    background: root.picked || row-touch.has-hover ? #ffffff0f : transparent;
+
+    if root.picked: Rectangle {
+        x: 4px;
+        y: (parent.height - 16px) / 2;
+        width: 3px;
+        height: 16px;
+        border-radius: 2px;
+        background: #efe9de;
+    }
+
+    Text {
+        x: 16px;
+        width: parent.width - 28px;
+        height: 100%;
+        text: root.label;
+        color: row-touch.has-hover ? #ffffffc9 : #ffffff;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+
+    row-touch := TouchArea {
+        clicked => { root.choose(); }
+    }
+}
+
+export component ComboBox inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index: 0;
+    out property <bool> has-focus: keys.has-focus || menu.is-open;
+
+    private property <int> shown-rows: min(6, max(1, root.model.length));
+    private property <string> label: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "";
+
+    min-width: 160px;
+    min-height: 32px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    forward-focus: keys;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: root.has-focus ? #efe9de : @linear-gradient(180deg, #ffffff17 0%, #00000012 8.33%);
+    background: touch.pressed ? #ffffff0a : touch.has-hover ? #ffffff14 : #ffffff0f;
+    accessible-role: combobox;
+    accessible-value: root.label;
+
+    function pick(index: int) {
+        if root.model.length == 0 {
+            return;
+        }
+        root.current-index = clamp(index, 0, root.model.length - 1);
+    }
+
+    HorizontalLayout {
+        width: 100%;
+        height: 100%;
+        padding-left: 11px;
+        padding-right: 11px;
+        spacing: 8px;
+
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: root.label;
+            color: #ffffff;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        Rectangle {
+            width: 12px;
+            vertical-stretch: 1;
+
+            Path {
+                y: (parent.height - self.height) / 2;
+                width: 12px;
+                height: 12px;
+                viewbox-width: 12;
+                viewbox-height: 12;
+                stroke: #ffffffc9;
+                stroke-width: 1.4px;
+                fill: #00000000;
+                commands: "M1.5 4.5 L6 8.5 L10.5 4.5";
+            }
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            keys.focus();
+            menu.show();
+        }
+
+        scroll-event(event) => {
+            if !root.has-focus {
+                return reject;
+            }
+            if event.delta-y < -2px {
+                root.pick(root.current-index + 1);
+                return accept;
+            }
+            if event.delta-y > 2px {
+                root.pick(root.current-index - 1);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    keys := FocusScope {
+        x: 0px;
+        width: 0px;
+
+        key-pressed(event) => {
+            if event.text == Key.UpArrow {
+                root.pick(root.current-index - 1);
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.pick(root.current-index + 1);
+                return accept;
+            }
+            if event.text == Key.Return {
+                menu.show();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    menu := PopupWindow {
+        x: 0px;
+        y: -4px;
+        width: root.width;
+        height: root.shown-rows * 40px + 8px;
+        close-policy: close-on-click-outside;
+        forward-focus: menu-keys;
+
+        menu-keys := FocusScope {
+            width: 100%;
+            height: 100%;
+
+            key-pressed(event) => {
+                if event.text == Key.UpArrow {
+                    root.pick(root.current-index - 1);
+                    return accept;
+                }
+                if event.text == Key.DownArrow {
+                    root.pick(root.current-index + 1);
+                    return accept;
+                }
+                if event.text == Key.Return || event.text == Key.Escape {
+                    menu.close();
+                    return accept;
+                }
+                reject
+            }
+
+            Rectangle {
+                width: 100%;
+                height: 100%;
+                background: #2c2c2c;
+                border-radius: 7px;
+                border-width: 1px;
+                border-color: #00000033;
+                drop-shadow-blur: 16px;
+                drop-shadow-offset-y: 8px;
+                drop-shadow-color: #00000042;
+
+                ScrollView {
+                    width: 100%;
+                    height: 100%;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    content-width: parent.width;
+                    content-height: root.model.length * 40px + 8px;
+                    content-y: -max(0px, (root.current-index - root.shown-rows + 1) * 40px);
+
+                    VerticalLayout {
+                        padding: 4px;
+
+                        for entry[index] in root.model: MenuRow {
+                            label: entry;
+                            picked: index == root.current-index;
+                            choose => {
+                                root.pick(index);
+                                menu.close();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

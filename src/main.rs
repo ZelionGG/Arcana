@@ -4967,6 +4967,163 @@ mod tests {
         let _ = std::fs::remove_file(&library_path);
     }
 
+    #[test]
+    fn focus_chrome_uses_cream_instead_of_the_accent() {
+        let _ = slint::platform::set_platform(Box::new(TestPlatform));
+        let ui = MainWindow::new().expect("window");
+        ui.window().set_size(PhysicalSize::new(1360, 800));
+        let sw = TEST_WIN.with(|slot| slot.borrow().clone().expect("software window"));
+        let mut fb = vec![slint::Rgb8Pixel::new(0, 0, 0); 1360 * 800];
+        let cream = |px: slint::Rgb8Pixel| {
+            px.r > 220
+                && px.g > 210
+                && px.b > 190
+                && px.r as i16 >= px.g as i16
+                && px.r as i16 - px.b as i16 > 8
+        };
+
+        ui.set_search_open(true);
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+        let resting = fb[14 * 1360 + 222];
+        assert!(
+            !cream(resting),
+            "an open field without the keyboard keeps its faint border, got {resting:?}"
+        );
+
+        let field = LogicalPosition::new(222.0, 30.0);
+        ui.window().dispatch_event(WindowEvent::PointerMoved { position: field });
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position: field,
+            button: PointerEventButton::Left,
+        });
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: field,
+            button: PointerEventButton::Left,
+        });
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+        for (name, x, y) in [
+            ("top", 222usize, 14usize),
+            ("bottom", 222, 45),
+            ("left", 112, 28),
+            ("right", 331, 28),
+        ] {
+            let px = fb[y * 1360 + x];
+            assert!(
+                cream(px),
+                "the {name} side of a focused field is cream, got {px:?}"
+            );
+        }
+        let inside = fb[30 * 1360 + 222];
+        assert!(
+            !cream(inside),
+            "the field fill stays dark inside the border, got {inside:?}"
+        );
+
+        ui.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "z".into() });
+        ui.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: "z".into() });
+        assert_eq!(ui.get_search_text().as_str(), "z");
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+        let clear_mark = (16..44).any(|y| {
+            (290..328).any(|x| {
+                let px = fb[y * 1360 + x];
+                px.r > 200 && px.g > 200 && px.b > 200
+            })
+        });
+        assert!(
+            clear_mark,
+            "a focused field with text keeps its clear mark"
+        );
+
+        ui.set_protons(ModelRc::new(VecModel::from(vec![
+            "Alpha".into(),
+            "Beta".into(),
+        ])));
+        ui.set_mode(1);
+        ui.set_edit_gamemode(true);
+        advance_ms(200);
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+        let switched_on = fb.clone();
+        ui.set_edit_gamemode(false);
+        advance_ms(200);
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+        let mut lost = 0usize;
+        for (on, off) in switched_on.iter().zip(fb.iter()) {
+            if cream(*on) && !cream(*off) {
+                lost += 1;
+            }
+        }
+        assert!(
+            (200..1200).contains(&lost),
+            "a switch that is on is a cream pill, cream pixels lost when it turns off: {lost}"
+        );
+
+        let mut rail_top = 800usize;
+        let mut rail_bottom = 0usize;
+        let mut rail_left = 1360usize;
+        let mut rail_right = 0usize;
+        for y in 0..800 {
+            for x in 0..1360 {
+                if cream(switched_on[y * 1360 + x]) && !cream(fb[y * 1360 + x]) {
+                    rail_top = rail_top.min(y);
+                    rail_bottom = rail_bottom.max(y);
+                    rail_left = rail_left.min(x);
+                    rail_right = rail_right.max(x);
+                }
+            }
+        }
+        let rail_width = rail_right.saturating_sub(rail_left);
+        assert!(
+            rail_width < 56,
+            "the rail stays a short pill, width {rail_width}"
+        );
+        let knob_inside = (rail_top..=rail_bottom).any(|y| {
+            (rail_left..=rail_right).any(|x| {
+                let px = switched_on[y * 1360 + x];
+                px.r < 50 && px.g < 50 && px.b < 50
+            })
+        });
+        assert!(
+            knob_inside,
+            "the dark knob stays inside the cream rail"
+        );
+        let menu = LogicalPosition::new(rail_left as f32 + 24.0, rail_top as f32 - 50.0);
+        ui.window().dispatch_event(WindowEvent::PointerMoved { position: menu });
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position: menu,
+            button: PointerEventButton::Left,
+        });
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: menu,
+            button: PointerEventButton::Left,
+        });
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+        let menu_cream = (0..800).any(|y| {
+            (0..1360).any(|x| {
+                let px = fb[y * 1360 + x];
+                cream(px) && !cream(switched_on[y * 1360 + x])
+            })
+        });
+        assert!(
+            menu_cream,
+            "the proton menu takes a cream contour when it has the keyboard, click {menu:?} rail {rail_left},{rail_top}"
+        );
+        assert_eq!(ui.get_edit_proton_index(), 0);
+    }
+
     fn selected_card_id(ui: &MainWindow) -> String {
         let cards = ui.get_cards();
         let index = ui.get_selected().max(0) as usize;
