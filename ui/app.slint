@@ -9,6 +9,7 @@ export struct GameCard {
     has-cover: bool,
     locked: bool,
     running: bool,
+    favorite: bool,
 }
 
 export struct ArtItem {
@@ -71,6 +72,24 @@ component CardFace inherits Rectangle {
             background: #4ade80;
         }
     }
+    if root.card.favorite: Rectangle {
+        x: parent.width - self.width - 8px - (root.card.running && !root.card.locked ? 18px : 0px);
+        y: 8px;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: #0f0f10bf;
+        Path {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 12px;
+            height: 12px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            fill: #c43838;
+            commands: "M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z";
+        }
+    }
 }
 
 component Chip inherits Rectangle {
@@ -122,6 +141,34 @@ component StageButton inherits Rectangle {
     }
     touch := TouchArea {
         enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component HeartButton inherits Rectangle {
+    in property <bool> filled: false;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    border-width: 1px;
+    border-color: touch.has-hover ? #efe9de40 : #efe9de22;
+    background: touch.has-hover ? #282623db : #161619cc;
+    animate background, border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: root.filled ? #c43838 : #00000000;
+        stroke: root.filled ? #c43838 : #efe9de;
+        stroke-width: 1.75px;
+        commands: "M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z";
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
@@ -453,6 +500,8 @@ export component MainWindow inherits Window {
     in-out property <bool> current-locked: false;
     in-out property <bool> current-steam: false;
     in-out property <bool> current-running: false;
+    in-out property <bool> current-favorite: false;
+    in-out property <bool> library-empty: true;
     in-out property <bool> confirm-stop: false;
     in-out property <color> play-bg: #efe9de;
     in-out property <color> play-hover-bg: #f7f4ee;
@@ -523,6 +572,7 @@ export component MainWindow inherits Window {
     callback select(int);
     callback pick-filter(int);
     callback step-filter(int);
+    callback toggle-favorite();
     callback open-shot(int);
     callback toggle-fullscreen();
     callback viewport-resized();
@@ -820,6 +870,9 @@ export component MainWindow inherits Window {
             } else if event.text == "o" || event.text == "O" {
                 root.request-options();
                 accept
+            } else if event.text == "f" || event.text == "F" {
+                root.toggle-favorite();
+                accept
             } else if event.text == "v" || event.text == "V" {
                 root.request-visuals();
                 accept
@@ -987,14 +1040,16 @@ export component MainWindow inherits Window {
         visible: root.show-library-ui;
         opacity: root.ui-alpha;
         Text {
-            text: @tr("No games yet");
+            text: (!root.library-empty && root.filter-index == 1) ? @tr("No favorites yet") : @tr("No games yet");
             color: root.ink;
             font-size: 32px;
             font-weight: 500;
             horizontal-alignment: center;
         }
         Text {
-            text: @tr("Add a Windows executable to start the row");
+            text: (!root.library-empty && root.filter-index == 1)
+                ? @tr("Mark a game with the heart")
+                : @tr("Add a Windows executable to start the row");
             color: root.secondary;
             font-size: 14px;
             horizontal-alignment: center;
@@ -1213,19 +1268,24 @@ export component MainWindow inherits Window {
             clicked => { if (root.mode == 0) { root.pick-filter(0); } }
         }
         Chip {
-            label: @tr("Hidden");
+            label: @tr("Favorites");
             active: root.filter-index == 1;
             clicked => { if (root.mode == 0) { root.pick-filter(1); } }
         }
         Chip {
-            label: @tr("Uncategorized");
+            label: @tr("Hidden");
             active: root.filter-index == 2;
             clicked => { if (root.mode == 0) { root.pick-filter(2); } }
         }
+        Chip {
+            label: @tr("Uncategorized");
+            active: root.filter-index == 3;
+            clicked => { if (root.mode == 0) { root.pick-filter(3); } }
+        }
         for name[index] in root.extra-filters: Chip {
             label: name;
-            active: root.filter-index == index + 3;
-            clicked => { if (root.mode == 0) { root.pick-filter(index + 3); } }
+            active: root.filter-index == index + 4;
+            clicked => { if (root.mode == 0) { root.pick-filter(index + 4); } }
         }
         Keycap {
             y: 4px;
@@ -1302,6 +1362,10 @@ export component MainWindow inherits Window {
             StageButton {
                 label: @tr("Options");
                 clicked => { if (root.mode == 0) { root.request-options(); } }
+            }
+            HeartButton {
+                filled: root.current-favorite;
+                clicked => { if (root.mode == 0) { root.toggle-favorite(); } }
             }
             if root.current-locked && !root.current-running: Text {
                 text: @tr("Locked");
@@ -1450,6 +1514,9 @@ export component MainWindow inherits Window {
         Rectangle { width: 12px; }
         Keycap { label: "O"; }
         Text { text: @tr("Options"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+        Rectangle { width: 12px; }
+        Keycap { label: "F"; }
+        Text { text: @tr("Favorite"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
         Rectangle { width: 12px; }
         Keycap { label: @tr("Enter"); }
         Text {

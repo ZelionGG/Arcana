@@ -862,6 +862,7 @@ mod tests {
             mangohud: false,
             gamescope: false,
             hidden: false,
+            favorite: false,
             categories: vec![],
             cover: String::new(),
             banner: String::new(),

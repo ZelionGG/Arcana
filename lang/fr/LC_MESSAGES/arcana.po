@@ -190,3 +190,15 @@ msgstr "Lancement en cours de {}…"
 msgid "Cancel launch"
 msgstr "Annuler le lancement"
 
+msgid "Favorites"
+msgstr "Favoris"
+
+msgid "No favorites yet"
+msgstr "Aucun favori pour l'instant"
+
+msgid "Mark a game with the heart"
+msgstr "Marque un jeu avec le cœur"
+
+msgid "Favorite"
+msgstr "Favori"
+

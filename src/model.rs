@@ -35,6 +35,8 @@ pub struct Game {
     pub mangohud: bool,
     pub gamescope: bool,
     pub hidden: bool,
+    #[serde(default)]
+    pub favorite: bool,
     pub categories: Vec<String>,
     pub cover: String,
     pub banner: String,
@@ -95,6 +97,7 @@ impl Library {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LibraryFilter {
     All,
+    Favorites,
     Hidden,
     Uncategorized,
     Category(String),
@@ -165,6 +168,7 @@ pub fn visible_games<'a>(games: &'a [Game], filter: &LibraryFilter) -> Vec<&'a G
         .iter()
         .filter(|game| match filter {
             LibraryFilter::Hidden => game.hidden,
+            LibraryFilter::Favorites => game.favorite && !game.hidden,
             LibraryFilter::All => !game.hidden,
             LibraryFilter::Uncategorized => !game.hidden && game.categories.is_empty(),
             LibraryFilter::Category(name) => {
@@ -544,6 +548,50 @@ mod tests {
     }
 
     #[test]
+    fn favorites_keep_library_order_and_skip_hidden_games() {
+        let mut games = vec![
+            sample("a", false, vec![]),
+            sample("b", true, vec!["Special".into()]),
+            sample("c", false, vec!["RPG".into()]),
+            sample("d", false, vec![]),
+        ];
+        games[0].favorite = true;
+        games[1].favorite = true;
+        games[3].favorite = true;
+
+        let favorites = visible_games(&games, &LibraryFilter::Favorites);
+        assert_eq!(
+            favorites.iter().map(|game| game.id.as_str()).collect::<Vec<_>>(),
+            vec!["a", "d"]
+        );
+
+        let all = visible_games(&games, &LibraryFilter::All);
+        assert_eq!(
+            all.iter().map(|game| game.id.as_str()).collect::<Vec<_>>(),
+            vec!["a", "c", "d"]
+        );
+
+        let hidden = visible_games(&games, &LibraryFilter::Hidden);
+        assert_eq!(hidden.len(), 1);
+        assert_eq!(hidden[0].id, "b");
+        assert!(hidden[0].favorite);
+
+        let rpg = visible_games(&games, &LibraryFilter::Category("RPG".into()));
+        assert_eq!(rpg.len(), 1);
+        assert!(!rpg[0].favorite);
+    }
+
+    #[test]
+    fn missing_favorite_field_defaults_to_false() {
+        let mut game = sample("a", false, vec![]);
+        game.favorite = true;
+        let mut value = serde_json::to_value(&game).unwrap();
+        value.as_object_mut().unwrap().remove("favorite");
+        let loaded: Game = serde_json::from_value(value).unwrap();
+        assert!(!loaded.favorite);
+    }
+
+    #[test]
     fn last_played_formats_unix_and_iso_timestamps() {
         let now = 1_767_279_600; // 2026-01-01T15:00:00Z
         assert_eq!(format_last_played("", now, "fr"), "—");
@@ -605,6 +653,7 @@ mod tests {
             mangohud: false,
             gamescope: false,
             hidden,
+            favorite: false,
             categories,
             cover: String::new(),
             banner: String::new(),

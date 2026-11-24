@@ -22,7 +22,8 @@ Running Arcana also adds Arcana itself to the application menu.
 
 ## Features
 
-- Filter the row by All, Hidden, Uncategorized, or a category you gave a game.
+- Filter the row by All, Favorites, Hidden, Uncategorized, or a category you gave a game.
+- Mark a game as a favorite with the heart next to Options. A hidden favorite stays out of Favorites until you show the game again.
 - Play a game. Stop it, and confirm before it actually stops. Cancel a launch while the launch screen is up.
 - See the current session, the total playtime, the last time you played, the release year, and the genres.
 - Switch the window to fullscreen.
@@ -35,7 +36,7 @@ Running Arcana also adds Arcana itself to the application menu.
 - Open Winecfg or Winetricks for a game that is not from Steam.
 - Search artwork for the icon, the background, and the logo. Take a result from Steam, Xbox, or SteamGridDB, pick a local file, or leave the slot on automatic or none.
 - Save a SteamGridDB API key, and allow NSFW icons from that source.
-- Use a controller to move along the row, play, open options, go back, switch filter, and toggle fullscreen.
+- Use a controller to move along the row, play, open options, mark a favorite, go back, switch filter, and toggle fullscreen.
 
 ## Build it yourself
 

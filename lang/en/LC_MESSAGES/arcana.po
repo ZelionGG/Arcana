@@ -190,3 +190,15 @@ msgstr "Launching {}…"
 msgid "Cancel launch"
 msgstr "Cancel launch"
 
+msgid "Favorites"
+msgstr "Favorites"
+
+msgid "No favorites yet"
+msgstr "No favorites yet"
+
+msgid "Mark a game with the heart"
+msgstr "Mark a game with the heart"
+
+msgid "Favorite"
+msgstr "Favorite"
+

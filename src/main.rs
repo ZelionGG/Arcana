@@ -604,6 +604,14 @@ fn run_ui() -> Result<(), String> {
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
+    ui.on_toggle_favorite(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            toggle_favorite(&ui, &ui_state);
+        }
+    });
+
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
     ui.on_request_add(move || {
         if let Some(ui) = ui_weak.upgrade() {
             open_add_panel(&ui, &ui_state);
@@ -954,6 +962,7 @@ fn spawn_gamepad(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
                         gilrs::Button::South => Some(PadAction::Confirm),
                         gilrs::Button::East => Some(PadAction::Back),
                         gilrs::Button::West => Some(PadAction::Options),
+                        gilrs::Button::North => Some(PadAction::Favorite),
                         gilrs::Button::Start => Some(PadAction::Fullscreen),
                         gilrs::Button::LeftTrigger => Some(PadAction::FilterPrev),
                         gilrs::Button::RightTrigger => Some(PadAction::FilterNext),
@@ -991,6 +1000,7 @@ enum PadAction {
     Confirm,
     Back,
     Options,
+    Favorite,
     Fullscreen,
     FilterPrev,
     FilterNext,
@@ -1037,6 +1047,7 @@ fn apply_pad(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, action:
                 ui.invoke_request_options();
             }
         }
+        PadAction::Favorite => toggle_favorite(&ui, state),
         PadAction::FilterPrev => shift_filter(&ui, state, -1),
         PadAction::FilterNext => shift_filter(&ui, state, 1),
     }
@@ -1046,7 +1057,7 @@ fn shift_filter(ui: &MainWindow, state: &Arc<Mutex<AppState>>, delta: i32) {
     if ui.get_mode() != 0 {
         return;
     }
-    let count = 3 + state.lock().expect("library").categories.len() as i32;
+    let count = 4 + state.lock().expect("library").categories.len() as i32;
     if count == 0 {
         return;
     }
@@ -1062,10 +1073,11 @@ fn shift_filter(ui: &MainWindow, state: &Arc<Mutex<AppState>>, delta: i32) {
 
 fn filter_from_index(index: i32, categories: &[String]) -> LibraryFilter {
     match index {
-        1 => LibraryFilter::Hidden,
-        2 => LibraryFilter::Uncategorized,
-        n if n >= 3 => categories
-            .get((n - 3) as usize)
+        1 => LibraryFilter::Favorites,
+        2 => LibraryFilter::Hidden,
+        3 => LibraryFilter::Uncategorized,
+        n if n >= 4 => categories
+            .get((n - 4) as usize)
             .cloned()
             .map(LibraryFilter::Category)
             .unwrap_or(LibraryFilter::All),
@@ -1091,6 +1103,7 @@ fn publish(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     app.visible_ids = visible.iter().map(|game| game.id.clone()).collect();
     let live_ids: HashSet<String> = app.live.keys().cloned().collect();
     let selected = app.selected as i32;
+    let library_empty = app.library.games.is_empty();
     let filters: Vec<SharedString> = app
         .categories
         .iter()
@@ -1104,6 +1117,7 @@ fn publish(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         .collect();
     ui.set_rail_fade_on(false);
     ui.set_selected(selected);
+    ui.set_library_empty(library_empty);
     ui.set_cards(ModelRc::new(VecModel::from(cards)));
     ui.set_extra_filters(ModelRc::new(VecModel::from(filters)));
     let ui_weak = ui.as_weak();
@@ -1128,7 +1142,32 @@ fn card_from(game: &Game, running: bool, scale: f32) -> GameCard {
         has_cover,
         locked: game.is_locked(),
         running,
+        favorite: game.favorite,
     }
+}
+
+fn toggle_favorite(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+    if ui.get_mode() != 0 || ui.get_draft_stage() {
+        return;
+    }
+    {
+        let mut app = state.lock().expect("library");
+        let Some(id) = app.visible_ids.get(app.selected).cloned() else {
+            return;
+        };
+        let still_favorite = {
+            let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) else {
+                return;
+            };
+            game.favorite = !game.favorite;
+            game.favorite
+        };
+        if matches!(app.filter, LibraryFilter::Favorites) && !still_favorite {
+            app.confirm_stop_for = None;
+        }
+        let _ = save_library(&app.library_path, &app.library);
+    }
+    publish(ui, state);
 }
 
 fn refresh_card_running(ui: &MainWindow, state: &AppState, game_id: &str) {
@@ -1425,6 +1464,7 @@ fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game> {
         ui.set_current_locked(false);
         ui.set_current_steam(false);
         ui.set_current_running(false);
+        ui.set_current_favorite(false);
         ui.set_confirm_stop(false);
         apply_play_accent(ui, None);
         ui.set_current_session("—".into());
@@ -1462,6 +1502,7 @@ fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game> {
     ui.set_current_locked(game.is_locked());
     ui.set_current_steam(game.kind == GameKind::Steam);
     ui.set_current_running(live.is_some());
+    ui.set_current_favorite(game.favorite);
     ui.set_confirm_stop(live.is_some() && confirming);
     apply_play_accent(ui, accent);
     ui.set_current_session(format_session(session_seconds, live.is_some()).into());
@@ -2206,6 +2247,7 @@ fn purge_visuals_ram(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         has_cover: false,
         locked: false,
         running: false,
+        favorite: false,
     });
 }
 
@@ -2269,6 +2311,7 @@ fn open_add_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         has_cover: false,
         locked: false,
         running: false,
+        favorite: false,
     });
     ui.set_draft_stage(true);
     ui.set_current_title(placeholder.into());
@@ -3340,6 +3383,7 @@ mod tests {
             has_cover: true,
             locked: false,
             running: false,
+            favorite: false,
         }
     }
 
@@ -3653,6 +3697,7 @@ mod tests {
             has_cover: false,
             locked: false,
             running: false,
+            favorite: false,
         });
         ui.set_draft_stage(true);
         ui.set_mode(2);
