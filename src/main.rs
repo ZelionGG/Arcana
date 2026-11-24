@@ -3548,6 +3548,7 @@ mod tests {
         ui.window()
             .dispatch_event(WindowEvent::KeyReleased { text: "v".into() });
         assert_eq!(ui.get_mode(), 5);
+        advance_ms(300);
         sw.draw_if_needed(|renderer| {
             renderer.render(&mut fb, 1360);
         });
@@ -3722,6 +3723,23 @@ mod tests {
             cancel_seen.set(cancel_seen.get() + 1);
         });
 
+        assert!((ui.get_shot_t() - 0.0).abs() < 0.01);
+        ui.set_mode(3);
+        advance_ms(160);
+        let shot_mid = ui.get_shot_t();
+        assert!(
+            shot_mid > 0.55 && shot_mid < 0.99,
+            "expected the screenshot preview to still be opening, got {shot_mid}"
+        );
+        advance_ms(400);
+        assert!(
+            ui.get_shot_t() > 0.99,
+            "expected the screenshot preview to finish opening, got {}",
+            ui.get_shot_t()
+        );
+        ui.set_mode(0);
+        advance_ms(500);
+
         assert!((ui.get_launch_t() - 0.0).abs() < 0.01);
         ui.set_launching_title("Hades II".into());
         ui.set_launching_steam(false);
@@ -3857,9 +3875,10 @@ mod tests {
             "expected fallback title once current-logo-pending clears, got {brand_bright_ready}"
         );
 
-        // Artwork side-panel (`mode == 5`) lets hero hue bleed through `#151517bd`.
+        // Artwork side-panel (`mode == 5`) lets hero hue bleed through `#151517bd`
+        // once the 280ms slide has settled.
         ui.set_mode(5);
-        advance_ms(16);
+        advance_ms(300);
         sw.draw_if_needed(|renderer| {
             renderer.render(&mut fb, 1360);
         });
@@ -3872,6 +3891,7 @@ mod tests {
         // 17. Cinematic vignette + reading scrims on pure white hero keep center-right bright
         // while darkening top rail-title band and bottom-left metadata pocket; F11 resize buckets cleanly.
         ui.set_mode(0);
+        advance_ms(300);
         let mut white_hero = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(16, 16);
         for px in white_hero.make_mut_slice() {
             *px = slint::Rgb8Pixel::new(255, 255, 255);

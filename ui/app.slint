@@ -598,6 +598,9 @@ export component MainWindow inherits Window {
         ? clamp(root.shots-y + root.shot-h * 0.78, root.height * 0.88, root.height)
         : root.height;
     out property <float> launch-t: root.mode == 6 ? 1.0 : 0.0;
+    out property <float> shot-t: root.mode == 3 ? 1.0 : 0.0;
+    property <float> panel-t: (root.mode == 2 || root.mode == 5) ? 1.0 : 0.0;
+    property <bool> panel-is-add: false;
     property <bool> show-library-ui: root.launch-t < 0.995;
     property <float> ui-alpha: clamp(1.0 - root.launch-t * 1.45, 0.0, 1.0);
     property <length> top-drift: -20px * root.launch-t;
@@ -639,6 +642,14 @@ export component MainWindow inherits Window {
     animate launch-t {
         duration: 420ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    animate panel-t {
+        duration: 280ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    animate shot-t {
+        duration: 400ms;
+        easing: cubic-bezier(0.16, 1, 0.3, 1);
     }
 
     function restart-active-fade() {
@@ -742,6 +753,12 @@ export component MainWindow inherits Window {
     }
 
     changed mode => {
+        if (root.mode == 2) {
+            root.panel-is-add = true;
+        }
+        if (root.mode == 5) {
+            root.panel-is-add = false;
+        }
         if (root.mode == 0 || root.mode == 6) {
             keys.focus();
         }
@@ -1553,7 +1570,7 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.mode == 1 || root.mode == 3 || root.mode == 4: Rectangle {
+    if root.mode == 1 || root.mode == 4: Rectangle {
         x: 0px;
         y: 0px;
         width: 100%;
@@ -1569,20 +1586,53 @@ export component MainWindow inherits Window {
         height: 100%;
     }
 
-    if root.mode == 3: Rectangle {
-        x: 48px;
-        y: 48px;
-        width: parent.width - 96px;
-        height: parent.height - 96px;
+    shot-preview := Rectangle {
+        property <bool> shot-ready: root.preview-shot.width > 0 && root.preview-shot.height > 0;
+        property <length> frame-w: self.shot-ready
+            ? min(self.width - 96px, (self.height - 96px) * root.preview-shot.width / root.preview-shot.height)
+            : self.width - 96px;
+        property <length> frame-h: self.shot-ready
+            ? min(self.height - 96px, (self.width - 96px) * root.preview-shot.height / root.preview-shot.width)
+            : self.height - 96px;
+        property <float> zoom: 0.82 + 0.18 * root.shot-t;
+        property <length> shown-w: self.frame-w * self.zoom;
+        property <length> shown-h: self.frame-h * self.zoom;
+
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        visible: root.shot-t > 0.001;
         background: #00000000;
-        Image {
+
+        Rectangle {
             width: 100%;
             height: 100%;
-            source: root.preview-shot;
-            image-fit: contain;
-            image-rendering: smooth;
+            opacity: root.shot-t;
+            background: #0b0c0fe0;
         }
-        TouchArea { clicked => { root.close-panel(); } }
+
+        Rectangle {
+            x: (parent.width - shot-preview.shown-w) / 2;
+            y: (parent.height - shot-preview.shown-h) / 2;
+            width: shot-preview.shown-w;
+            height: shot-preview.shown-h;
+            opacity: clamp(root.shot-t * 2.2, 0.0, 1.0);
+            border-radius: 16px;
+            clip: true;
+            background: #0f0f10;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: root.preview-shot;
+                image-fit: cover;
+                image-rendering: smooth;
+            }
+        }
+        TouchArea {
+            enabled: root.mode == 3;
+            clicked => { root.close-panel(); }
+        }
     }
 
     if root.mode == 1: Rectangle {
@@ -1690,14 +1740,14 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.mode == 2 || root.mode == 5: side-panel := Rectangle {
+    if root.panel-t > 0.001: side-panel := Rectangle {
         property <int> cols: root.art-tab == 0 ? 3 : 2;
         property <length> cell-gap: 10px;
         property <length> cell-w: root.art-tab == 0 ? 132px : 203px;
         property <length> cell-h: root.art-tab == 0 ? 152px : (root.art-tab == 1 ? 140px : 120px);
         property <int> row-count: floor((root.art-items.length + self.cols - 1) / self.cols);
 
-        x: parent.width - self.width;
+        x: parent.width - self.width * root.panel-t;
         y: 0px;
         width: 472px;
         height: 100%;
@@ -1712,13 +1762,13 @@ export component MainWindow inherits Window {
             spacing: 12px;
 
             Text {
-                text: root.mode == 2 ? @tr("Add a game") : @tr("Artwork");
+                text: root.panel-is-add ? @tr("Add a game") : @tr("Artwork");
                 color: root.ink;
                 font-size: 22px;
                 font-weight: 500;
             }
 
-            if root.mode == 2: VerticalLayout {
+            if root.panel-is-add: VerticalLayout {
                 spacing: 8px;
                 Text { text: @tr("Game file"); color: root.secondary; font-size: 12px; font-weight: 500; }
                 HorizontalLayout {
@@ -1902,10 +1952,10 @@ export component MainWindow inherits Window {
                     clicked => { root.close-panel(); }
                 }
                 DialogButton {
-                    label: root.mode == 2 ? @tr("Add") : @tr("Save");
+                    label: root.panel-is-add ? @tr("Add") : @tr("Save");
                     primary: true;
                     clicked => {
-                        if (root.mode == 2) {
+                        if (root.panel-is-add) {
                             root.confirm-add();
                         } else {
                             root.save-visuals();
