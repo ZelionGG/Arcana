@@ -173,6 +173,9 @@ const WINE_SYSTEM_EXES: &[&str] = &[
     "msiexec.exe",
     "winedevice.exe",
     "winedbg.exe",
+    "iscriptevaluator.exe",
+    "d3ddriverquery.exe",
+    "d3ddriverquery64.exe",
 ];
 
 pub fn spawn(plan: &CommandPlan) -> Result<SpawnedProcess, String> {
@@ -299,9 +302,21 @@ pub fn steam_game_is_running(app_id: &str) -> bool {
             let Ok(environ) = fs::read(pid_dir.join("environ")) else {
                 continue;
             };
-            if tokens.iter().any(|token| environ_has_marker(&environ, token.as_bytes())) {
-                return true;
+            if environ_is_shader_job(&environ) {
+                continue;
             }
+            let has_app = tokens
+                .iter()
+                .any(|token| environ_has_marker(&environ, token.as_bytes()));
+            if !has_app {
+                continue;
+            }
+            // Shader pre-caching also runs a Proton .exe with this app id, from the
+            // shared compatdata/0 prefix, before Steam's real `SteamLaunch` line.
+            if !process_has_steam_launch(&pid_dir, app_id) {
+                continue;
+            }
+            return true;
         }
         false
     }
@@ -310,6 +325,181 @@ pub fn steam_game_is_running(app_id: &str) -> bool {
         let _ = app_id;
         false
     }
+}
+
+pub fn steam_game_is_showing(app_id: &str) -> bool {
+    #[cfg(unix)]
+    {
+        let pids = steam_window_pids(app_id);
+        if pids.is_empty() {
+            return false;
+        }
+        visible_windows().iter().any(|window| {
+            window.width >= 640 && window.height >= 360 && pids.contains(&window.pid)
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = app_id;
+        false
+    }
+}
+
+fn steam_window_pids(app_id: &str) -> Vec<u32> {
+    if !app_id.bytes().all(|byte| byte.is_ascii_digit()) || app_id.is_empty() {
+        return Vec::new();
+    }
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    let mut pids = Vec::new();
+    for entry in entries.flatten() {
+        let Some(pid) = proc_pid(&entry.file_name()) else {
+            continue;
+        };
+        if pid <= 1 {
+            continue;
+        }
+        let pid_dir = entry.path();
+        let Some((name, _)) = proc_name_ppid(&pid_dir) else {
+            continue;
+        };
+        if ignores_launch_window(&name) {
+            continue;
+        }
+        if process_has_steam_launch(&pid_dir, app_id) {
+            pids.push(pid as u32);
+        }
+    }
+    pids
+}
+
+fn ignores_launch_window(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    is_steam_bootstrap(&name)
+        || name == "gameoverlayui"
+        || name.starts_with("d3ddriverquery")
+        || name.starts_with("explorer.exe")
+        || name.starts_with("wineboot")
+        || name.starts_with("iscriptevaluato")
+}
+
+struct VisibleWindow {
+    pid: u32,
+    width: u32,
+    height: u32,
+}
+
+fn visible_windows() -> Vec<VisibleWindow> {
+    let mut windows = Vec::new();
+    if let Some(text) = command_stdout(
+        "kdotool",
+        &[
+            "search",
+            "--name",
+            ".*",
+            "getwindowpid",
+            "%@",
+            "getwindowname",
+            "%@",
+            "getwindowgeometry",
+            "%@",
+        ],
+    ) {
+        windows.extend(parse_kdotool_dump(&text));
+    }
+    windows.extend(x11_windows());
+    windows
+}
+
+fn parse_kdotool_dump(text: &str) -> Vec<VisibleWindow> {
+    let lines: Vec<&str> = text.lines().collect();
+    let count = lines
+        .iter()
+        .filter(|line| line.starts_with("Window {"))
+        .count();
+    if count == 0 || lines.len() < count * 2 + count * 3 {
+        return Vec::new();
+    }
+    let geometry_at = count * 2;
+    let mut windows = Vec::new();
+    for index in 0..count {
+        let Some(pid) = lines[index].trim().parse::<u32>().ok() else {
+            continue;
+        };
+        let Some(line) = lines.get(geometry_at + index * 3 + 2) else {
+            continue;
+        };
+        let Some((width, height)) = parse_geometry_line(line) else {
+            continue;
+        };
+        windows.push(VisibleWindow {
+            pid,
+            width,
+            height,
+        });
+    }
+    windows
+}
+
+fn parse_geometry_line(line: &str) -> Option<(u32, u32)> {
+    let rest = line.trim().strip_prefix("Geometry:")?.trim();
+    let (width, height) = rest.split_once('x')?;
+    let width: f64 = width.trim().parse().ok()?;
+    let height: f64 = height.trim().parse().ok()?;
+    if !width.is_finite() || !height.is_finite() || width < 1.0 || height < 1.0 {
+        return None;
+    }
+    Some((width.round() as u32, height.round() as u32))
+}
+
+fn x11_windows() -> Vec<VisibleWindow> {
+    let Some(list) = command_stdout("xprop", &["-root", "_NET_CLIENT_LIST"]) else {
+        return Vec::new();
+    };
+    let mut windows = Vec::new();
+    for token in list.split_whitespace() {
+        let id = token.trim_end_matches(',');
+        if !id.starts_with("0x") {
+            continue;
+        }
+        let Some(pid_text) = command_stdout("xdotool", &["getwindowpid", id]) else {
+            continue;
+        };
+        let Ok(pid) = pid_text.trim().parse::<u32>() else {
+            continue;
+        };
+        if let Some(state) = command_stdout("xprop", &["-id", id, "WM_STATE"]) {
+            if state.contains("Iconic") {
+                continue;
+            }
+        }
+        let Some(geometry) = command_stdout("xdotool", &["getwindowgeometry", id]) else {
+            continue;
+        };
+        let Some((width, height)) = geometry.lines().find_map(parse_geometry_line) else {
+            continue;
+        };
+        windows.push(VisibleWindow {
+            pid,
+            width,
+            height,
+        });
+    }
+    windows
+}
+
+fn command_stdout(program: &str, args: &[&str]) -> Option<String> {
+    let output = Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if output.stdout.is_empty() {
+        return None;
+    }
+    String::from_utf8(output.stdout).ok()
 }
 
 fn marker_is_usable(game_id: &str) -> bool {
@@ -373,6 +563,67 @@ fn is_steam_bootstrap(name: &str) -> bool {
         || name.starts_with("fossilize")
         || name.starts_with("_v2-entry-point")
         || name.starts_with("scout-on-")
+}
+
+fn cmdline_mentions_steam_launch(cmdline: &[u8], app_id: &str) -> bool {
+    let text = String::from_utf8_lossy(cmdline);
+    if !text.contains("SteamLaunch") {
+        return false;
+    }
+    let needle = format!("AppId={app_id}");
+    let bytes = text.as_bytes();
+    let mut start = 0;
+    while let Some(rel) = text[start..].find(&needle) {
+        let after = start + rel + needle.len();
+        match bytes.get(after) {
+            Some(byte) if byte.is_ascii_digit() => {}
+            _ => return true,
+        }
+        start = after;
+    }
+    false
+}
+
+fn process_has_steam_launch(pid_dir: &Path, app_id: &str) -> bool {
+    let mut dir = pid_dir.to_path_buf();
+    for _ in 0..24 {
+        if let Ok(cmdline) = fs::read(dir.join("cmdline")) {
+            if cmdline_mentions_steam_launch(&cmdline, app_id) {
+                return true;
+            }
+        }
+        let Some((_, ppid)) = proc_name_ppid(&dir) else {
+            return false;
+        };
+        if ppid <= 1 {
+            return false;
+        }
+        let parent = PathBuf::from(format!("/proc/{ppid}"));
+        if parent == dir {
+            return false;
+        }
+        dir = parent;
+    }
+    false
+}
+
+fn environ_is_shader_job(environ: &[u8]) -> bool {
+    environ.split(|&byte| byte == 0).any(|entry| {
+        let Ok(text) = std::str::from_utf8(entry) else {
+            return false;
+        };
+        if text.contains("shader_cache_temp_dir") {
+            return true;
+        }
+        let Some(value) = text
+            .strip_prefix("STEAM_COMPAT_DATA_PATH=")
+            .or_else(|| text.strip_prefix("WINEPREFIX="))
+        else {
+            return false;
+        };
+        let trimmed = value.trim_end_matches('/');
+        trimmed.ends_with("/compatdata/0") || trimmed.ends_with("/compatdata/0/pfx")
+    })
 }
 
 fn cmdline_is_running_steam_game(cmdline: &[u8]) -> bool {
@@ -879,6 +1130,53 @@ mod tests {
         assert!(!cmdline_is_running_steam_game(
             b"/games/Portal 2/portal2.sh\0-game\0portal2\0"
         ));
+        assert!(!cmdline_is_running_steam_game(
+            b"/proton/files/bin/wine64-preloader\0C:\\windows\\system32\\iscriptevaluator.exe\0"
+        ));
+        assert!(cmdline_mentions_steam_launch(
+            b"/steam/reaper\0SteamLaunch\0AppId=12200\0--\0",
+            "12200"
+        ));
+        assert!(!cmdline_mentions_steam_launch(
+            b"/steam/reaper\0SteamLaunch\0AppId=122001\0--\0",
+            "12200"
+        ));
+        assert!(!cmdline_mentions_steam_launch(
+            b"/steam/reaper\0SteamLaunch\0AppId=1220\0--\0",
+            "12200"
+        ));
+        assert!(environ_is_shader_job(
+            b"STEAM_COMPAT_DATA_PATH=/home/player/.local/share/Steam/steamapps/compatdata/0\0"
+        ));
+        assert!(environ_is_shader_job(
+            b"FOSSILIZE_DUMP_PATH=/home/player/.local/share/Steam/shader_cache_temp_dir_d3d11_64/foz\0"
+        ));
+        assert!(!environ_is_shader_job(
+            b"STEAM_COMPAT_DATA_PATH=/home/player/.local/share/Steam/steamapps/compatdata/12200\0"
+        ));
+        assert!(ignores_launch_window("gameoverlayui"));
+        assert!(ignores_launch_window("d3ddriverquery"));
+        assert!(ignores_launch_window("explorer.exe"));
+        assert!(!ignores_launch_window("bully.exe"));
+
+        let dump = "\
+4242
+7
+Bully
+panel
+Window {aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}
+  Position: 0,0
+  Geometry: 1920x1080
+Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
+  Position: 0,0
+  Geometry: 1920x48
+";
+        let windows = parse_kdotool_dump(dump);
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0].pid, 4242);
+        assert_eq!((windows[0].width, windows[0].height), (1920, 1080));
+        assert!(windows[0].width >= 640 && windows[0].height >= 360);
+        assert!(windows[1].height < 360);
 
         // Real Proton game .exe or native Linux game binary MUST match.
         assert!(cmdline_is_running_steam_game(
@@ -895,16 +1193,27 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn steam_game_is_running_sees_only_that_app() {
-        let game = Command::new("sleep")
-            .arg("30")
+        let shader = Command::new("sleep")
+            .arg("40")
             .env("SteamGameId", "12200")
+            .env(
+                "STEAM_COMPAT_DATA_PATH",
+                "/home/player/.local/share/Steam/steamapps/compatdata/0",
+            )
             .spawn()
-            .expect("spawn game");
-        let other = Command::new("sleep")
-            .arg("30")
-            .env("SteamAppId", "122001")
-            .spawn()
-            .expect("spawn other app");
+            .expect("spawn shader job");
+        let _keep_shader = KillChild(shader.id());
+        let shader_visible = wait_until(Duration::from_secs(2), || {
+            spawned_process_has_env(shader.id(), "SteamGameId=12200")
+        });
+        assert!(shader_visible, "shader job was not visible in /proc");
+        assert!(
+            !steam_game_is_running("12200"),
+            "a shader pre-cache process must not dismiss the loader"
+        );
+
+        let game = spawn_steam_launch("12200");
+        let other = spawn_steam_launch("122001");
         let _keep_game = KillChild(game.id());
         let _keep_other = KillChild(other.id());
 
@@ -914,6 +1223,21 @@ mod tests {
         );
         assert!(steam_game_is_running("122001"));
         assert!(!steam_game_is_running("1220"));
+    }
+
+    #[cfg(unix)]
+    fn spawn_steam_launch(app_id: &str) -> std::process::Child {
+        let script = "import os, subprocess, time\nsubprocess.Popen(['/bin/sleep', '40'], env={**os.environ, 'SteamGameId': os.environ['GAME_ID']})\ntime.sleep(40)\n";
+        let mut cmd = Command::new("bash");
+        cmd.process_group(0)
+            .env("GAME_ID", app_id)
+            .args([
+                "-c",
+                "exec -a reaper python3 -c \"$1\" SteamLaunch \"AppId=$GAME_ID\"",
+                "bash",
+                script,
+            ]);
+        cmd.spawn().expect("spawn steam launch")
     }
 
     #[cfg(unix)]
@@ -939,6 +1263,14 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         pred()
+    }
+
+    #[cfg(unix)]
+    fn spawned_process_has_env(pid: u32, token: &str) -> bool {
+        let Ok(environ) = fs::read(format!("/proc/{pid}/environ")) else {
+            return false;
+        };
+        environ_has_marker(&environ, token.as_bytes())
     }
 
     #[cfg(unix)]

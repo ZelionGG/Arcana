@@ -9,7 +9,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use arcana::import::{self, load_or_import, save_library};
 use arcana::launch::{
-    is_umu_exe_running, kill_marked_processes, plan_game, plan_tool, spawn, steam_game_is_running,
+    is_umu_exe_running, kill_marked_processes, plan_game, plan_tool, spawn, steam_game_is_showing,
     stop_process_group, PrefixTool, ToolPaths,
 };
 use arcana::model::{
@@ -1939,7 +1939,7 @@ fn spawn_launch_watcher(
         };
 
         let elapsed = overlay.shown_at.elapsed();
-        let child_ready = !status && overlay.is_steam && steam_game_is_running(&overlay.exe_path);
+        let child_ready = !status && overlay.is_steam && steam_game_is_showing(&overlay.exe_path);
         if !status && !child_ready && elapsed < Duration::from_millis(1000) {
             continue;
         }
@@ -1947,7 +1947,9 @@ fn spawn_launch_watcher(
         let exe_ready =
             !status && !overlay.is_steam && is_umu_exe_running(&overlay.prefix, &overlay.exe_path);
         let max_wait = if overlay.is_steam {
-            Duration::from_secs(90)
+            // The game process exists through Proton boot and shader replay,
+            // before its window is on screen. Cancel still closes immediately.
+            Duration::from_secs(600)
         } else {
             Duration::from_secs(20)
         };
