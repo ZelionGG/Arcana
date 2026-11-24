@@ -3886,6 +3886,27 @@ mod tests {
             renderer.render(&mut fb, 1360);
         });
 
+        // A panoramic banner is shorter than the stage. The loader must still paint the bottom edge.
+        let mut wide_hero = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(48, 16);
+        for px in wide_hero.make_mut_slice() {
+            *px = slint::Rgb8Pixel::new(0, 180, 255);
+        }
+        let shot = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(16, 9);
+        ui.set_current_hero(slint::Image::from_rgb8(wide_hero.clone()));
+        ui.set_current_blurred_hero(slint::Image::from_rgb8(wide_hero));
+        ui.set_current_has_hero(true);
+        ui.set_current_shots(ModelRc::new(VecModel::from(vec![slint::Image::from_rgb8(shot)])));
+        advance_ms(16);
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+        let loader_bottom = fb[790 * 1360 + 680];
+        assert!(
+            loader_bottom.b > 40,
+            "expected the launch background to cover the bottom edge, got {loader_bottom:?}"
+        );
+        ui.set_current_shots(ModelRc::new(VecModel::from(Vec::<slint::Image>::new())));
+
         let esc: SharedString = slint::platform::Key::Escape.into();
         ui.window()
             .dispatch_event(WindowEvent::KeyPressed { text: esc.clone() });
