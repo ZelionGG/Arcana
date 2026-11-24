@@ -283,13 +283,20 @@ pub fn steam_game_is_running(app_id: &str) -> bool {
             if proc_pid(&entry.file_name()).is_none() {
                 continue;
             }
-            let Some((name, _)) = proc_name_ppid(&entry.path()) else {
+            let pid_dir = entry.path();
+            let Some((name, _)) = proc_name_ppid(&pid_dir) else {
                 continue;
             };
             if is_steam_bootstrap(&name) {
                 continue;
             }
-            let Ok(environ) = fs::read(entry.path().join("environ")) else {
+            let Ok(cmdline) = fs::read(pid_dir.join("cmdline")) else {
+                continue;
+            };
+            if !cmdline_is_running_steam_game(&cmdline) {
+                continue;
+            }
+            let Ok(environ) = fs::read(pid_dir.join("environ")) else {
                 continue;
             };
             if tokens.iter().any(|token| environ_has_marker(&environ, token.as_bytes())) {
@@ -346,9 +353,70 @@ fn proc_name_ppid(pid_dir: &Path) -> Option<(String, u32)> {
 
 fn is_steam_bootstrap(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
-    matches!(name.as_str(), "sh" | "bash" | "dash" | "steam" | "steamwebhelper")
-        || name.starts_with("python")
+    matches!(
+        name.as_str(),
+        "sh"
+            | "bash"
+            | "dash"
+            | "steam"
+            | "steamwebhelper"
+            | "steamsysinfo"
+            | "reaper"
+            | "bwrap"
+            | "wineserver"
+    ) || name.starts_with("python")
         || name.starts_with("steam-runtime")
+        || name.starts_with("steam-launch")
+        || name.starts_with("pressure-vessel")
+        || name.starts_with("pv-")
+        || name.starts_with("srt-")
+        || name.starts_with("fossilize")
+        || name.starts_with("_v2-entry-point")
+        || name.starts_with("scout-on-")
+}
+
+fn cmdline_is_running_steam_game(cmdline: &[u8]) -> bool {
+    if cmdline_is_running_wine_game(cmdline, "") {
+        return true;
+    }
+    let Some(first) = cmdline
+        .split(|&b| b == 0)
+        .find(|part| !part.is_empty())
+        .map(|part| String::from_utf8_lossy(part))
+    else {
+        return false;
+    };
+    let first_lower = first.trim().to_ascii_lowercase();
+    let base = exe_basename_lower(&first);
+    if base.is_empty()
+        || base.ends_with(".exe")
+        || base.ends_with(".sh")
+        || is_steam_bootstrap(&base)
+        || matches!(
+            base.as_str(),
+            "env"
+                | "wine"
+                | "wine64"
+                | "wine-preloader"
+                | "wine64-preloader"
+                | "proton"
+                | "umu-run"
+                | "gamemoderun"
+                | "mangohud"
+                | "gamescope"
+        )
+    {
+        return false;
+    }
+    if first_lower.contains("/steamlinuxruntime")
+        || first_lower.contains("/compatibilitytools.d/")
+        || first_lower.contains("/ubuntu12_32/")
+        || first_lower.contains("/ubuntu12_64/")
+        || first_lower.contains("/steamrt")
+    {
+        return false;
+    }
+    true
 }
 
 pub fn stop_process_group(pgid: Option<i32>, pre_pgid: Option<i32>) {
@@ -779,13 +847,49 @@ mod tests {
     }
 
     #[test]
-    fn steam_bootstrap_is_not_the_game() {
+    fn steam_bootstrap_and_wrappers_are_not_the_game() {
         assert!(is_steam_bootstrap("bash"));
         assert!(is_steam_bootstrap("steam"));
         assert!(is_steam_bootstrap("steamwebhelper"));
         assert!(is_steam_bootstrap("steam-runtime-s"));
-        assert!(!is_steam_bootstrap("reaper"));
-        assert!(!is_steam_bootstrap("hl2.exe"));
+        assert!(is_steam_bootstrap("steam-launch-wr"));
+        assert!(is_steam_bootstrap("reaper"));
+        assert!(is_steam_bootstrap("fossilize_repla"));
+        assert!(is_steam_bootstrap("pressure-vessel"));
+        assert!(is_steam_bootstrap("_v2-entry-point"));
+        assert!(is_steam_bootstrap("bwrap"));
+        assert!(!is_steam_bootstrap("hl2_linux"));
+
+        // Wrappers, shader pre-caching, and Wine system processes must NOT dismiss the loader.
+        assert!(!cmdline_is_running_steam_game(
+            b"/home/player/.local/share/Steam/steamrt64/reaper\0SteamLaunch\0AppId=12200\0"
+        ));
+        assert!(!cmdline_is_running_steam_game(
+            b"/home/player/.local/share/Steam/ubuntu12_64/fossilize_replay\0/shadercache/12200/steam_pipeline_cache.foz\0"
+        ));
+        assert!(!cmdline_is_running_steam_game(
+            b"/home/player/.local/share/Steam/steamapps/common/SteamLinuxRuntime_4/_v2-entry-point\0--verb=waitforexitandrun\0"
+        ));
+        assert!(!cmdline_is_running_steam_game(
+            b"/usr/bin/python3\0/home/player/.local/share/Steam/compatibilitytools.d/Proton-GE/proton\0waitforexitandrun\0/games/Bully.exe\0"
+        ));
+        assert!(!cmdline_is_running_steam_game(
+            b"C:\\windows\\system32\\services.exe\0"
+        ));
+        assert!(!cmdline_is_running_steam_game(
+            b"/games/Portal 2/portal2.sh\0-game\0portal2\0"
+        ));
+
+        // Real Proton game .exe or native Linux game binary MUST match.
+        assert!(cmdline_is_running_steam_game(
+            b"Z:\\run\\media\\Games\\Bully Scholarship Edition\\Bully.exe\0"
+        ));
+        assert!(cmdline_is_running_steam_game(
+            b"/protons/GE/files/bin/wine64-preloader\0Z:\\games\\Helldivers 2\\helldivers2.exe\0"
+        ));
+        assert!(cmdline_is_running_steam_game(
+            b"/run/media/Games/Portal 2/portal2_linux\0-game\0portal2\0"
+        ));
     }
 
     #[cfg(unix)]

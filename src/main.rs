@@ -1946,7 +1946,12 @@ fn spawn_launch_watcher(
 
         let exe_ready =
             !status && !overlay.is_steam && is_umu_exe_running(&overlay.prefix, &overlay.exe_path);
-        let timed_out = elapsed >= Duration::from_secs(20);
+        let max_wait = if overlay.is_steam {
+            Duration::from_secs(90)
+        } else {
+            Duration::from_secs(20)
+        };
+        let timed_out = elapsed >= max_wait;
         let close_without_focus = status || exe_ready || child_ready || timed_out;
 
         let ui_handle = ui.clone();
