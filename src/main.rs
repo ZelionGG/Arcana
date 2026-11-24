@@ -13,7 +13,7 @@ use arcana::launch::{
     stop_process_group, PrefixTool, ToolPaths,
 };
 use arcana::model::{
-    category_names, format_last_played, format_session, format_total, game_monogram, visible_games,
+    category_names, format_last_played, format_session, format_total, game_monogram, row_games,
     AppSettings, ArtMode, Game, GameKind, LibraryFilter,
 };
 use arcana::paths::{self, which};
@@ -281,6 +281,7 @@ struct AppState {
     attempted_auto: HashSet<(String, String, bool)>,
     library: arcana::model::Library,
     filter: LibraryFilter,
+    search: String,
     categories: Vec<String>,
     selected: usize,
     visible_ids: Vec<String>,
@@ -462,6 +463,7 @@ fn run_ui() -> Result<(), String> {
         attempted_auto: HashSet::new(),
         library,
         filter: LibraryFilter::All,
+        search: String::new(),
         categories,
         selected: 0,
         visible_ids: Vec::new(),
@@ -520,13 +522,34 @@ fn run_ui() -> Result<(), String> {
         {
             let mut app = ui_state.lock().expect("library");
             app.filter = filter_from_index(index, &categories);
+            app.search.clear();
             app.selected = 0;
             app.confirm_stop_for = None;
         }
         if let Some(ui) = ui_weak.upgrade() {
             ui.set_confirm_stop(false);
+            ui.set_search_open(false);
+            ui.set_search_text(SharedString::new());
+            ui.set_search_active(false);
             ui.set_filter_index(index);
+            ui_state.lock().expect("library").selected = 0;
             publish(&ui, &ui_state);
+        }
+    });
+
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    ui.on_search_edited(move |text| {
+        if let Some(ui) = ui_weak.upgrade() {
+            apply_search(&ui, &ui_state, &text);
+        }
+    });
+
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    ui.on_close_search(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            close_search(&ui, &ui_state);
         }
     });
 
@@ -1057,7 +1080,7 @@ fn shift_filter(ui: &MainWindow, state: &Arc<Mutex<AppState>>, delta: i32) {
     if ui.get_mode() != 0 {
         return;
     }
-    let count = 4 + state.lock().expect("library").categories.len() as i32;
+    let count = 5 + state.lock().expect("library").categories.len() as i32;
     if count == 0 {
         return;
     }
@@ -1074,15 +1097,36 @@ fn shift_filter(ui: &MainWindow, state: &Arc<Mutex<AppState>>, delta: i32) {
 fn filter_from_index(index: i32, categories: &[String]) -> LibraryFilter {
     match index {
         1 => LibraryFilter::Favorites,
-        2 => LibraryFilter::Hidden,
-        3 => LibraryFilter::Uncategorized,
-        n if n >= 4 => categories
-            .get((n - 4) as usize)
+        2 => LibraryFilter::RecentlyPlayed,
+        3 => LibraryFilter::Hidden,
+        4 => LibraryFilter::Uncategorized,
+        n if n >= 5 => categories
+            .get((n - 5) as usize)
             .cloned()
             .map(LibraryFilter::Category)
             .unwrap_or(LibraryFilter::All),
         _ => LibraryFilter::All,
     }
+}
+
+fn apply_search(ui: &MainWindow, state: &Arc<Mutex<AppState>>, text: &str) {
+    {
+        let mut app = state.lock().expect("library");
+        let keep_id = app.visible_ids.get(app.selected).cloned();
+        app.search = text.to_string();
+        let visible = row_games(&app.library.games, &app.filter, &app.search, now_unix());
+        app.selected = keep_id
+            .as_ref()
+            .and_then(|id| visible.iter().position(|game| &game.id == id))
+            .unwrap_or(0);
+    }
+    publish(ui, state);
+}
+
+fn close_search(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+    ui.set_search_open(false);
+    ui.set_search_text(SharedString::new());
+    apply_search(ui, state, "");
 }
 
 fn publish(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
@@ -1091,10 +1135,16 @@ fn publish(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let mut app = state.lock().expect("library");
     app.loader.set_viewport(bw, bh, pct);
     app.categories = category_names(&app.library.games);
-    let visible: Vec<Game> = visible_games(&app.library.games, &app.filter)
-        .into_iter()
-        .cloned()
-        .collect();
+    let visible: Vec<Game> = row_games(
+        &app.library.games,
+        &app.filter,
+        &app.search,
+        now_unix(),
+    )
+    .into_iter()
+    .cloned()
+    .collect();
+    let search_active = !app.search.trim().is_empty();
     if visible.is_empty() {
         app.selected = 0;
     } else if app.selected >= visible.len() {
@@ -1118,6 +1168,7 @@ fn publish(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.set_rail_fade_on(false);
     ui.set_selected(selected);
     ui.set_library_empty(library_empty);
+    ui.set_search_active(search_active);
     ui.set_cards(ModelRc::new(VecModel::from(cards)));
     ui.set_extra_filters(ModelRc::new(VecModel::from(filters)));
     let ui_weak = ui.as_weak();
@@ -4150,4 +4201,5 @@ mod tests {
         );
         assert_eq!(super::window_viewport_bucket(&ui), (3840, 2160, 100));
     }
+
 }

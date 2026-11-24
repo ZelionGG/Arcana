@@ -202,3 +202,21 @@ msgstr "Marque un jeu avec le cœur"
 msgid "Favorite"
 msgstr "Favori"
 
+msgid "Recently played"
+msgstr "Joués récemment"
+
+msgid "Nothing played in the last 30 days"
+msgstr "Rien de joué ces 30 derniers jours"
+
+msgid "Launch a game to see it here"
+msgstr "Lance un jeu pour le voir ici"
+
+msgid "No games match"
+msgstr "Aucun jeu ne correspond"
+
+msgid "Library search"
+msgstr "Recherche"
+
+msgid "Find"
+msgstr "Rechercher"
+

@@ -202,3 +202,21 @@ msgstr "Mark a game with the heart"
 msgid "Favorite"
 msgstr "Favorite"
 
+msgid "Recently played"
+msgstr "Recently played"
+
+msgid "Nothing played in the last 30 days"
+msgstr "Nothing played in the last 30 days"
+
+msgid "Launch a game to see it here"
+msgstr "Launch a game to see it here"
+
+msgid "No games match"
+msgstr "No games match"
+
+msgid "Library search"
+msgstr "Search"
+
+msgid "Find"
+msgstr "Search"
+

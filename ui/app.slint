@@ -502,6 +502,9 @@ export component MainWindow inherits Window {
     in-out property <bool> current-running: false;
     in-out property <bool> current-favorite: false;
     in-out property <bool> library-empty: true;
+    in-out property <bool> search-open: false;
+    in-out property <string> search-text: "";
+    in-out property <bool> search-active: false;
     in-out property <bool> confirm-stop: false;
     in-out property <color> play-bg: #efe9de;
     in-out property <color> play-hover-bg: #f7f4ee;
@@ -573,6 +576,8 @@ export component MainWindow inherits Window {
     callback pick-filter(int);
     callback step-filter(int);
     callback toggle-favorite();
+    callback search-edited(string);
+    callback close-search();
     callback open-shot(int);
     callback toggle-fullscreen();
     callback viewport-resized();
@@ -838,6 +843,9 @@ export component MainWindow inherits Window {
             } else if event.text == Key.Escape && root.mode != 0 {
                 root.close-panel();
                 accept
+            } else if event.text == Key.Escape && root.search-open {
+                root.close-search();
+                accept
             } else if event.text == Key.Escape && root.mode == 0 && root.confirm-stop {
                 root.cancel-confirm-stop();
                 accept
@@ -851,6 +859,8 @@ export component MainWindow inherits Window {
                 root.close-panel();
                 accept
             } else if root.mode != 0 {
+                reject
+            } else if search-field.has-focus {
                 reject
             } else if event.text == Key.LeftArrow {
                 if (root.selected <= 0) {
@@ -881,6 +891,10 @@ export component MainWindow inherits Window {
                 accept
             } else if event.text == "e" || event.text == "E" {
                 root.step-filter(1);
+                accept
+            } else if event.text == "s" || event.text == "S" {
+                root.search-open = true;
+                search-field.focus();
                 accept
             } else {
                 reject
@@ -1040,15 +1054,21 @@ export component MainWindow inherits Window {
         visible: root.show-library-ui;
         opacity: root.ui-alpha;
         Text {
-            text: (!root.library-empty && root.filter-index == 1) ? @tr("No favorites yet") : @tr("No games yet");
+            text: root.search-active && !root.library-empty ? @tr("No games match")
+                : (!root.library-empty && root.filter-index == 2) ? @tr("Nothing played in the last 30 days")
+                : (!root.library-empty && root.filter-index == 1) ? @tr("No favorites yet")
+                : @tr("No games yet");
             color: root.ink;
             font-size: 32px;
             font-weight: 500;
             horizontal-alignment: center;
+            wrap: word-wrap;
         }
         Text {
-            text: (!root.library-empty && root.filter-index == 1)
-                ? @tr("Mark a game with the heart")
+            visible: !(root.search-active && !root.library-empty);
+            text: root.search-active && !root.library-empty ? ""
+                : (!root.library-empty && root.filter-index == 2) ? @tr("Launch a game to see it here")
+                : (!root.library-empty && root.filter-index == 1) ? @tr("Mark a game with the heart")
                 : @tr("Add a Windows executable to start the row");
             color: root.secondary;
             font-size: 14px;
@@ -1273,19 +1293,24 @@ export component MainWindow inherits Window {
             clicked => { if (root.mode == 0) { root.pick-filter(1); } }
         }
         Chip {
-            label: @tr("Hidden");
+            label: @tr("Recently played");
             active: root.filter-index == 2;
             clicked => { if (root.mode == 0) { root.pick-filter(2); } }
         }
         Chip {
-            label: @tr("Uncategorized");
+            label: @tr("Hidden");
             active: root.filter-index == 3;
             clicked => { if (root.mode == 0) { root.pick-filter(3); } }
         }
+        Chip {
+            label: @tr("Uncategorized");
+            active: root.filter-index == 4;
+            clicked => { if (root.mode == 0) { root.pick-filter(4); } }
+        }
         for name[index] in root.extra-filters: Chip {
             label: name;
-            active: root.filter-index == index + 4;
-            clicked => { if (root.mode == 0) { root.pick-filter(index + 4); } }
+            active: root.filter-index == index + 5;
+            clicked => { if (root.mode == 0) { root.pick-filter(index + 5); } }
         }
         Keycap {
             y: 4px;
@@ -1322,6 +1347,55 @@ export component MainWindow inherits Window {
             mouse-cursor: pointer;
             clicked => { root.request-settings(); }
         }
+    }
+
+    search-btn := Rectangle {
+        x: 72px;
+        y: 14px + root.top-drift;
+        width: 32px;
+        height: 32px;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
+        border-radius: 16px;
+        background: search-touch.has-hover ? #efe9de1f : #00000000;
+        animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        Path {
+            x: 7px;
+            y: 7px;
+            width: 18px;
+            height: 18px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            fill: #00000000;
+            stroke: search-touch.has-hover ? root.ink : #efe9ded9;
+            stroke-width: 1.85px;
+            commands: "M10.5 18 a7.5 7.5 0 1 1 0 -15 a7.5 7.5 0 1 1 0 15 M16 16 L21 21";
+        }
+        search-touch := TouchArea {
+            enabled: root.mode == 0;
+            mouse-cursor: pointer;
+            clicked => {
+                if (root.search-open) {
+                    root.close-search();
+                } else {
+                    root.search-open = true;
+                    search-field.focus();
+                }
+            }
+        }
+    }
+
+    search-field := LineEdit {
+        x: 112px;
+        y: 14px + root.top-drift;
+        width: 220px;
+        height: 32px;
+        visible: root.show-library-ui && root.search-open;
+        opacity: root.ui-alpha;
+        placeholder-text: @tr("Find");
+        text <=> root.search-text;
+        edited(text) => { root.search-edited(text); }
+        accepted => { root.play(); }
     }
 
     if root.current-clock != "": Text {
@@ -1514,6 +1588,9 @@ export component MainWindow inherits Window {
         Rectangle { width: 12px; }
         Keycap { label: "O"; }
         Text { text: @tr("Options"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+        Rectangle { width: 12px; }
+        Keycap { label: "S"; }
+        Text { text: @tr("Library search"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
         Rectangle { width: 12px; }
         Keycap { label: "F"; }
         Text { text: @tr("Favorite"); color: root.secondary; font-size: 12px; vertical-alignment: center; }

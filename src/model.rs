@@ -98,6 +98,7 @@ impl Library {
 pub enum LibraryFilter {
     All,
     Favorites,
+    RecentlyPlayed,
     Hidden,
     Uncategorized,
     Category(String),
@@ -163,19 +164,104 @@ pub fn category_names(games: &[Game]) -> Vec<String> {
     names
 }
 
-pub fn visible_games<'a>(games: &'a [Game], filter: &LibraryFilter) -> Vec<&'a Game> {
-    games
+const RECENT_SECS: u64 = 30 * 24 * 60 * 60;
+
+pub fn visible_games<'a>(
+    games: &'a [Game],
+    filter: &LibraryFilter,
+    now_unix: u64,
+) -> Vec<&'a Game> {
+    let mut rows: Vec<&Game> = games
         .iter()
         .filter(|game| match filter {
             LibraryFilter::Hidden => game.hidden,
             LibraryFilter::Favorites => game.favorite && !game.hidden,
+            LibraryFilter::RecentlyPlayed => {
+                !game.hidden
+                    && played_stamp(&game.last_played).is_some_and(|stamp| {
+                        now_unix.saturating_sub(stamp) < RECENT_SECS
+                    })
+            }
             LibraryFilter::All => !game.hidden,
             LibraryFilter::Uncategorized => !game.hidden && game.categories.is_empty(),
             LibraryFilter::Category(name) => {
                 !game.hidden && game.categories.iter().any(|c| c == name)
             }
         })
+        .collect();
+    if matches!(filter, LibraryFilter::RecentlyPlayed) {
+        rows.sort_by(|left, right| {
+            let left_at = played_stamp(&left.last_played).unwrap_or(0);
+            let right_at = played_stamp(&right.last_played).unwrap_or(0);
+            right_at.cmp(&left_at)
+        });
+    }
+    rows
+}
+
+pub fn search_games<'a>(games: &'a [Game], query: &str) -> Vec<&'a Game> {
+    let needle = fold_search(query.trim());
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    games
+        .iter()
+        .filter(|game| !game.hidden && fold_search(&game.title).contains(&needle))
         .collect()
+}
+
+pub fn row_games<'a>(
+    games: &'a [Game],
+    filter: &LibraryFilter,
+    query: &str,
+    now_unix: u64,
+) -> Vec<&'a Game> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        visible_games(games, filter, now_unix)
+    } else {
+        search_games(games, trimmed)
+    }
+}
+
+fn played_stamp(raw: &str) -> Option<u64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || matches!(trimmed, "0" | "False" | "false" | "None" | "none") {
+        return None;
+    }
+    trimmed
+        .parse::<u64>()
+        .ok()
+        .filter(|&secs| secs > 0)
+        .or_else(|| parse_iso_unix(trimmed))
+}
+
+fn fold_search(raw: &str) -> String {
+    let mut out = String::new();
+    for ch in raw.chars() {
+        for lower in ch.to_lowercase() {
+            out.push(fold_latin(lower));
+        }
+    }
+    out
+}
+
+fn fold_latin(ch: char) -> char {
+    match ch {
+        'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
+        'ç' | 'ć' | 'č' => 'c',
+        'ď' => 'd',
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' => 'e',
+        'ì' | 'í' | 'î' | 'ï' | 'ī' | 'į' => 'i',
+        'ñ' | 'ń' | 'ň' => 'n',
+        'ò' | 'ó' | 'ô' | 'ö' | 'õ' | 'ø' | 'ō' => 'o',
+        'ř' => 'r',
+        'ś' | 'š' => 's',
+        'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'ů' => 'u',
+        'ý' | 'ÿ' => 'y',
+        'ź' | 'ž' | 'ż' => 'z',
+        other => other,
+    }
 }
 
 pub fn format_total(seconds: u64) -> String {
@@ -206,16 +292,7 @@ pub fn format_session(seconds: u64, live: bool) -> String {
 }
 
 pub fn format_last_played(raw: &str, now_unix: u64, lang: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || matches!(trimmed, "0" | "False" | "false" | "None" | "none") {
-        return "—".into();
-    }
-    let Some(stamp) = trimmed
-        .parse::<u64>()
-        .ok()
-        .filter(|&secs| secs > 0)
-        .or_else(|| parse_iso_unix(trimmed))
-    else {
+    let Some(stamp) = played_stamp(raw) else {
         return "—".into();
     };
     let elapsed = now_unix.saturating_sub(stamp);
@@ -539,10 +616,10 @@ mod tests {
             sample("a", false, vec![]),
             sample("b", true, vec!["Special".into()]),
         ];
-        let all = visible_games(&games, &LibraryFilter::All);
+        let all = visible_games(&games, &LibraryFilter::All, 0);
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].id, "a");
-        let hidden = visible_games(&games, &LibraryFilter::Hidden);
+        let hidden = visible_games(&games, &LibraryFilter::Hidden, 0);
         assert_eq!(hidden.len(), 1);
         assert_eq!(hidden[0].id, "b");
     }
@@ -559,24 +636,24 @@ mod tests {
         games[1].favorite = true;
         games[3].favorite = true;
 
-        let favorites = visible_games(&games, &LibraryFilter::Favorites);
+        let favorites = visible_games(&games, &LibraryFilter::Favorites, 0);
         assert_eq!(
             favorites.iter().map(|game| game.id.as_str()).collect::<Vec<_>>(),
             vec!["a", "d"]
         );
 
-        let all = visible_games(&games, &LibraryFilter::All);
+        let all = visible_games(&games, &LibraryFilter::All, 0);
         assert_eq!(
             all.iter().map(|game| game.id.as_str()).collect::<Vec<_>>(),
             vec!["a", "c", "d"]
         );
 
-        let hidden = visible_games(&games, &LibraryFilter::Hidden);
+        let hidden = visible_games(&games, &LibraryFilter::Hidden, 0);
         assert_eq!(hidden.len(), 1);
         assert_eq!(hidden[0].id, "b");
         assert!(hidden[0].favorite);
 
-        let rpg = visible_games(&games, &LibraryFilter::Category("RPG".into()));
+        let rpg = visible_games(&games, &LibraryFilter::Category("RPG".into()), 0);
         assert_eq!(rpg.len(), 1);
         assert!(!rpg[0].favorite);
     }
@@ -589,6 +666,51 @@ mod tests {
         value.as_object_mut().unwrap().remove("favorite");
         let loaded: Game = serde_json::from_value(value).unwrap();
         assert!(!loaded.favorite);
+    }
+
+    #[test]
+    fn recently_played_is_the_last_thirty_days_newest_first() {
+        let now = 1_700_000_000;
+        let mut games = vec![
+            sample("older", false, vec![]),
+            sample("hidden-new", true, vec![]),
+            sample("newest", false, vec![]),
+            sample("same", false, vec![]),
+            sample("never", false, vec![]),
+            sample("edge", false, vec![]),
+        ];
+        games[0].last_played = (now - 3 * 86_400).to_string();
+        games[1].last_played = (now - 60).to_string();
+        games[2].last_played = (now - 60).to_string();
+        games[3].last_played = (now - 60).to_string();
+        games[5].last_played = (now - 30 * 24 * 60 * 60).to_string();
+
+        let recent = visible_games(&games, &LibraryFilter::RecentlyPlayed, now);
+        assert_eq!(
+            recent.iter().map(|game| game.id.as_str()).collect::<Vec<_>>(),
+            vec!["newest", "same", "older"]
+        );
+    }
+
+    #[test]
+    fn search_folds_case_and_accents_and_skips_hidden_games() {
+        let mut games = vec![
+            sample("poke", false, vec![]),
+            sample("hidden", true, vec![]),
+            sample("doom", false, vec![]),
+        ];
+        games[0].title = "Pokémon".into();
+        games[1].title = "Pokémon Snap".into();
+        games[2].title = "DOOM".into();
+
+        let found = search_games(&games, "  pokemon  ");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, "poke");
+
+        let doom = search_games(&games, "doom");
+        assert_eq!(doom.len(), 1);
+        assert_eq!(doom[0].id, "doom");
+        assert!(search_games(&games, "   ").is_empty());
     }
 
     #[test]
