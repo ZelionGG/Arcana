@@ -3385,9 +3385,8 @@ mod tests {
     use slint::platform::{PointerEventButton, WindowEvent};
     use slint::{LogicalPosition, PhysicalSize};
 
-    static MOCK_MS: AtomicU64 = AtomicU64::new(0);
-
     thread_local! {
+        static MOCK_MS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
         static TEST_WIN: RefCell<Option<std::rc::Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
     }
 
@@ -3404,12 +3403,12 @@ mod tests {
         }
 
         fn duration_since_start(&self) -> Duration {
-            Duration::from_millis(MOCK_MS.load(Ordering::Relaxed))
+            Duration::from_millis(MOCK_MS.with(|ms| ms.get()))
         }
     }
 
     fn advance_ms(ms: u64) {
-        MOCK_MS.fetch_add(ms, Ordering::Relaxed);
+        MOCK_MS.with(|slot| slot.set(slot.get() + ms));
         slint::platform::update_timers_and_animations();
     }
 
@@ -4202,4 +4201,223 @@ mod tests {
         assert_eq!(super::window_viewport_bucket(&ui), (3840, 2160, 100));
     }
 
+    #[test]
+    fn filter_bar_overflow_scrolls_drags_and_reveals_active_chip() {
+        let _ = slint::platform::set_platform(Box::new(TestPlatform));
+        let ui = MainWindow::new().expect("window");
+        let sw = TEST_WIN.with(|slot| slot.borrow().clone().expect("software window"));
+
+        ui.window().set_size(PhysicalSize::new(1360, 800));
+        ui.set_cards(ModelRc::new(VecModel::from(
+            (0..6).map(sample_card).collect::<Vec<_>>(),
+        )));
+        ui.set_current_clock("21:30".into());
+
+        let picked = std::rc::Rc::new(std::cell::Cell::new(-1i32));
+        let picked_c = picked.clone();
+        let ui_weak = ui.as_weak();
+        ui.on_pick_filter(move |idx| {
+            picked_c.set(idx);
+            if let Some(w) = ui_weak.upgrade() {
+                w.set_filter_index(idx);
+            }
+        });
+
+        let mut wide_fb = vec![slint::Rgb8Pixel::new(0, 0, 0); 1360 * 800];
+        let mut redraw_wide = |sw: &MinimalSoftwareWindow| {
+            advance_ms(16);
+            sw.draw_if_needed(|r| {
+                r.render(&mut wide_fb, 1360);
+            });
+        };
+
+        // 1. Default chips fit in the centered band at 1360px, and the field stays at 220px.
+        redraw_wide(&sw);
+        assert_eq!(ui.get_search_field_width(), 220.0);
+        assert_eq!(ui.get_clamped_filter_scroll(), 0.0);
+        assert!(!ui.get_show_filter_left());
+        assert!(!ui.get_show_filter_right());
+
+        // The field shrinks linearly from 220px at 1360 down to 140px at 960, and stays at 140 below that.
+        ui.window().set_size(PhysicalSize::new(1160, 800));
+        redraw_wide(&sw);
+        assert_eq!(ui.get_search_field_width(), 180.0);
+        ui.window().set_size(PhysicalSize::new(960, 800));
+        redraw_wide(&sw);
+        assert_eq!(ui.get_search_field_width(), 140.0);
+        ui.window().set_size(PhysicalSize::new(760, 800));
+        redraw_wide(&sw);
+        assert_eq!(ui.get_search_field_width(), 140.0);
+
+        // 2. At the minimum width, extra categories overflow on the right only at the start.
+        ui.window().set_size(PhysicalSize::new(960, 800));
+        ui.set_extra_filters(ModelRc::new(VecModel::from(
+            (0..10)
+                .map(|i| SharedString::from(format!("Category {i}")))
+                .collect::<Vec<_>>(),
+        )));
+        let mut narrow_fb = vec![slint::Rgb8Pixel::new(0, 0, 0); 960 * 800];
+        let mut redraw_narrow = |sw: &MinimalSoftwareWindow| {
+            advance_ms(16);
+            sw.draw_if_needed(|r| {
+                r.render(&mut narrow_fb, 960);
+            });
+        };
+        redraw_narrow(&sw);
+        assert_eq!(ui.get_clamped_filter_scroll(), 0.0);
+        assert!(!ui.get_show_filter_left());
+        assert!(ui.get_show_filter_right());
+
+        // 3. Wheel outside both bars moves neither filters nor game row.
+        ui.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(480.0, 460.0),
+            delta_x: 0.0,
+            delta_y: -80.0,
+        });
+        redraw_narrow(&sw);
+        assert_eq!(ui.get_clamped_filter_scroll(), 0.0);
+        assert_eq!(ui.get_scroll_target(), 0.0);
+
+        // 4. Wheel on the chip bar scrolls chips, shows left fade, leaves game row untouched.
+        let chip_pos = LogicalPosition::new(480.0, 28.0);
+        ui.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: chip_pos,
+            delta_x: 0.0,
+            delta_y: -80.0,
+        });
+        redraw_narrow(&sw);
+        let after_wheel = ui.get_clamped_filter_scroll();
+        assert!(
+            (after_wheel - 80.0).abs() < 1.0,
+            "expected chip bar wheel to advance by 80px, got {after_wheel}"
+        );
+        assert!(ui.get_show_filter_left());
+        assert_eq!(ui.get_scroll_target(), 0.0);
+
+        // 5. Wheel on the game shelf moves only the game row, not the chip bar.
+        ui.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(480.0, 120.0),
+            delta_x: 0.0,
+            delta_y: -60.0,
+        });
+        redraw_narrow(&sw);
+        // At 960px the six-card rail only has 72px of travel, so one notch clamps there.
+        assert_eq!(ui.get_scroll_target(), -72.0);
+        assert!((ui.get_clamped_filter_scroll() - after_wheel).abs() < 0.5);
+
+        // 6. Dragging on the chip bar scrolls without clicking a chip.
+        picked.set(-1);
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(520.0, 28.0),
+        });
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position: LogicalPosition::new(520.0, 28.0),
+            button: PointerEventButton::Left,
+        });
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(450.0, 28.0),
+        });
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: LogicalPosition::new(450.0, 28.0),
+            button: PointerEventButton::Left,
+        });
+        redraw_narrow(&sw);
+        let after_drag = ui.get_clamped_filter_scroll();
+        assert!(
+            after_drag > after_wheel + 40.0,
+            "expected drag left to scroll further right: {after_wheel} -> {after_drag}"
+        );
+        assert_eq!(picked.get(), -1, "drag release must not click a chip");
+
+        // 7. Selecting the last filter brings it completely into view (right fade gone);
+        //    selecting filter 0 brings the start back (left fade gone).
+        ui.set_filter_index(14);
+        redraw_narrow(&sw);
+        assert!(ui.get_show_filter_left());
+        assert!(!ui.get_show_filter_right());
+
+        ui.set_filter_index(0);
+        redraw_narrow(&sw);
+        assert_eq!(ui.get_clamped_filter_scroll(), 0.0);
+        assert!(!ui.get_show_filter_left());
+
+        // 8. Short press on a visible chip still clicks it.
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(330.0, 28.0),
+        });
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position: LogicalPosition::new(330.0, 28.0),
+            button: PointerEventButton::Left,
+        });
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: LogicalPosition::new(330.0, 28.0),
+            button: PointerEventButton::Left,
+        });
+        redraw_narrow(&sw);
+        assert!(picked.get() >= 0, "short press should click a chip");
+
+        // 9. Opening search keeps the category band where it is.
+        ui.set_filter_index(6);
+        redraw_narrow(&sw);
+        let before_search = ui.get_clamped_filter_scroll();
+        let field_before = ui.get_search_field_width();
+        ui.set_search_open(true);
+        redraw_narrow(&sw);
+        redraw_narrow(&sw);
+        assert!(
+            (ui.get_clamped_filter_scroll() - before_search).abs() < 0.5,
+            "opening search should keep the category scroll ({before_search} -> {})",
+            ui.get_clamped_filter_scroll()
+        );
+        assert_eq!(ui.get_search_field_width(), field_before);
+
+        // 10. Edge chevrons scroll the cut chip into view and do not change the category.
+        ui.set_search_open(false);
+        ui.set_filter_index(0);
+        redraw_narrow(&sw);
+        assert_eq!(ui.get_filter_index(), 0);
+        assert_eq!(ui.get_clamped_filter_scroll(), 0.0);
+        assert!(ui.get_show_filter_right());
+        picked.set(-1);
+        let right_x = ui.get_filter_nudge_right_x() as f32;
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(right_x, 30.0),
+        });
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position: LogicalPosition::new(right_x, 30.0),
+            button: PointerEventButton::Left,
+        });
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: LogicalPosition::new(right_x, 30.0),
+            button: PointerEventButton::Left,
+        });
+        redraw_narrow(&sw);
+        let after_right = ui.get_clamped_filter_scroll();
+        assert!(
+            after_right > 8.0,
+            "right chevron should bring the cut chip into view, got {after_right}"
+        );
+        assert_eq!(ui.get_filter_index(), 0);
+        assert_eq!(picked.get(), -1, "chevron click must not select a chip");
+        assert!(ui.get_show_filter_left());
+        let left_x = ui.get_filter_nudge_left_x() as f32;
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(left_x, 30.0),
+        });
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position: LogicalPosition::new(left_x, 30.0),
+            button: PointerEventButton::Left,
+        });
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: LogicalPosition::new(left_x, 30.0),
+            button: PointerEventButton::Left,
+        });
+        redraw_narrow(&sw);
+        let after_left = ui.get_clamped_filter_scroll();
+        assert!(
+            after_left < after_right - 0.5,
+            "left chevron should scroll back toward the start: {after_right} -> {after_left}"
+        );
+        assert_eq!(ui.get_filter_index(), 0);
+    }
 }
