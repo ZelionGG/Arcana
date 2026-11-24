@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use arcana::import::{self, load_or_import, save_library};
-use arcana::launch::{plan_game, plan_tool, spawn, PrefixTool, ToolPaths};
+use arcana::launch::{is_umu_exe_running, plan_game, plan_tool, spawn, stop_process_group, PrefixTool, ToolPaths};
 use arcana::model::{
     category_names, format_last_played, format_session, format_total, visible_games, AppSettings, ArtMode, Game,
     GameKind, LibraryFilter,
@@ -16,9 +16,9 @@ use arcana::model::{
 use arcana::paths::{self, which};
 use arcana::proton::{compatibility_dirs, list_proton_names, resolve_proton, system_proton};
 use arcana::wallpaper::{
-    candidate_from_local_file, discover_art_catalog, load_candidate_thumb, load_cover_thumb_rgba, load_hero_rgb,
-    load_inlaid_shot_rgba, load_trimmed_logo_rgba, prepare_candidate_art, save_prepared_art, ArtCandidate, ArtSlot,
-    ArtSource, CurrentArtPaths, PreparedArt, RawPixels,
+    candidate_from_local_file, discover_art_catalog, extract_icon_accent, load_candidate_thumb, load_cover_thumb_rgba,
+    load_hero_rgb, load_inlaid_shot_rgba, load_trimmed_logo_rgba, prepare_candidate_art, save_prepared_art,
+    ArtCandidate, ArtSlot, ArtSource, CurrentArtPaths, IconAccent, PreparedArt, RawPixels,
 };
 
 slint::include_modules!();
@@ -31,6 +31,9 @@ const NOTICE_MISSING: i32 = 5;
 const NOTICE_SHORTCUT_FAIL: i32 = 6;
 const NOTICE_NEED_FILE: i32 = 7;
 const NOTICE_PREFIX: i32 = 8;
+
+const MODE_LAUNCHING: i32 = 6;
+const STOP_CONFIRM_WINDOW: Duration = Duration::from_secs(3);
 
 const DETAIL_CACHE_LIMIT: usize = 6;
 
@@ -143,6 +146,23 @@ struct LoadedCandUi {
     thumb: slint::Image,
 }
 
+struct LiveSession {
+    started: Instant,
+    pgid: Option<i32>,
+    pre_pgid: Option<i32>,
+    prev_last_played: String,
+    cancelled: bool,
+}
+
+#[derive(Clone)]
+struct LaunchOverlay {
+    id: String,
+    is_steam: bool,
+    shown_at: Instant,
+    prefix: String,
+    exe_path: String,
+}
+
 struct AppState {
     library_path: PathBuf,
     settings_path: PathBuf,
@@ -153,7 +173,9 @@ struct AppState {
     categories: Vec<String>,
     selected: usize,
     visible_ids: Vec<String>,
-    live: HashMap<String, Instant>,
+    live: HashMap<String, LiveSession>,
+    launching: Option<LaunchOverlay>,
+    confirm_stop_for: Option<(String, Instant)>,
     protons: Vec<String>,
     tools: ToolPaths,
     fullscreen: bool,
@@ -240,8 +262,8 @@ fn headless_launch(id: &str) -> Result<i32, String> {
         return Ok(0);
     }
     let started = Instant::now();
-    let mut child = spawn(&plan)?;
-    let status = child.wait().map_err(|error| error.to_string())?;
+    let mut spawned = spawn(&plan)?;
+    let status = spawned.child.wait().map_err(|error| error.to_string())?;
     let elapsed = started.elapsed().as_secs();
     if let Some(game) = library.games.iter_mut().find(|game| game.id == id) {
         game.playtime_seconds += elapsed;
@@ -319,6 +341,8 @@ fn run_ui() -> Result<(), String> {
         selected: 0,
         visible_ids: Vec::new(),
         live: HashMap::new(),
+        launching: None,
+        confirm_stop_for: None,
         protons: protons.clone(),
         tools: discover_tools(),
         fullscreen: false,
@@ -351,9 +375,11 @@ fn run_ui() -> Result<(), String> {
             return;
         }
         state.selected = next;
+        state.confirm_stop_for = None;
         let selected = state.selected as i32;
         drop(state);
         if let Some(ui) = ui_weak.upgrade() {
+            ui.set_confirm_stop(false);
             ui.set_selected(selected);
             sync_selection(&ui, &ui_state, true);
         }
@@ -363,9 +389,14 @@ fn run_ui() -> Result<(), String> {
     let ui_weak = ui.as_weak();
     ui.on_pick_filter(move |index| {
         let categories = ui_state.lock().expect("library").categories.clone();
-        ui_state.lock().expect("library").filter = filter_from_index(index, &categories);
-        ui_state.lock().expect("library").selected = 0;
+        {
+            let mut app = ui_state.lock().expect("library");
+            app.filter = filter_from_index(index, &categories);
+            app.selected = 0;
+            app.confirm_stop_for = None;
+        }
         if let Some(ui) = ui_weak.upgrade() {
+            ui.set_confirm_stop(false);
             ui.set_filter_index(index);
             publish(&ui, &ui_state);
         }
@@ -414,6 +445,19 @@ fn run_ui() -> Result<(), String> {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_play(move || play_selected(&ui_weak, &ui_state));
+
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    ui.on_cancel_launch(move || cancel_launch(&ui_weak, &ui_state));
+
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    ui.on_cancel_confirm_stop(move || {
+        ui_state.lock().expect("library").confirm_stop_for = None;
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_confirm_stop(false);
+        }
+    });
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
@@ -593,7 +637,7 @@ fn run_ui() -> Result<(), String> {
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_secs(1), move || {
         if let Some(ui) = timer_ui.upgrade() {
-            sync_tick(&ui, &timer_state.lock().expect("library"));
+            sync_tick(&ui, &mut timer_state.lock().expect("library"));
         }
     });
 
@@ -673,24 +717,25 @@ fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
                     COVER_CACHE.with(|cache| {
                         cache
                             .borrow_mut()
-                            .insert(tile_path, (raw_to_slint_image(raw_px), true));
+                            .insert(tile_path, cached_entry_from_raw(raw_px));
                     });
                     if !previewing {
                         let row_target = {
                             let app = state.lock().expect("library");
                             app.visible_ids.iter().position(|vid| vid == &id).and_then(|row| {
+                                let running = app.live.contains_key(&id);
                                 app.library
                                     .games
                                     .iter()
                                     .find(|g| g.id == id)
                                     .cloned()
-                                    .map(|fresh| (row, row == app.selected, fresh))
+                                    .map(|fresh| (row, row == app.selected, fresh, running))
                             })
                         };
-                        if let Some((row, row_is_sel, fresh_game)) = row_target {
+                        if let Some((row, row_is_sel, fresh_game, running)) = row_target {
                             let cards_model = window.get_cards();
                             if row < cards_model.row_count() {
-                                cards_model.set_row_data(row, card_from(&fresh_game));
+                                cards_model.set_row_data(row, card_from(&fresh_game, running));
                                 if row_is_sel {
                                     window.invoke_sync_shown_card();
                                 }
@@ -764,6 +809,9 @@ fn apply_pad(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, action:
     let Some(ui) = ui.upgrade() else {
         return;
     };
+    if !ui.get_window_focused() {
+        return;
+    }
     match action {
         PadAction::Fullscreen => {
             let mut app = state.lock().expect("library");
@@ -772,7 +820,19 @@ fn apply_pad(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, action:
             drop(app);
             ui.window().set_fullscreen(enabled);
         }
-        PadAction::Back => ui.invoke_close_panel(),
+        PadAction::Back => match ui.get_mode() {
+            MODE_LAUNCHING => {
+                if !ui.get_launching_steam() {
+                    ui.invoke_cancel_launch();
+                }
+            }
+            0 => {
+                if ui.get_confirm_stop() {
+                    ui.invoke_cancel_confirm_stop();
+                }
+            }
+            _ => ui.invoke_close_panel(),
+        },
         PadAction::Left if ui.get_mode() == 0 => ui.invoke_select(ui.get_selected() - 1),
         PadAction::Right if ui.get_mode() == 0 => ui.invoke_select(ui.get_selected() + 1),
         PadAction::Left | PadAction::Right => {}
@@ -782,6 +842,7 @@ fn apply_pad(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, action:
             3 => ui.invoke_close_panel(),
             4 => ui.invoke_save_settings(),
             5 => ui.invoke_save_visuals(),
+            MODE_LAUNCHING => {}
             _ => ui.invoke_play(),
         },
         PadAction::Options => {
@@ -838,11 +899,15 @@ fn publish(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         app.selected = visible.len() - 1;
     }
     app.visible_ids = visible.iter().map(|game| game.id.clone()).collect();
+    let live_ids: HashSet<String> = app.live.keys().cloned().collect();
     let selected = app.selected as i32;
     let filters: Vec<SharedString> = app.categories.iter().map(|name| name.as_str().into()).collect();
     drop(app);
     preload_covers(&visible);
-    let cards: Vec<GameCard> = visible.iter().map(card_from).collect();
+    let cards: Vec<GameCard> = visible
+        .iter()
+        .map(|game| card_from(game, live_ids.contains(&game.id)))
+        .collect();
     ui.set_rail_fade_on(false);
     ui.set_selected(selected);
     ui.set_cards(ModelRc::new(VecModel::from(cards)));
@@ -856,7 +921,7 @@ fn publish(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     sync_selection(ui, state, false);
 }
 
-fn card_from(game: &Game) -> GameCard {
+fn card_from(game: &Game, running: bool) -> GameCard {
     let (cover, has_cover) = cached_cover(&game.cover);
     let initial = game
         .title
@@ -871,6 +936,24 @@ fn card_from(game: &Game) -> GameCard {
         cover,
         has_cover,
         locked: game.is_locked(),
+        running,
+    }
+}
+
+fn refresh_card_running(ui: &MainWindow, state: &AppState, game_id: &str) {
+    let Some(row) = state.visible_ids.iter().position(|vid| vid == game_id) else {
+        return;
+    };
+    let Some(game) = state.library.games.iter().find(|g| g.id == game_id) else {
+        return;
+    };
+    let running = state.live.contains_key(game_id);
+    let cards_model = ui.get_cards();
+    if row < cards_model.row_count() {
+        cards_model.set_row_data(row, card_from(game, running));
+        if row == state.selected {
+            ui.invoke_sync_shown_card();
+        }
     }
 }
 
@@ -896,8 +979,35 @@ fn raw_to_slint_image(raw: RawPixels) -> slint::Image {
     }
 }
 
+type CachedCoverEntry = (slint::Image, bool, Option<IconAccent>);
+
+fn cached_entry_from_raw(raw: RawPixels) -> CachedCoverEntry {
+    let accent = extract_icon_accent(&raw);
+    (raw_to_slint_image(raw), true, accent)
+}
+
+fn apply_play_accent(ui: &MainWindow, accent: Option<IconAccent>) {
+    if let Some(acc) = accent {
+        ui.set_play_bg(slint::Color::from_rgb_u8(acc.bg[0], acc.bg[1], acc.bg[2]));
+        ui.set_play_hover_bg(slint::Color::from_rgb_u8(
+            acc.hover_bg[0],
+            acc.hover_bg[1],
+            acc.hover_bg[2],
+        ));
+        if acc.dark_text {
+            ui.set_play_fg(slint::Color::from_rgb_u8(0x19, 0x19, 0x1b));
+        } else {
+            ui.set_play_fg(slint::Color::from_rgb_u8(0xef, 0xe9, 0xde));
+        }
+    } else {
+        ui.set_play_bg(slint::Color::from_rgb_u8(0xef, 0xe9, 0xde));
+        ui.set_play_hover_bg(slint::Color::from_rgb_u8(0xf7, 0xf4, 0xee));
+        ui.set_play_fg(slint::Color::from_rgb_u8(0x19, 0x19, 0x1b));
+    }
+}
+
 thread_local! {
-    static COVER_CACHE: RefCell<HashMap<String, (slint::Image, bool)>> = RefCell::new(HashMap::new());
+    static COVER_CACHE: RefCell<HashMap<String, CachedCoverEntry>> = RefCell::new(HashMap::new());
     static DETAIL_LRU: RefCell<VecDeque<CachedDetail>> = RefCell::new(VecDeque::new());
     static SHOWN_HERO_KEY: RefCell<Option<String>> = const { RefCell::new(None) };
     static VISUALS_THUMBS: RefCell<[Vec<LoadedCandUi>; 3]> =
@@ -960,29 +1070,38 @@ fn preload_covers(games: &[Game]) {
         let mut map = cache.borrow_mut();
         for (path, pixels) in decoded {
             let entry = if let Some(raw) = pixels {
-                (raw_to_slint_image(raw), true)
+                cached_entry_from_raw(raw)
             } else {
-                load_image(&path)
+                let (img, ok) = load_image(&path);
+                (img, ok, None)
             };
             map.insert(path, entry);
         }
     });
 }
 
-fn cached_cover(path: &str) -> (slint::Image, bool) {
+fn cached_cover_with_accent(path: &str) -> CachedCoverEntry {
     if path.is_empty() {
-        return (slint::Image::default(), false);
+        return (slint::Image::default(), false, None);
     }
     if let Some(entry) = COVER_CACHE.with(|cache| cache.borrow().get(path).cloned()) {
         return entry;
     }
     let entry = load_cover_thumb_rgba(path)
-        .map(|raw| (raw_to_slint_image(raw), true))
-        .unwrap_or_else(|| load_image(path));
+        .map(cached_entry_from_raw)
+        .unwrap_or_else(|| {
+            let (img, ok) = load_image(path);
+            (img, ok, None)
+        });
     COVER_CACHE.with(|cache| {
         cache.borrow_mut().insert(path.to_string(), entry.clone());
     });
     entry
+}
+
+fn cached_cover(path: &str) -> (slint::Image, bool) {
+    let (img, ok, _) = cached_cover_with_accent(path);
+    (img, ok)
 }
 
 fn detail_lru_get(fp: &AssetFingerprint) -> Option<CachedDetail> {
@@ -1056,21 +1175,27 @@ fn apply_cached_detail(ui: &MainWindow, detail: &CachedDetail) {
     set_hero_smooth(ui, &detail.fp.banner, detail.hero.clone(), detail.has_hero);
 }
 
-fn sync_tick(ui: &MainWindow, state: &AppState) {
+fn sync_tick(ui: &MainWindow, state: &mut AppState) {
     let clock = local_clock();
     if ui.get_current_clock().as_str() != clock {
         ui.set_current_clock(clock.into());
     }
+    if let Some((_, armed_at)) = &state.confirm_stop_for {
+        if armed_at.elapsed() >= STOP_CONFIRM_WINDOW {
+            state.confirm_stop_for = None;
+            ui.set_confirm_stop(false);
+        }
+    }
     let Some(id) = state.visible_ids.get(state.selected) else {
         return;
     };
-    let Some(started) = state.live.get(id) else {
+    let Some(session) = state.live.get(id) else {
         return;
     };
     let Some(game) = state.library.games.iter().find(|game| &game.id == id) else {
         return;
     };
-    let live_secs = started.elapsed().as_secs();
+    let live_secs = session.started.elapsed().as_secs();
     ui.set_current_session(format_session(live_secs, true).into());
     ui.set_current_total(format_total(game.playtime_seconds + live_secs).into());
 }
@@ -1080,6 +1205,9 @@ fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game> {
         ui.set_current_title(SharedString::new());
         ui.set_current_locked(false);
         ui.set_current_steam(false);
+        ui.set_current_running(false);
+        ui.set_confirm_stop(false);
+        apply_play_accent(ui, None);
         ui.set_current_session("—".into());
         ui.set_current_total("0 s".into());
         ui.set_current_last_played("—".into());
@@ -1088,7 +1216,15 @@ fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game> {
         return None;
     };
     let game = state.library.games.iter().find(|game| &game.id == id)?.clone();
-    let live = state.live.get(&game.id).map(|start| start.elapsed().as_secs());
+    let live = state
+        .live
+        .get(&game.id)
+        .map(|session| session.started.elapsed().as_secs());
+    let confirming = state
+        .confirm_stop_for
+        .as_ref()
+        .map(|(cid, at)| cid == &game.id && at.elapsed() < STOP_CONFIRM_WINDOW)
+        .unwrap_or(false);
     let session_seconds = live.unwrap_or(game.last_session_seconds);
     let total = game.playtime_seconds + live.unwrap_or(0);
     let genres = if !game.genres.is_empty() {
@@ -1096,9 +1232,13 @@ fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game> {
     } else {
         &game.categories
     };
+    let (_, _, accent) = cached_cover_with_accent(&game.cover);
     ui.set_current_title(game.title.clone().into());
     ui.set_current_locked(game.is_locked());
     ui.set_current_steam(game.kind == GameKind::Steam);
+    ui.set_current_running(live.is_some());
+    ui.set_confirm_stop(live.is_some() && confirming);
+    apply_play_accent(ui, accent);
     ui.set_current_session(format_session(session_seconds, live.is_some()).into());
     ui.set_current_total(format_total(total).into());
     ui.set_current_last_played(format_last_played(&game.last_played, now_unix(), state.lang).into());
@@ -1314,6 +1454,71 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
         };
         id
     };
+
+    // If this game is already running, handle 2-step Stop ("Arrêter" -> "Confirmer ?")
+    let stop_action = {
+        let mut app = state.lock().expect("library");
+        if let Some(session) = app.live.get(&id) {
+            let targets = (session.pgid, session.pre_pgid);
+            let already_armed = app
+                .confirm_stop_for
+                .as_ref()
+                .map(|(cid, at)| cid == &id && at.elapsed() < STOP_CONFIRM_WINDOW)
+                .unwrap_or(false);
+            if already_armed {
+                app.confirm_stop_for = None;
+                Some(Some(targets))
+            } else {
+                app.confirm_stop_for = Some((id.clone(), Instant::now()));
+                Some(None)
+            }
+        } else {
+            app.confirm_stop_for = None;
+            None
+        }
+    };
+
+    if let Some(action) = stop_action {
+        match action {
+            Some((pgid, pre_pgid)) => {
+                window.set_confirm_stop(false);
+                stop_process_group(pgid, pre_pgid);
+            }
+            None => {
+                window.set_confirm_stop(true);
+                let ui_clone = ui.clone();
+                let state_clone = state.clone();
+                let armed_id = id.clone();
+                slint::Timer::single_shot(STOP_CONFIRM_WINDOW, move || {
+                    let expired = {
+                        let mut app = state_clone.lock().expect("library");
+                        if app
+                            .confirm_stop_for
+                            .as_ref()
+                            .map(|(cid, at)| {
+                                cid == &armed_id
+                                    && at.elapsed() >= STOP_CONFIRM_WINDOW.saturating_sub(Duration::from_millis(50))
+                            })
+                            .unwrap_or(false)
+                        {
+                            app.confirm_stop_for = None;
+                            true
+                        } else {
+                            false
+                        }
+                    };
+                    if expired {
+                        if let Some(w) = ui_clone.upgrade() {
+                            w.set_confirm_stop(false);
+                        }
+                    }
+                });
+            }
+        }
+        return;
+    }
+    window.set_confirm_stop(false);
+
     let game = {
         let app = state.lock().expect("library");
         let Some(game) = app.library.games.iter().find(|game| game.id == id).cloned() else {
@@ -1345,26 +1550,51 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
         }
     };
     let tracks = plan.tracks_session;
-    if tracks && state.lock().expect("library").live.contains_key(&id) {
-        return;
-    }
+    let is_steam = game.kind == GameKind::Steam;
     match spawn(&plan) {
-        Ok(mut child) => {
+        Ok(mut spawned) => {
             window.set_notice(0);
+            let shown_at = Instant::now();
+            let overlay = LaunchOverlay {
+                id: id.clone(),
+                is_steam,
+                shown_at,
+                prefix: game.prefix.clone(),
+                exe_path: game.path.clone(),
+            };
             {
                 let mut app = state.lock().expect("library");
+                let prev_last_played = game.last_played.clone();
                 touch_last_played(&mut app.library, &id);
                 if tracks {
-                    app.live.insert(id.clone(), Instant::now());
+                    app.live.insert(
+                        id.clone(),
+                        LiveSession {
+                            started: Instant::now(),
+                            pgid: spawned.pgid,
+                            pre_pgid: spawned.pre_pgid,
+                            prev_last_played,
+                            cancelled: false,
+                        },
+                    );
                 }
+                app.launching = Some(overlay.clone());
                 let _ = save_library(&app.library_path, &app.library);
             }
-            let _ = sync_detail_meta(&window, &state.lock().expect("library"));
+            window.set_launching_title(game.title.clone().into());
+            window.set_launching_steam(is_steam);
+            window.set_mode(MODE_LAUNCHING);
+            {
+                let app = state.lock().expect("library");
+                refresh_card_running(&window, &app, &id);
+                let _ = sync_detail_meta(&window, &app);
+            }
+            spawn_launch_watcher(overlay, ui.clone(), state.clone());
             if tracks {
-                watch_game(child, id, ui.clone(), state.clone());
+                watch_game(spawned.child, id, ui.clone(), state.clone());
             } else {
                 std::thread::spawn(move || {
-                    let _ = child.wait();
+                    let _ = spawned.child.wait();
                 });
             }
         }
@@ -1372,24 +1602,164 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     }
 }
 
+fn cancel_launch(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+    let taken = {
+        let mut app = state.lock().expect("library");
+        let Some(overlay) = app.launching.take() else {
+            return;
+        };
+        let mut kill_targets = None;
+        if !overlay.is_steam {
+            let mut restore_last = None;
+            if let Some(session) = app.live.get_mut(&overlay.id) {
+                session.cancelled = true;
+                kill_targets = Some((session.pgid, session.pre_pgid));
+                restore_last = Some(session.prev_last_played.clone());
+            }
+            if let Some(prev) = restore_last {
+                if let Some(game) = app.library.games.iter_mut().find(|g| g.id == overlay.id) {
+                    game.last_played = prev;
+                }
+                let _ = save_library(&app.library_path, &app.library);
+            }
+        }
+        Some((overlay.id, kill_targets))
+    };
+
+    let Some((id, kill_targets)) = taken else {
+        return;
+    };
+    if let Some((pgid, pre_pgid)) = kill_targets {
+        stop_process_group(pgid, pre_pgid);
+    }
+    if let Some(window) = ui.upgrade() {
+        if window.get_mode() == MODE_LAUNCHING {
+            window.set_mode(0);
+        }
+        let app = state.lock().expect("library");
+        refresh_card_running(&window, &app, &id);
+        let _ = sync_detail_meta(&window, &app);
+    }
+}
+
+fn spawn_launch_watcher(overlay: LaunchOverlay, ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(300));
+        let status = {
+            let app = state.lock().expect("library");
+            let still_active = app
+                .launching
+                .as_ref()
+                .map(|cur| cur.id == overlay.id && cur.shown_at == overlay.shown_at)
+                .unwrap_or(false);
+            if !still_active {
+                return;
+            }
+            let exited_early = !overlay.is_steam && !app.live.contains_key(&overlay.id);
+            exited_early
+        };
+
+        let elapsed = overlay.shown_at.elapsed();
+        if !status && elapsed < Duration::from_millis(1000) {
+            continue;
+        }
+
+        let exe_ready = !status
+            && !overlay.is_steam
+            && is_umu_exe_running(&overlay.prefix, &overlay.exe_path);
+        let max_wait = if overlay.is_steam {
+            Duration::from_millis(3500)
+        } else {
+            Duration::from_secs(20)
+        };
+        let timed_out = elapsed >= max_wait;
+
+        let ui_handle = ui.clone();
+        let state_handle = state.clone();
+        let ov_id = overlay.id.clone();
+        let ov_shown = overlay.shown_at;
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(window) = ui_handle.upgrade() else {
+                return;
+            };
+            let focus_lost = !window.get_window_focused();
+            if !(status || exe_ready || timed_out || focus_lost) {
+                return;
+            }
+            let should_close = {
+                let mut app = state_handle.lock().expect("library");
+                if app
+                    .launching
+                    .as_ref()
+                    .map(|cur| cur.id == ov_id && cur.shown_at == ov_shown)
+                    .unwrap_or(false)
+                {
+                    app.launching = None;
+                    true
+                } else {
+                    false
+                }
+            };
+            if should_close {
+                if window.get_mode() == MODE_LAUNCHING {
+                    window.set_mode(0);
+                }
+                let app = state_handle.lock().expect("library");
+                refresh_card_running(&window, &app, &ov_id);
+                let _ = sync_detail_meta(&window, &app);
+            }
+        });
+        if status || exe_ready || timed_out {
+            return;
+        }
+    });
+}
+
 fn watch_game(mut child: std::process::Child, id: String, ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
     std::thread::spawn(move || {
         let _ = child.wait();
         let _ = slint::invoke_from_event_loop(move || {
-            let mut app = state.lock().expect("library");
-            let Some(started) = app.live.remove(&id) else {
-                return;
-            };
-            let elapsed = started.elapsed().as_secs();
-            if let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) {
-                game.playtime_seconds += elapsed;
-                game.last_session_seconds = elapsed;
-                game.last_played = now_stamp();
+            let mut close_launch_screen = false;
+            {
+                let mut app = state.lock().expect("library");
+                if app
+                    .confirm_stop_for
+                    .as_ref()
+                    .map(|(cid, _)| cid == &id)
+                    .unwrap_or(false)
+                {
+                    app.confirm_stop_for = None;
+                }
+                if app
+                    .launching
+                    .as_ref()
+                    .map(|cur| cur.id == id)
+                    .unwrap_or(false)
+                {
+                    app.launching = None;
+                    close_launch_screen = true;
+                }
+                let Some(session) = app.live.remove(&id) else {
+                    return;
+                };
+                if !session.cancelled {
+                    let elapsed = session.started.elapsed().as_secs();
+                    if let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) {
+                        game.playtime_seconds += elapsed;
+                        game.last_session_seconds = elapsed;
+                        game.last_played = now_stamp();
+                    }
+                    let _ = save_library(&app.library_path, &app.library);
+                }
             }
-            let _ = save_library(&app.library_path, &app.library);
-            drop(app);
             if let Some(window) = ui.upgrade() {
-                let _ = sync_detail_meta(&window, &state.lock().expect("library"));
+                window.set_confirm_stop(false);
+                if close_launch_screen && window.get_mode() == MODE_LAUNCHING {
+                    window.set_mode(0);
+                }
+                let app = state.lock().expect("library");
+                refresh_card_running(&window, &app, &id);
+                let _ = sync_detail_meta(&window, &app);
             }
         });
     });
@@ -1534,6 +1904,7 @@ fn purge_visuals_ram(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         cover: slint::Image::default(),
         has_cover: false,
         locked: false,
+        running: false,
     });
 }
 
@@ -1591,10 +1962,12 @@ fn open_add_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         cover: slint::Image::default(),
         has_cover: false,
         locked: false,
+        running: false,
     });
     ui.set_draft_stage(true);
     ui.set_current_title(placeholder.into());
     ui.set_current_has_logo(false);
+    apply_play_accent(ui, None);
     set_hero_smooth(ui, "__draft_empty__", slint::Image::default(), false);
     ui.set_notice(0);
     ui.set_mode(2);
@@ -1788,16 +2161,17 @@ fn apply_stage_preview_image(
                 let row_opt = {
                     let app = state.lock().expect("library");
                     app.visible_ids.iter().position(|vid| vid == &gid).and_then(|row| {
+                        let running = app.live.contains_key(&gid);
                         app.library
                             .games
                             .iter()
                             .find(|g| g.id == gid)
                             .cloned()
-                            .map(|g| (row, row == app.selected, g))
+                            .map(|g| (row, row == app.selected, g, running))
                     })
                 };
-                if let Some((row, is_sel, game)) = row_opt {
-                    let mut card = card_from(&game);
+                if let Some((row, is_sel, game, running)) = row_opt {
+                    let mut card = card_from(&game, running);
                     card.cover = image;
                     card.has_cover = true;
                     let model = ui.get_cards();
@@ -1832,6 +2206,7 @@ fn apply_stage_preview_clear(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slot
 
     match slot {
         0 => {
+            apply_play_accent(ui, None);
             if is_add {
                 let mut card = ui.get_draft_card();
                 card.cover = slint::Image::default();
@@ -1841,17 +2216,18 @@ fn apply_stage_preview_clear(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slot
                 let row_opt = {
                     let app = state.lock().expect("library");
                     app.visible_ids.iter().position(|vid| vid == &gid).and_then(|row| {
+                        let running = app.live.contains_key(&gid);
                         app.library
                             .games
                             .iter()
                             .find(|g| g.id == gid)
                             .cloned()
-                            .map(|g| (row, row == app.selected, g))
+                            .map(|g| (row, row == app.selected, g, running))
                     })
                 };
-                if let Some((row, is_sel, mut game)) = row_opt {
+                if let Some((row, is_sel, mut game, running)) = row_opt {
                     game.cover.clear();
-                    let card = card_from(&game);
+                    let card = card_from(&game, running);
                     let model = ui.get_cards();
                     if row < model.row_count() {
                         model.set_row_data(row, card);
@@ -1899,6 +2275,7 @@ fn trigger_hd_preview(ui_weak: slint::Weak<MainWindow>, state: Arc<Mutex<AppStat
             PreparedArt::Banner { stage_rgb, .. } => stage_rgb.clone(),
             PreparedArt::Logo(raw) => raw.clone(),
         };
+        let tile_accent = (slot == 0).then(|| extract_icon_accent(&stage_raw)).flatten();
         let key = cand.key.clone();
         {
             let mut app = state.lock().expect("library");
@@ -1920,6 +2297,9 @@ fn trigger_hd_preview(ui_weak: slint::Weak<MainWindow>, state: Arc<Mutex<AppStat
                     && app.vis_async.preview_gen[slot].load(Ordering::SeqCst) == gen_id
             };
             if still_valid {
+                if slot == 0 {
+                    apply_play_accent(&window, tile_accent);
+                }
                 apply_stage_preview_image(&window, &state, slot, &key, raw_to_slint_image(stage_raw));
             }
         });
@@ -2349,7 +2729,7 @@ fn spawn_deferred_saves(
                     COVER_CACHE.with(|cache| {
                         cache
                             .borrow_mut()
-                            .insert(tpath, (raw_to_slint_image(raw), true));
+                            .insert(tpath, cached_entry_from_raw(raw));
                     });
                 }
                 if !matches!(window.get_mode(), 2 | 5) {
@@ -2512,10 +2892,10 @@ fn run_tool(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, tool: Pr
     };
     let plan = plan_tool(&game, &proton, &state.lock().expect("library").tools, tool);
     match spawn(&plan) {
-        Ok(mut child) => {
+        Ok(mut spawned) => {
             window.set_notice(0);
             std::thread::spawn(move || {
-                let _ = child.wait();
+                let _ = spawned.child.wait();
             });
         }
         Err(_) => window.set_notice(NOTICE_START),
@@ -2582,6 +2962,7 @@ mod tests {
             cover: slint::Image::from_rgb8(buf),
             has_cover: true,
             locked: false,
+            running: false,
         }
     }
 
@@ -2865,6 +3246,7 @@ mod tests {
             cover: slint::Image::default(),
             has_cover: false,
             locked: false,
+            running: false,
         });
         ui.set_draft_stage(true);
         ui.set_mode(2);
@@ -3057,5 +3439,96 @@ mod tests {
         advance_ms(250);
         assert!(!ui.get_show_rail_left());
         assert!(!ui.get_show_rail_right());
+
+        // 15. Launch screen (`mode == 6`), Escape cancel, Stop confirm cancel, and window focus tracking.
+        ui.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+        assert!(ui.get_window_focused());
+
+        let cancel_count = std::rc::Rc::new(std::cell::Cell::new(0usize));
+        let cancel_seen = cancel_count.clone();
+        ui.on_cancel_launch(move || {
+            cancel_seen.set(cancel_seen.get() + 1);
+        });
+
+        assert!((ui.get_launch_t() - 0.0).abs() < 0.01);
+        ui.set_launching_title("Hades II".into());
+        ui.set_launching_steam(false);
+        ui.set_mode(MODE_LAUNCHING);
+        advance_ms(120);
+        let mid_in = ui.get_launch_t();
+        assert!(
+            mid_in > 0.25 && mid_in < 0.97,
+            "expected mid-flight launch-t on entry, got {mid_in}"
+        );
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+
+        advance_ms(340);
+        assert!(
+            ui.get_launch_t() > 0.99,
+            "expected launch-t settled near 1.0, got {}",
+            ui.get_launch_t()
+        );
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+
+        let esc: SharedString = slint::platform::Key::Escape.into();
+        ui.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: esc.clone() });
+        ui.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: esc.clone() });
+        assert_eq!(cancel_count.get(), 1);
+
+        // Steam launch screen hides Cancel and ignores Escape cancel.
+        ui.set_launching_steam(true);
+        ui.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: esc.clone() });
+        ui.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: esc.clone() });
+        assert_eq!(cancel_count.get(), 1);
+
+        // Returning to library (`mode == 0`) animates `launch-t` smoothly back to `0.0`
+        // and with `confirm-stop` armed, Escape clears confirmation.
+        let stop_cancel_seen = std::rc::Rc::new(std::cell::Cell::new(false));
+        let stop_cancel_clone = stop_cancel_seen.clone();
+        let ui_weak_stop = ui.as_weak();
+        ui.on_cancel_confirm_stop(move || {
+            stop_cancel_clone.set(true);
+            if let Some(w) = ui_weak_stop.upgrade() {
+                w.set_confirm_stop(false);
+            }
+        });
+        ui.set_mode(0);
+        advance_ms(120);
+        let mid_out = ui.get_launch_t();
+        assert!(
+            mid_out > 0.03 && mid_out < 0.75,
+            "expected mid-flight launch-t on exit, got {mid_out}"
+        );
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+        advance_ms(340);
+        assert!(
+            ui.get_launch_t() < 0.01,
+            "expected launch-t returned to 0.0, got {}",
+            ui.get_launch_t()
+        );
+        ui.set_current_running(true);
+        ui.set_confirm_stop(true);
+        ui.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: esc.clone() });
+        ui.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: esc });
+        assert!(stop_cancel_seen.get());
+        assert!(!ui.get_confirm_stop());
+
+        // Losing OS window focus updates `window_focused` immediately so background gamepad input is ignored.
+        ui.window().dispatch_event(WindowEvent::WindowActiveChanged(false));
+        assert!(!ui.get_window_focused());
+        ui.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+        assert!(ui.get_window_focused());
     }
 }

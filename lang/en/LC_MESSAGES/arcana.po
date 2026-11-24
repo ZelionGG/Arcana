@@ -168,3 +168,16 @@ msgstr "No artwork found for this filter."
 
 msgid "Add a SteamGridDB API key in Settings (⚙) to unlock this source."
 msgstr "Add a SteamGridDB API key in Settings (⚙) to unlock this source."
+
+msgid "Stop"
+msgstr "Stop"
+
+msgid "Confirm?"
+msgstr "Confirm?"
+
+msgid "Launching {}…"
+msgstr "Launching {}…"
+
+msgid "Cancel launch"
+msgstr "Cancel launch"
+

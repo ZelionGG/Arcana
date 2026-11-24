@@ -7,6 +7,7 @@ export struct GameCard {
     cover: image,
     has-cover: bool,
     locked: bool,
+    running: bool,
 }
 
 export struct ArtItem {
@@ -47,6 +48,24 @@ component CardFace inherits Rectangle {
             font-weight: 500;
             horizontal-alignment: center;
             vertical-alignment: center;
+        }
+    }
+    if root.card.running && !root.card.locked: Rectangle {
+        x: parent.width - self.width - 8px;
+        y: 8px;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: #0f0f10bf;
+        border-width: 1px;
+        border-color: #ffffff26;
+        Rectangle {
+            x: 3px;
+            y: 3px;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: #4ade80;
         }
     }
 }
@@ -102,6 +121,115 @@ component StageButton inherits Rectangle {
     touch := TouchArea {
         enabled: root.enabled;
         clicked => { root.clicked(); }
+    }
+}
+
+component PrimaryStageButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> running: false;
+    in property <bool> confirming: false;
+    in property <color> bg: #efe9de;
+    in property <color> hover-bg: #f7f4ee;
+    in property <color> fg: #19191b;
+    callback clicked();
+
+    property <color> active-bg: root.running
+        ? (root.confirming
+            ? (touch.has-hover ? #e03535 : #cf2a2a)
+            : (touch.has-hover ? #d64545 : #c43838))
+        : (touch.has-hover && root.enabled ? root.hover-bg : root.bg);
+    property <color> active-fg: root.running ? #efe9de : root.fg;
+
+    height: 40px;
+    min-width: 120px;
+    border-radius: 20px;
+    border-width: root.running ? (root.confirming ? 1.5px : 1px) : 0px;
+    border-color: root.confirming ? #efe9debf : #ffffff24;
+    opacity: root.enabled ? 1 : 0.45;
+    background: self.active-bg;
+    animate background, border-color { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 22px;
+        spacing: 8px;
+        alignment: center;
+        Path {
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            fill: root.active-fg;
+            commands: root.running ? "M6.5 6.5 H17.5 V17.5 H6.5 Z" : "M7.5 5 L19 12 L7.5 19 Z";
+        }
+        Text {
+            text: root.label;
+            color: root.active-fg;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+component LaunchSpinner inherits Rectangle {
+    in property <color> accent: #efe9de;
+    width: 44px;
+    height: 44px;
+    background: #00000000;
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: 22px;
+        border-width: 3px;
+        border-color: #efe9de22;
+        background: #00000000;
+    }
+
+    arc := Path {
+        private property <float> cx: 50;
+        private property <float> cy: 50;
+        private property <float> r: 46.5;
+        private property <float> turn: mod(animation-tick(), 1.8s) / 1.8s;
+        private property <float> span: 0.22 + 0.48 * abs(sin(360deg * animation-tick() / 1.4s));
+
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: #00000000;
+        stroke: root.accent;
+        stroke-width: 3px;
+        stroke-line-cap: round;
+
+        MoveTo {
+            x: arc.cx - arc.r * sin(-(arc.turn - 0.001) * 360deg);
+            y: arc.cy - arc.r * cos(-(arc.turn - 0.001) * 360deg);
+        }
+        LineTo {
+            x: arc.cx - arc.r * sin(-arc.turn * 360deg);
+            y: arc.cy - arc.r * cos(-arc.turn * 360deg);
+        }
+        ArcTo {
+            radius-x: arc.r;
+            radius-y: arc.r;
+            x: arc.cx - arc.r * sin(-(arc.turn + arc.span) * 360deg);
+            y: arc.cy - arc.r * cos(-(arc.turn + arc.span) * 360deg);
+            sweep: true;
+            large-arc: arc.span > 0.5;
+        }
     }
 }
 
@@ -320,6 +448,14 @@ export component MainWindow inherits Window {
     in-out property <string> current-title: "";
     in-out property <bool> current-locked: false;
     in-out property <bool> current-steam: false;
+    in-out property <bool> current-running: false;
+    in-out property <bool> confirm-stop: false;
+    in-out property <color> play-bg: #efe9de;
+    in-out property <color> play-hover-bg: #f7f4ee;
+    in-out property <color> play-fg: #19191b;
+    in-out property <string> launching-title: "";
+    in-out property <bool> launching-steam: false;
+    out property <bool> window-focused: keys.has-focus;
     in-out property <string> current-session: "—";
     in-out property <string> current-total: "0 s";
     in-out property <string> current-last-played: "—";
@@ -374,6 +510,8 @@ export component MainWindow inherits Window {
     callback pick-art-item(int);
     callback pick-local-art();
     callback play();
+    callback cancel-launch();
+    callback cancel-confirm-stop();
     callback create-shortcut();
     callback winecfg();
     callback winetricks();
@@ -450,6 +588,25 @@ export component MainWindow inherits Window {
     property <length> curr-hero-h: root.curr-panoramic
         ? clamp(root.shots-y + root.shot-h * 0.78, root.height * 0.88, root.height)
         : root.height;
+    out property <float> launch-t: root.mode == 6 ? 1.0 : 0.0;
+    property <bool> show-library-ui: root.launch-t < 0.995;
+    property <float> ui-alpha: clamp(1.0 - root.launch-t * 1.45, 0.0, 1.0);
+    property <length> top-drift: -20px * root.launch-t;
+    property <length> bottom-drift: 18px * root.launch-t;
+    property <float> loader-alpha: clamp((root.launch-t - 0.32) / 0.68, 0.0, 1.0);
+    property <length> loader-rise: (1.0 - root.loader-alpha) * 16px;
+    property <length> rest-logo-box-w: root.height >= 920px ? 420px : 380px;
+    property <length> rest-logo-box-h: root.height >= 920px ? 168px : 144px;
+    property <length> rest-logo-w: root.current-logo.width > 0 && root.current-logo.height > 0
+        ? min(root.rest-logo-box-w, root.rest-logo-box-h * root.current-logo.width / root.current-logo.height)
+        : root.rest-logo-box-w;
+    property <length> rest-logo-h: root.current-logo.width > 0 && root.current-logo.height > 0
+        ? min(root.rest-logo-box-h, root.rest-logo-box-w * root.current-logo.height / root.current-logo.width)
+        : root.rest-logo-box-h;
+    property <length> center-logo-w: min(root.width - 96px, root.rest-logo-w * 1.15);
+    property <length> center-logo-h: root.rest-logo-w > 0px
+        ? (root.rest-logo-h * (root.center-logo-w / root.rest-logo-w))
+        : (root.rest-logo-h * 1.15);
     animate rail-shift {
         duration: root.scrolling ? 150ms : 360ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
@@ -464,6 +621,10 @@ export component MainWindow inherits Window {
         duration: 280ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
         enabled: root.hero-fade-on;
+    }
+    animate launch-t {
+        duration: 420ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     function restart-active-fade() {
@@ -562,12 +723,12 @@ export component MainWindow inherits Window {
             root.tracked-selected = root.selected;
         } else {
             root.has-prev-active = false;
-            root.shown-card = { id: "", title: "", initial: "", has-cover: false, locked: false };
+            root.shown-card = { id: "", title: "", initial: "", has-cover: false, locked: false, running: false };
         }
     }
 
     changed mode => {
-        if (root.mode == 0) {
+        if (root.mode == 0 || root.mode == 6) {
             keys.focus();
         }
     }
@@ -582,8 +743,16 @@ export component MainWindow inherits Window {
             if event.text == Key.F11 {
                 root.toggle-fullscreen();
                 accept
+            } else if event.text == Key.Escape && root.mode == 6 {
+                if !root.launching-steam {
+                    root.cancel-launch();
+                }
+                accept
             } else if event.text == Key.Escape && root.mode != 0 {
                 root.close-panel();
+                accept
+            } else if event.text == Key.Escape && root.mode == 0 && root.confirm-stop {
+                root.cancel-confirm-stop();
                 accept
             } else {
                 reject
@@ -631,13 +800,14 @@ export component MainWindow inherits Window {
         height: 100%;
         background: #0f0f10;
         opacity: root.current-has-hero ? 1.0 : (1.0 - root.hero-fade);
+        clip: true;
 
         Image {
-            x: 0px;
-            y: 0px;
+            x: -parent.width * 0.02 * root.launch-t;
+            y: -root.prev-hero-h * 0.02 * root.launch-t;
             source: root.prev-hero;
-            width: 100%;
-            height: root.prev-hero-h;
+            width: parent.width * (1.0 + 0.04 * root.launch-t);
+            height: root.prev-hero-h * (1.0 + 0.04 * root.launch-t);
             image-fit: cover;
             image-rendering: smooth;
         }
@@ -658,13 +828,14 @@ export component MainWindow inherits Window {
         height: 100%;
         background: #0f0f10;
         opacity: root.hero-fade;
+        clip: true;
 
         Image {
-            x: 0px;
-            y: 0px;
+            x: -parent.width * 0.02 * root.launch-t;
+            y: -root.curr-hero-h * 0.02 * root.launch-t;
             source: root.current-hero;
-            width: 100%;
-            height: root.curr-hero-h;
+            width: parent.width * (1.0 + 0.04 * root.launch-t);
+            height: root.curr-hero-h * (1.0 + 0.04 * root.launch-t);
             image-fit: cover;
             image-rendering: smooth;
         }
@@ -680,9 +851,11 @@ export component MainWindow inherits Window {
 
     Rectangle {
         x: 0px;
-        y: 0px;
+        y: root.top-drift;
         width: 100%;
         height: 128px;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
         background: @linear-gradient(180deg, #0b0c0fc8 0%, #0b0c0f00 100%);
     }
 
@@ -691,9 +864,11 @@ export component MainWindow inherits Window {
         property <length> grow: self.hovered ? 4px : 0px;
         animate grow { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
         x: 32px;
-        y: root.tile-top;
+        y: root.tile-top + root.top-drift;
         width: root.tile;
         height: root.tile;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
         background: #00000000;
 
         Rectangle {
@@ -716,7 +891,10 @@ export component MainWindow inherits Window {
                 vertical-alignment: center;
             }
         }
-        add-touch := TouchArea { clicked => { root.request-add(); } }
+        add-touch := TouchArea {
+            enabled: root.mode == 0;
+            clicked => { root.request-add(); }
+        }
     }
 
     if root.cards.length == 0 && !root.draft-stage: VerticalLayout {
@@ -724,6 +902,8 @@ export component MainWindow inherits Window {
         width: 100%;
         height: self.preferred-height;
         spacing: 8px;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
         Text {
             text: @tr("No games yet");
             color: root.ink;
@@ -739,7 +919,7 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.cards.length > 0 && !root.draft-stage: TouchArea {
+    if root.mode == 0 && root.cards.length > 0 && !root.draft-stage: TouchArea {
         x: root.focus-x;
         y: root.shelf-y;
         width: parent.width - self.x;
@@ -753,9 +933,11 @@ export component MainWindow inherits Window {
             : root.cards[clamp(root.selected, 0, root.cards.length - 1)];
         property <length> arrive-inset: (1.0 - root.active-fade) * 3.5px;
         x: root.focus-x;
-        y: root.tile-top;
+        y: root.tile-top + root.top-drift;
         width: root.sel-outer;
         height: root.sel-outer;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
         border-radius: 20px;
         border-width: 2.5px;
         border-color: #ffffff;
@@ -800,10 +982,11 @@ export component MainWindow inherits Window {
 
     if root.cards.length > 1: rail := Rectangle {
         x: root.rail-x - root.rail-pad-left;
-        y: root.shelf-y;
+        y: root.shelf-y + root.top-drift;
         width: max(0px, parent.width - 32px + root.rail-pad-right - self.x);
         height: root.shelf-h;
-        opacity: root.draft-stage ? 0.22 : 1.0;
+        visible: root.show-library-ui;
+        opacity: (root.draft-stage ? 0.22 : 1.0) * root.ui-alpha;
         clip: true;
         for card[index] in root.cards: card-slot := Rectangle {
             property <bool> picked: index == root.selected;
@@ -873,7 +1056,7 @@ export component MainWindow inherits Window {
                 }
             }
             card-touch := TouchArea {
-                enabled: card-slot.in-rail;
+                enabled: root.mode == 0 && card-slot.in-rail;
                 clicked => {
                     root.scrolling = false;
                     root.scroll-target = 0px;
@@ -895,32 +1078,34 @@ export component MainWindow inherits Window {
 
     if root.cards.length > 1: RailArrow {
         x: root.rail-x + 4px;
-        y: root.tile-top + (root.tile - self.height) / 2;
+        y: root.tile-top + (root.tile - self.height) / 2 + root.top-drift;
         left-dir: true;
-        shown: root.show-rail-left;
+        shown: root.show-rail-left && root.show-library-ui;
         interactive: root.mode == 0 && !root.draft-stage;
         fade-on: root.rail-fade-on;
-        stage-scale: root.draft-stage ? 0.22 : 1.0;
+        stage-scale: (root.draft-stage ? 0.22 : 1.0) * root.ui-alpha;
         clicked => { root.step-rail(-1); }
         scrolled(event) => { return root.handle-row-scroll(event); }
     }
 
     if root.cards.length > 1: RailArrow {
         x: parent.width - 32px - self.width;
-        y: root.tile-top + (root.tile - self.height) / 2;
+        y: root.tile-top + (root.tile - self.height) / 2 + root.top-drift;
         left-dir: false;
-        shown: root.show-rail-right;
+        shown: root.show-rail-right && root.show-library-ui;
         interactive: root.mode == 0 && !root.draft-stage;
         fade-on: root.rail-fade-on;
-        stage-scale: root.draft-stage ? 0.22 : 1.0;
+        stage-scale: (root.draft-stage ? 0.22 : 1.0) * root.ui-alpha;
         clicked => { root.step-rail(1); }
         scrolled(event) => { return root.handle-row-scroll(event); }
     }
 
     if root.cards.length > 0 || root.draft-stage: Text {
         x: root.rail-x;
-        y: root.tile-top + root.tile + 12px;
+        y: root.tile-top + root.tile + 12px + root.top-drift;
         width: parent.width - self.x - 32px;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
         text: (!root.draft-stage && root.previewing-hover) ? root.hovered-title : root.current-title;
         color: (!root.draft-stage && root.previewing-hover) ? root.secondary : root.ink;
         font-size: 15px;
@@ -930,50 +1115,54 @@ export component MainWindow inherits Window {
 
     HorizontalLayout {
         x: 0px;
-        y: 16px;
+        y: 16px + root.top-drift;
         width: 100%;
         height: 28px;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
         alignment: center;
         spacing: 8px;
         Keycap {
             y: 4px;
             label: "Q";
-            interactive: true;
+            interactive: root.mode == 0;
             clicked => { root.step-filter(-1); }
         }
         Chip {
             label: @tr("All");
             active: root.filter-index == 0;
-            clicked => { root.pick-filter(0); }
+            clicked => { if (root.mode == 0) { root.pick-filter(0); } }
         }
         Chip {
             label: @tr("Hidden");
             active: root.filter-index == 1;
-            clicked => { root.pick-filter(1); }
+            clicked => { if (root.mode == 0) { root.pick-filter(1); } }
         }
         Chip {
             label: @tr("Uncategorized");
             active: root.filter-index == 2;
-            clicked => { root.pick-filter(2); }
+            clicked => { if (root.mode == 0) { root.pick-filter(2); } }
         }
         for name[index] in root.extra-filters: Chip {
             label: name;
             active: root.filter-index == index + 3;
-            clicked => { root.pick-filter(index + 3); }
+            clicked => { if (root.mode == 0) { root.pick-filter(index + 3); } }
         }
         Keycap {
             y: 4px;
             label: "E";
-            interactive: true;
+            interactive: root.mode == 0;
             clicked => { root.step-filter(1); }
         }
     }
 
     settings-btn := Rectangle {
         x: 32px;
-        y: 14px;
+        y: 14px + root.top-drift;
         width: 32px;
         height: 32px;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
         border-radius: 16px;
         background: settings-touch.has-hover ? #efe9de1f : #00000000;
         animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
@@ -990,6 +1179,7 @@ export component MainWindow inherits Window {
             commands: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z";
         }
         settings-touch := TouchArea {
+            enabled: root.mode == 0;
             mouse-cursor: pointer;
             clicked => { root.request-settings(); }
         }
@@ -997,55 +1187,44 @@ export component MainWindow inherits Window {
 
     if root.current-clock != "": Text {
         x: parent.width - self.width - 32px;
-        y: 16px;
+        y: 16px + root.top-drift;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
         text: root.current-clock;
         color: root.ink;
         font-size: 22px;
         font-weight: 500;
     }
 
-    if root.cards.length > 0 || root.draft-stage: left-stage := VerticalLayout {
+    stage-controls := VerticalLayout {
         x: 32px;
-        y: root.stage-bottom - self.height;
+        y: root.stage-bottom - self.height + root.bottom-drift;
         width: 620px;
         height: self.preferred-height;
         spacing: 16px;
+        visible: root.show-library-ui && !root.draft-stage && root.cards.length > 0;
+        opacity: root.ui-alpha;
 
-        if root.current-has-logo: Rectangle {
-            width: root.height >= 920px ? 420px : 380px;
-            height: root.height >= 920px ? 168px : 144px;
-            background: #00000000;
-            Image {
-                width: 100%;
-                height: 100%;
-                source: root.current-logo;
-                image-fit: contain;
-                horizontal-alignment: left;
-                vertical-alignment: bottom;
-            }
-        }
-
-        if !root.current-has-logo: Text {
-            text: root.current-title;
-            color: root.ink;
-            font-size: 28px;
-            font-weight: 500;
-            overflow: elide;
-        }
-
-        if !root.draft-stage: HorizontalLayout {
+        HorizontalLayout {
             spacing: 12px;
             alignment: start;
-            StageButton {
-                label: @tr("Play");
-                enabled: !root.current-locked;
-                clicked => { root.play(); }
+            PrimaryStageButton {
+                label: root.current-running
+                    ? (root.confirm-stop ? @tr("Confirm?") : @tr("Stop"))
+                    : @tr("Play");
+                enabled: root.current-running || !root.current-locked;
+                running: root.current-running;
+                confirming: root.confirm-stop;
+                bg: root.play-bg;
+                hover-bg: root.play-hover-bg;
+                fg: root.play-fg;
+                clicked => { if (root.mode == 0) { root.play(); } }
             }
             StageButton {
                 label: @tr("Options");
-                clicked => { root.request-options(); }
+                clicked => { if (root.mode == 0) { root.request-options(); } }
             }
-            if root.current-locked: Text {
+            if root.current-locked && !root.current-running: Text {
                 text: @tr("Locked");
                 color: #e0b48a;
                 font-size: 13px;
@@ -1054,7 +1233,7 @@ export component MainWindow inherits Window {
             }
         }
 
-        if !root.draft-stage: HorizontalLayout {
+        HorizontalLayout {
             spacing: 28px;
             alignment: start;
             VerticalLayout {
@@ -1079,7 +1258,7 @@ export component MainWindow inherits Window {
             }
         }
 
-        if !root.draft-stage && root.current-genres.length > 0: HorizontalLayout {
+        if root.current-genres.length > 0: HorizontalLayout {
             height: 24px;
             spacing: 8px;
             alignment: start;
@@ -1106,9 +1285,11 @@ export component MainWindow inherits Window {
 
     if root.has-shots: Rectangle {
         x: 32px;
-        y: root.shots-y;
+        y: root.shots-y + root.bottom-drift;
         width: parent.width - 64px;
         height: root.shot-h;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
         background: #00000000;
         for shot[index] in root.current-shots: Rectangle {
             x: index * (root.shot-w + root.shot-gap);
@@ -1125,6 +1306,7 @@ export component MainWindow inherits Window {
                 image-fit: cover;
             }
             shot-touch := TouchArea {
+                enabled: root.mode == 0;
                 mouse-cursor: pointer;
                 clicked => { root.open-shot(index); }
             }
@@ -1133,17 +1315,21 @@ export component MainWindow inherits Window {
 
     Rectangle {
         x: 0px;
-        y: parent.height - self.height;
+        y: parent.height - self.height + root.bottom-drift;
         width: 100%;
         height: 48px;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
         background: @linear-gradient(180deg, #0b0c0f00 0%, #0b0c0f66 100%);
     }
 
     HorizontalLayout {
         x: 32px;
-        y: parent.height - 32px;
+        y: parent.height - 32px + root.bottom-drift;
         width: self.preferred-width;
         height: 20px;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
         spacing: 8px;
         alignment: start;
         Keycap { label: "←"; }
@@ -1156,9 +1342,11 @@ export component MainWindow inherits Window {
 
     HorizontalLayout {
         x: parent.width - self.width - 32px;
-        y: parent.height - 32px;
+        y: parent.height - 32px + root.bottom-drift;
         width: self.preferred-width;
         height: 20px;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
         spacing: 8px;
         alignment: end;
         Keycap { label: "V"; }
@@ -1168,7 +1356,107 @@ export component MainWindow inherits Window {
         Text { text: @tr("Options"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
         Rectangle { width: 12px; }
         Keycap { label: @tr("Enter"); }
-        Text { text: @tr("Play"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+        Text {
+            text: root.current-running
+                ? (root.confirm-stop ? @tr("Confirm?") : @tr("Stop"))
+                : @tr("Play");
+            color: root.secondary;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+
+    launch-veil := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        visible: root.launch-t > 0.005;
+        opacity: root.launch-t;
+        background: root.current-has-hero ? #0b0c0fb8 : #0f0f10eb;
+        backdrop-blur: root.current-has-hero ? 18px : 0px;
+        TouchArea { enabled: root.mode == 6; }
+    }
+
+    launch-loader := VerticalLayout {
+        property <length> brand-h: root.current-has-logo ? root.center-logo-h : 40px;
+        property <length> block-top: (parent.height - (self.brand-h + 24px + self.preferred-height)) / 2;
+        x: (parent.width - self.width) / 2;
+        y: self.block-top + self.brand-h + 24px + root.loader-rise;
+        width: min(640px, parent.width - 64px);
+        height: self.preferred-height;
+        spacing: 24px;
+        alignment: center;
+        visible: root.loader-alpha > 0.005;
+        opacity: root.loader-alpha;
+
+        HorizontalLayout {
+            alignment: center;
+            LaunchSpinner {
+                accent: root.play-bg;
+            }
+        }
+
+        Text {
+            text: @tr("Launching {}…", root.launching-title);
+            color: root.secondary;
+            font-size: 16px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        if !root.launching-steam: HorizontalLayout {
+            alignment: center;
+            StageButton {
+                label: @tr("Cancel launch");
+                clicked => { if (root.mode == 6) { root.cancel-launch(); } }
+            }
+        }
+    }
+
+    if root.cards.length > 0 || root.draft-stage: floating-brand := Rectangle {
+        property <length> rest-bottom: root.stage-bottom
+            - (root.draft-stage ? 0px : (stage-controls.preferred-height + 16px));
+        property <length> brand-center-h: root.current-has-logo ? root.center-logo-h : 40px;
+        property <length> center-top: (parent.height - (self.brand-center-h + 24px + launch-loader.preferred-height)) / 2;
+
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #00000000;
+
+        if root.current-has-logo: Image {
+            property <length> rx: 32px;
+            property <length> ry: floating-brand.rest-bottom - root.rest-logo-h;
+            property <length> cx: (parent.width - root.center-logo-w) / 2;
+            property <length> cy: floating-brand.center-top;
+            x: self.rx + (self.cx - self.rx) * root.launch-t;
+            y: self.ry + (self.cy - self.ry) * root.launch-t;
+            width: root.rest-logo-w + (root.center-logo-w - root.rest-logo-w) * root.launch-t;
+            height: root.rest-logo-h + (root.center-logo-h - root.rest-logo-h) * root.launch-t;
+            source: root.current-logo;
+            image-fit: contain;
+        }
+
+        if !root.current-has-logo: Text {
+            property <length> max-w: 620px + (parent.width - 64px - 620px) * root.launch-t;
+            property <length> nat-w: min(self.max-w, self.preferred-width);
+            property <length> rx: 32px;
+            property <length> ry: floating-brand.rest-bottom - self.preferred-height;
+            property <length> cx: (parent.width - self.nat-w) / 2;
+            property <length> cy: floating-brand.center-top;
+            x: self.rx + (self.cx - self.rx) * root.launch-t;
+            y: self.ry + (self.cy - self.ry) * root.launch-t;
+            width: self.nat-w;
+            height: self.preferred-height;
+            text: root.mode == 6 && root.launching-title != "" ? root.launching-title : root.current-title;
+            color: root.ink;
+            font-size: 28px + 4px * root.launch-t;
+            font-weight: 500;
+            overflow: elide;
+        }
     }
 
     if root.mode == 1 || root.mode == 3 || root.mode == 4: Rectangle {

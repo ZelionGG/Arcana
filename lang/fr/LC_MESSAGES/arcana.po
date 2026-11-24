@@ -168,3 +168,16 @@ msgstr "Aucun visuel trouvé pour ce filtre."
 
 msgid "Add a SteamGridDB API key in Settings (⚙) to unlock this source."
 msgstr "Ajoute une clé API SteamGridDB dans Paramètres (⚙) pour activer cette source."
+
+msgid "Stop"
+msgstr "Arrêter"
+
+msgid "Confirm?"
+msgstr "Confirmer ?"
+
+msgid "Launching {}…"
+msgstr "Lancement en cours de {}…"
+
+msgid "Cancel launch"
+msgstr "Annuler le lancement"
+

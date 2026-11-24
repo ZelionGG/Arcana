@@ -1,5 +1,9 @@
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use crate::model::{split_words, Game, GameKind};
 
@@ -132,9 +136,46 @@ fn umu_plan(game: &Game, proton_path: &Path, tools: &ToolPaths, tool: Option<Pre
     }
 }
 
-pub fn spawn(plan: &CommandPlan) -> Result<std::process::Child, String> {
+pub struct SpawnedProcess {
+    pub child: std::process::Child,
+    pub pgid: Option<i32>,
+    pub pre_pgid: Option<i32>,
+}
+
+const WINE_SYSTEM_EXES: &[&str] = &[
+    "wineboot.exe",
+    "services.exe",
+    "plugplay.exe",
+    "svchost.exe",
+    "rpcss.exe",
+    "explorer.exe",
+    "conhost.exe",
+    "tabtip.exe",
+    "start.exe",
+    "cmd.exe",
+    "steam.exe",
+    "rundll32.exe",
+    "regedit.exe",
+    "regsvr32.exe",
+    "msiexec.exe",
+    "winedevice.exe",
+    "winedbg.exe",
+];
+
+pub fn spawn(plan: &CommandPlan) -> Result<SpawnedProcess, String> {
+    let mut pre_pgid = None;
     if let Some(command) = &plan.pre_launch {
-        if let Ok(mut child) = Command::new("sh").arg("-c").arg(command).spawn() {
+        let mut pre_cmd = Command::new("sh");
+        pre_cmd.arg("-c").arg(command);
+        #[cfg(unix)]
+        if plan.tracks_session {
+            pre_cmd.process_group(0);
+        }
+        if let Ok(mut child) = pre_cmd.spawn() {
+            #[cfg(unix)]
+            if plan.tracks_session {
+                pre_pgid = Some(child.id() as i32);
+            }
             std::thread::spawn(move || {
                 let _ = child.wait();
             });
@@ -155,9 +196,142 @@ pub fn spawn(plan: &CommandPlan) -> Result<std::process::Child, String> {
             command.current_dir(cwd);
         }
     }
-    command
+    #[cfg(unix)]
+    if plan.tracks_session {
+        command.process_group(0);
+    }
+    let child = command
         .spawn()
-        .map_err(|error| format!("impossible de lancer {} : {error}", plan.argv.first().unwrap_or(&String::new())))
+        .map_err(|error| format!("impossible de lancer {} : {error}", plan.argv.first().unwrap_or(&String::new())))?;
+    #[cfg(unix)]
+    let pgid = plan.tracks_session.then(|| child.id() as i32);
+    #[cfg(not(unix))]
+    let pgid = None;
+
+    Ok(SpawnedProcess {
+        child,
+        pgid,
+        pre_pgid,
+    })
+}
+
+pub fn stop_process_group(pgid: Option<i32>, pre_pgid: Option<i32>) {
+    #[cfg(unix)]
+    {
+        let targets: Vec<i32> = [pre_pgid, pgid]
+            .into_iter()
+            .flatten()
+            .filter(|&id| id > 1)
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        for &id in &targets {
+            unsafe {
+                let _ = libc::killpg(id, libc::SIGTERM);
+            }
+        }
+        std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_millis(1500);
+            while Instant::now() < deadline {
+                let any_alive = targets.iter().any(|&id| unsafe { libc::killpg(id, 0) == 0 });
+                if !any_alive {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            for &id in &targets {
+                unsafe {
+                    let _ = libc::killpg(id, libc::SIGKILL);
+                }
+            }
+        });
+    }
+}
+
+pub fn is_umu_exe_running(prefix: &str, exe_path: &str) -> bool {
+    if prefix.is_empty() {
+        return false;
+    }
+    let target_exe = exe_basename_lower(exe_path);
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if !name_str.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let pid_dir = entry.path();
+        let Ok(cmdline) = fs::read(pid_dir.join("cmdline")) else {
+            continue;
+        };
+        if !cmdline_is_running_wine_game(&cmdline, &target_exe) {
+            continue;
+        }
+        let Ok(environ) = fs::read(pid_dir.join("environ")) else {
+            continue;
+        };
+        if environ_has_wineprefix(&environ, prefix) {
+            return true;
+        }
+    }
+    false
+}
+
+fn exe_basename_lower(raw: &str) -> String {
+    raw.rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase()
+}
+
+fn cmdline_is_running_wine_game(cmdline: &[u8], target_exe_lower: &str) -> bool {
+    let mut tokens = cmdline
+        .split(|&b| b == 0)
+        .filter(|part| !part.is_empty())
+        .map(|part| String::from_utf8_lossy(part));
+    let Some(first) = tokens.next() else {
+        return false;
+    };
+    let first_base = exe_basename_lower(&first);
+    let exe_name = if first_base.ends_with(".exe") {
+        first_base
+    } else if matches!(
+        first_base.as_str(),
+        "wine" | "wine64" | "wine-preloader" | "wine64-preloader"
+    ) {
+        let Some(second) = tokens.next() else {
+            return false;
+        };
+        let second_base = exe_basename_lower(&second);
+        if !second_base.ends_with(".exe") {
+            return false;
+        }
+        second_base
+    } else {
+        return false;
+    };
+
+    if !target_exe_lower.is_empty() && exe_name == target_exe_lower {
+        return true;
+    }
+    !WINE_SYSTEM_EXES.contains(&exe_name.as_str())
+}
+
+fn environ_has_wineprefix(environ: &[u8], expected_prefix: &str) -> bool {
+    let prefix_key = b"WINEPREFIX=";
+    environ.split(|&b| b == 0).any(|entry| {
+        entry
+            .strip_prefix(prefix_key)
+            .and_then(|val| std::str::from_utf8(val).ok())
+            .map(|val| val == expected_prefix)
+            .unwrap_or(false)
+    })
 }
 
 fn push_env(env: &mut Vec<(String, String)>, key: &str, value: &str) {
@@ -352,5 +526,71 @@ mod tests {
         assert_eq!(env_value(&winetricks, "GAMEID"), Some("winetricks-gui"));
         assert_eq!(env_value(&winetricks, "STORE"), Some("none"));
         assert_eq!(env_value(&winetricks, "PROTONPATH"), Some("/protons/GE"));
+    }
+
+    #[test]
+    fn wine_cmdline_filter_ignores_wrappers_and_daemons_but_matches_game_exe() {
+        // umu-run / python / pressure-vessel passing Example.exe as argument must NOT match
+        assert!(!cmdline_is_running_wine_game(
+            b"/usr/bin/python3\0/usr/bin/umu-run\0/games/Example/Example.exe\0",
+            "example.exe"
+        ));
+        assert!(!cmdline_is_running_wine_game(
+            b"bwrap\0--\0/protons/GE/proton\0waitforexitandrun\0/games/Example/Example.exe\0",
+            "example.exe"
+        ));
+
+        // Wine system daemons must NOT match
+        assert!(!cmdline_is_running_wine_game(
+            b"C:\\windows\\system32\\services.exe\0",
+            "example.exe"
+        ));
+        assert!(!cmdline_is_running_wine_game(
+            b"C:\\windows\\system32\\steam.exe\0Z:\\games\\Example\\Example.exe\0",
+            "example.exe"
+        ));
+        assert!(!cmdline_is_running_wine_game(
+            b"/protons/GE/files/bin/wine64-preloader\0C:\\windows\\system32\\wineboot.exe\0",
+            "example.exe"
+        ));
+
+        // Real Wine game .exe (either direct argv[0] or via wine64-preloader, or child *-Shipping.exe) MUST match
+        assert!(cmdline_is_running_wine_game(
+            b"Z:\\games\\Example\\Example.exe\0-dx12\0",
+            "example.exe"
+        ));
+        assert!(cmdline_is_running_wine_game(
+            b"/protons/GE/files/bin/wine64-preloader\0Z:\\games\\Example\\Example-Win64-Shipping.exe\0",
+            "example.exe"
+        ));
+        assert!(environ_has_wineprefix(
+            b"PATH=/usr/bin\0WINEPREFIX=/home/player/Faugus/example-game\0GAMEID=umu-1\0",
+            "/home/player/Faugus/example-game"
+        ));
+        assert!(!environ_has_wineprefix(
+            b"WINEPREFIX=/home/player/Faugus/other\0",
+            "/home/player/Faugus/example-game"
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_process_group_terminates_spawned_tree() {
+        let plan = CommandPlan {
+            env: Vec::new(),
+            argv: vec![
+                "sh".into(),
+                "-c".into(),
+                "sleep 30 & wait".into(),
+            ],
+            pre_launch: None,
+            cwd: None,
+            tracks_session: true,
+        };
+        let mut spawned = spawn(&plan).expect("spawn sh");
+        assert!(spawned.pgid.is_some());
+        stop_process_group(spawned.pgid, spawned.pre_pgid);
+        let status = spawned.child.wait().expect("wait child");
+        assert!(!status.success());
     }
 }
