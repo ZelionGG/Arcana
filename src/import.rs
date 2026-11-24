@@ -217,6 +217,42 @@ pub fn new_game(
     }
 }
 
+const APP_ICON_SVG: &[u8] = include_bytes!("../assets/arcana.svg");
+const APP_ICON_PNG: &[u8] = include_bytes!("../assets/arcana.png");
+
+pub fn install_app_launcher(data_home: &Path, executable: &Path) -> Result<(), String> {
+    write_if_changed(
+        &data_home.join("icons/hicolor/scalable/apps/arcana.svg"),
+        APP_ICON_SVG,
+    )?;
+    write_if_changed(
+        &data_home.join("icons/hicolor/256x256/apps/arcana.png"),
+        APP_ICON_PNG,
+    )?;
+    let desktop = app_desktop_entry(executable);
+    write_if_changed(
+        &data_home.join("applications/arcana.desktop"),
+        desktop.as_bytes(),
+    )
+}
+
+fn app_desktop_entry(executable: &Path) -> String {
+    format!(
+        "[Desktop Entry]\nType=Application\nName=Arcana\nComment=Bibliothèque de jeux Linux\nExec={}\nIcon=arcana\nTerminal=false\nCategories=Game;\nStartupNotify=true\nStartupWMClass=arcana\n",
+        quote_desktop(&executable.to_string_lossy())
+    )
+}
+
+fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if fs::read(path).ok().as_deref() == Some(bytes) {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    fs::write(path, bytes).map_err(|error| error.to_string())
+}
+
 pub fn write_shortcut(
     game: &Game,
     applications_dir: &Path,
@@ -332,6 +368,45 @@ fn sibling_named(cover: &Path, folder: &str, id: &str) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use crate::DEFAULT_PROTON;
+
+    #[test]
+    fn install_app_launcher_writes_desktop_and_icons() {
+        let root = std::env::temp_dir().join(format!(
+            "arcana-launcher-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let exe = root.join("bin/arcana");
+        install_app_launcher(&root, &exe).unwrap();
+        let desktop = fs::read_to_string(root.join("applications/arcana.desktop")).unwrap();
+        assert!(desktop.contains("Name=Arcana\n"));
+        assert!(desktop.contains("Icon=arcana\n"));
+        assert!(desktop.contains("StartupWMClass=arcana\n"));
+        assert!(desktop.contains(&format!("Exec={}\n", quote_desktop(&exe.to_string_lossy()))));
+        assert_eq!(
+            fs::read(root.join("icons/hicolor/scalable/apps/arcana.svg")).unwrap(),
+            APP_ICON_SVG
+        );
+        assert_eq!(
+            fs::read(root.join("icons/hicolor/256x256/apps/arcana.png")).unwrap(),
+            APP_ICON_PNG
+        );
+        let before = fs::metadata(root.join("applications/arcana.desktop"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        install_app_launcher(&root, &exe).unwrap();
+        let after = fs::metadata(root.join("applications/arcana.desktop"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        assert_eq!(before, after);
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn import_keeps_prefixes_and_resolves_default() {

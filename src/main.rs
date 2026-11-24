@@ -314,6 +314,15 @@ fn main() {
     }
 }
 
+fn install_launcher() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    if let Err(error) = import::install_app_launcher(&paths::data_home(), &exe) {
+        eprintln!("arcana: icône du lanceur non installée: {error}");
+    }
+}
+
 fn language_code() -> &'static str {
     for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(value) = std::env::var(key) {
@@ -429,6 +438,7 @@ fn local_clock() -> String {
 }
 
 fn run_ui() -> Result<(), String> {
+    install_launcher();
     let lang = language_code();
     let _ = slint::select_bundled_translation(lang);
     let (library_path, library) = open_library()?;
@@ -468,6 +478,7 @@ fn run_ui() -> Result<(), String> {
     }));
 
     let ui = MainWindow::new().map_err(|error| error.to_string())?;
+    let _ = slint::set_xdg_app_id("arcana");
     let (init_bw, init_bh, init_pct) = window_viewport_bucket(&ui);
     loader.set_viewport(init_bw, init_bh, init_pct);
     ui.set_protons(string_model(&protons));
