@@ -1,0 +1,76 @@
+<p align="center">
+  <img src="assets/arcana.png" width="180" alt="Arcana">
+</p>
+
+# Arcana
+
+Arcana is a game library for Linux. Your Windows games sit in a row. The one you pick fills the window, and Play starts it through Proton.
+
+Steam games open through Steam. The others go through umu.
+
+## Before you play
+
+You need a Linux desktop, Steam, and `umu-run` on your PATH. Proton builds that Arcana can find show up in its list. You choose one when a game needs it.
+
+## Using it
+
+Add a Windows executable to start the row, then press Play.
+
+The first time Arcana starts, if you do not have a library yet and Faugus does, Arcana takes that library. Games stay on this machine, under `~/.local/share/arcana`. A new prefix goes in `~/Games/Arcana`.
+
+Running Arcana also adds Arcana itself to the application menu.
+
+## Features
+
+- Filter the row by All, Hidden, Uncategorized, or a category you gave a game.
+- Play a game. Stop it, and confirm before it actually stops. Cancel a launch while the launch screen is up.
+- See the current session, the total playtime, the last time you played, the release year, and the genres.
+- Switch the window to fullscreen.
+- Add a Windows executable and give it a title.
+- Launch a Steam game through Steam.
+- For a game that is not from Steam, choose a Proton build, set launch arguments, and set a command to run before launch.
+- Turn on GameMode, MangoHud, or Gamescope for that same game.
+- Give a game a category, or hide it from the main row.
+- Create a menu shortcut for a game.
+- Open Winecfg or Winetricks for a game that is not from Steam.
+- Search artwork for the icon, the background, and the logo. Take a result from Steam, Xbox, or SteamGridDB, pick a local file, or leave the slot on automatic or none.
+- Save a SteamGridDB API key, and allow NSFW icons from that source.
+- Use a controller to move along the row, play, open options, go back, switch filter, and toggle fullscreen.
+
+## Build it yourself
+
+There is no download yet. You can build it from this repository.
+
+Install Rust 1.95 or newer. The window is drawn with Slint, and that is the version it asks for. [rustup](https://rustup.rs) is the direct way to get it. `rustc --version` tells you what you have.
+
+The build also needs a C compiler, pkg-config, and the libraries the window talks to: fontconfig, xkbcommon, xcb, and Wayland.
+
+On Arch and its derivatives:
+
+```sh
+sudo pacman -S --needed base-devel pkgconf fontconfig libxkbcommon libxcb wayland
+```
+
+On Debian and Ubuntu:
+
+```sh
+sudo apt install build-essential pkg-config libfontconfig-dev libxkbcommon-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev
+```
+
+Then, from this directory:
+
+```sh
+cargo run
+```
+
+`umu-run` and Steam are still required when you actually start a game.
+
+## Screenshots
+
+TBD
+
+## Faugus and Arcane
+
+Arcana can open a library you already keep in [Faugus](https://github.com/Faugus/faugus-launcher). Prefixes follow the same idea, including the umu game id Faugus uses. Faugus is MIT.
+
+The library screen follows [Arcane](https://github.com/Bium23/NxLibrary) closely. Arcane is the MIT launcher for Mac, published as NxLibrary.
