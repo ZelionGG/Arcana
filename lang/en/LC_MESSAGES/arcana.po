@@ -142,6 +142,15 @@ msgstr "Search artwork"
 msgid "Search"
 msgstr "Search"
 
+msgid "Artwork type"
+msgstr "Artwork type"
+
+msgid "Providers"
+msgstr "Providers"
+
+msgid "Selection"
+msgstr "Selection"
+
 msgid "Icon"
 msgstr "Icon"
 

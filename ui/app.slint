@@ -4,6 +4,7 @@ export struct GameCard {
     id: string,
     title: string,
     initial: string,
+    initial-len: int,
     cover: image,
     has-cover: bool,
     locked: bool,
@@ -30,12 +31,14 @@ component CardFace inherits Rectangle {
         height: 100%;
         source: root.card.cover;
         image-fit: cover;
+        image-rendering: smooth;
     }
     if !root.card.has-cover: Text {
         text: root.card.initial;
         color: #efe9de;
-        font-size: 28px;
-        font-weight: 500;
+        font-size: root.card.initial-len <= 1 ? 30px : (root.card.initial-len == 2 ? 24px : 20px);
+        font-weight: 600;
+        letter-spacing: 0.8px;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -101,11 +104,10 @@ component StageButton inherits Rectangle {
     min-width: 112px;
     border-radius: 20px;
     border-width: 1px;
-    border-color: touch.has-hover && root.enabled ? #efe9de33 : #efe9de1a;
+    border-color: touch.has-hover && root.enabled ? #efe9de40 : #efe9de22;
     opacity: root.enabled ? 1 : 0.45;
-    backdrop-blur: 10px;
-    background: touch.has-hover && root.enabled ? #262421b8 : #14141585;
-    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    background: touch.has-hover && root.enabled ? #282623db : #161619cc;
+    animate background, border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     HorizontalLayout {
         padding-left: 24px;
         padding-right: 24px;
@@ -317,8 +319,7 @@ component RailArrow inherits Rectangle {
         width: parent.width + 2 * parent.grow;
         height: parent.height + 2 * parent.grow;
         border-radius: (parent.width + 2 * parent.grow) / 2;
-        backdrop-blur: 12px;
-        background: parent.hovered ? #2a2824d9 : #161618c8;
+        background: parent.hovered ? #2c2a26eb : #17171ad9;
         border-width: parent.hovered ? 1.5px : 1px;
         border-color: parent.hovered ? #efe9dee6 : #efe9de52;
         drop-shadow-blur: 14px;
@@ -377,6 +378,7 @@ component ArtThumbCard inherits Rectangle {
                 height: 100%;
                 source: root.item.thumb;
                 image-fit: cover;
+                image-rendering: smooth;
             }
             if root.item.has-thumb && root.tab == 2: Image {
                 x: 8px;
@@ -385,6 +387,7 @@ component ArtThumbCard inherits Rectangle {
                 height: max(16px, parent.height - 30px);
                 source: root.item.thumb;
                 image-fit: contain;
+                image-rendering: smooth;
             }
 
             Rectangle {
@@ -462,9 +465,11 @@ export component MainWindow inherits Window {
     in-out property <string> current-release-year: "";
     in-out property <[string]> current-genres;
     in-out property <image> current-hero;
+    in-out property <image> current-blurred-hero;
     in-out property <bool> current-has-hero: false;
     in-out property <image> current-logo;
     in-out property <bool> current-has-logo: false;
+    in-out property <bool> current-logo-pending: false;
     in-out property <[image]> current-shots;
     in-out property <image> preview-shot;
 
@@ -520,6 +525,7 @@ export component MainWindow inherits Window {
     callback step-filter(int);
     callback open-shot(int);
     callback toggle-fullscreen();
+    callback viewport-resized();
 
     property <length> tile: 120px;
     property <length> sel-outer: 152px;
@@ -537,7 +543,7 @@ export component MainWindow inherits Window {
     property <length> stride: root.tile + root.gap;
     in-out property <length> scroll-target: 0px;
     in-out property <bool> rail-fade-on: true;
-    property <bool> scrolling: false;
+    property <bool> stage-motion-on: false;
     property <int> prev-selected: 0;
     property <int> tracked-selected: 0;
     property <GameCard> shown-card;
@@ -546,6 +552,7 @@ export component MainWindow inherits Window {
     property <bool> active-fade-on: false;
     out property <float> active-fade: 1.0;
     property <image> prev-hero;
+    property <image> prev-blurred-hero;
     property <bool> prev-has-hero: false;
     property <bool> hero-fade-on: false;
     out property <float> hero-fade: 1.0;
@@ -573,7 +580,9 @@ export component MainWindow inherits Window {
     property <length> shot-w: (root.width - 64px - 3 * root.shot-gap) / 4;
     property <length> shot-h: min(root.shot-w * 9 / 16, root.height * 0.24);
     property <length> shots-y: root.height - root.shot-h - 44px;
-    property <length> stage-bottom: root.has-shots ? (root.shots-y - 20px) : (root.height - 72px);
+    property <length> target-shots-lift: root.has-shots ? (root.shot-h + 64px) : 72px;
+    property <length> smooth-shots-lift: root.target-shots-lift;
+    property <length> stage-bottom: root.height - root.smooth-shots-lift;
     property <bool> prev-panoramic: root.has-shots
         && root.prev-hero.width > 0
         && root.prev-hero.height > 0
@@ -608,9 +617,14 @@ export component MainWindow inherits Window {
         ? (root.rest-logo-h * (root.center-logo-w / root.rest-logo-w))
         : (root.rest-logo-h * 1.15);
     animate rail-shift {
-        duration: root.scrolling ? 150ms : 360ms;
-        easing: cubic-bezier(0.22, 1, 0.36, 1);
+        duration: 250ms;
+        easing: cubic-bezier(0.25, 1, 0.5, 1);
         enabled: root.rail-fade-on;
+    }
+    animate smooth-shots-lift {
+        duration: 220ms;
+        easing: cubic-bezier(0.25, 1, 0.5, 1);
+        enabled: root.stage-motion-on && root.rail-fade-on;
     }
     animate active-fade {
         duration: 220ms;
@@ -634,10 +648,12 @@ export component MainWindow inherits Window {
         root.active-fade = 1.0;
     }
 
-    public function transition-hero(next: image, has-next: bool) {
+    public function transition-hero(next: image, next-blurred: image, has-next: bool) {
         root.prev-hero = root.current-hero;
+        root.prev-blurred-hero = root.current-blurred-hero;
         root.prev-has-hero = root.current-has-hero;
         root.current-hero = next;
+        root.current-blurred-hero = next-blurred;
         root.current-has-hero = has-next;
         root.hero-fade-on = false;
         root.hero-fade = 0.0;
@@ -659,8 +675,9 @@ export component MainWindow inherits Window {
         if (raw == 0px) {
             return accept;
         }
-        root.scrolling = true;
-        let step = abs(raw) >= 50px ? (raw * 3.0) : (raw * 1.6);
+        let step = abs(raw) >= 40px
+            ? (raw > 0px ? root.stride : -root.stride)
+            : (raw * 1.2);
         let base = root.clamped-scroll;
         root.scroll-target = clamp(base + step, root.min-scroll, root.max-scroll);
         return accept;
@@ -670,7 +687,6 @@ export component MainWindow inherits Window {
         if (root.mode != 0 || root.cards.length <= 1) {
             return;
         }
-        root.scrolling = false;
         let base = root.clamped-scroll;
         if (dir > 0) {
             root.scroll-target = clamp(base - 3 * root.stride, root.min-scroll, root.max-scroll);
@@ -680,11 +696,11 @@ export component MainWindow inherits Window {
     }
 
     changed selected => {
-        root.scrolling = false;
         root.scroll-target = 0px;
         if (root.cards.length > 0) {
             let next-card = root.cards[clamp(root.selected, 0, root.cards.length - 1)];
             if (root.shown-card.id != "" && root.shown-card.id != next-card.id) {
+                root.stage-motion-on = true;
                 root.prev-selected = root.tracked-selected;
                 root.prev-active-card = root.shown-card;
                 root.has-prev-active = true;
@@ -698,14 +714,12 @@ export component MainWindow inherits Window {
     }
 
     changed filter-index => {
-        root.scrolling = false;
         root.scroll-target = 0px;
         root.hovered-index = -1;
         root.hovered-title = "";
     }
 
     changed cards => {
-        root.scrolling = false;
         root.scroll-target = 0px;
         root.hovered-index = -1;
         root.hovered-title = "";
@@ -723,7 +737,7 @@ export component MainWindow inherits Window {
             root.tracked-selected = root.selected;
         } else {
             root.has-prev-active = false;
-            root.shown-card = { id: "", title: "", initial: "", has-cover: false, locked: false, running: false };
+            root.shown-card = { id: "", title: "", initial: "", initial-len: 0, has-cover: false, locked: false, running: false };
         }
     }
 
@@ -731,6 +745,14 @@ export component MainWindow inherits Window {
         if (root.mode == 0 || root.mode == 6) {
             keys.focus();
         }
+    }
+
+    changed width => {
+        root.viewport-resized();
+    }
+
+    changed height => {
+        root.viewport-resized();
     }
 
     keys := FocusScope {
@@ -766,11 +788,15 @@ export component MainWindow inherits Window {
             } else if root.mode != 0 {
                 reject
             } else if event.text == Key.LeftArrow {
-                root.scroll-target = 0px;
+                if (root.selected <= 0) {
+                    root.scroll-target = 0px;
+                }
                 root.select(root.selected - 1);
                 accept
             } else if event.text == Key.RightArrow {
-                root.scroll-target = 0px;
+                if (root.selected >= root.cards.length - 1) {
+                    root.scroll-target = 0px;
+                }
                 root.select(root.selected + 1);
                 accept
             } else if event.text == Key.Return {
@@ -819,6 +845,12 @@ export component MainWindow inherits Window {
             height: root.prev-hero-h * 0.26 + 2px;
             background: @linear-gradient(180deg, #0f0f1000 0%, #0f0f1059 45%, #0f0f10d9 82%, #0f0f10 98%, #0f0f10 100%);
         }
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            background: @radial-gradient(ellipse self.width * 0.80 self.height * 0.80 at self.width * 0.56 self.height * 0.46, #0b0c0f00 48%, #0b0c0f33 74%, #0b0c0f94 100%);
+        }
     }
 
     if root.current-has-hero: Rectangle {
@@ -847,16 +879,42 @@ export component MainWindow inherits Window {
             height: root.curr-hero-h * 0.26 + 2px;
             background: @linear-gradient(180deg, #0f0f1000 0%, #0f0f1059 45%, #0f0f10d9 82%, #0f0f10 98%, #0f0f10 100%);
         }
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            background: @radial-gradient(ellipse self.width * 0.80 self.height * 0.80 at self.width * 0.56 self.height * 0.46, #0b0c0f00 48%, #0b0c0f33 74%, #0b0c0f94 100%);
+        }
     }
 
     Rectangle {
         x: 0px;
         y: root.top-drift;
         width: 100%;
-        height: 128px;
+        height: 248px;
         visible: root.show-library-ui;
         opacity: root.ui-alpha;
-        background: @linear-gradient(180deg, #0b0c0fc8 0%, #0b0c0f00 100%);
+        background: @linear-gradient(180deg, #0b0c0fd9 0%, #0b0c0f94 48%, #0b0c0f4d 78%, #0b0c0f00 100%);
+    }
+
+    Rectangle {
+        x: 0px;
+        y: root.bottom-drift;
+        width: 100%;
+        height: 100%;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
+        background: @radial-gradient(ellipse self.width * 0.56 self.height * 0.40 at self.width * 0.14 self.height * 0.88, #0b0c0fa8 0%, #0b0c0f59 52%, #0b0c0f00 100%);
+    }
+
+    Rectangle {
+        x: 0px;
+        y: parent.height - self.height + root.bottom-drift;
+        width: 100%;
+        height: parent.height * 0.38;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
+        background: @linear-gradient(180deg, #0b0c0f00 0%, #0b0c0f4d 44%, #0b0c0fa6 78%, #0b0c0fd9 100%);
     }
 
     add-tile := Rectangle {
@@ -877,10 +935,9 @@ export component MainWindow inherits Window {
             width: parent.width + 2 * parent.grow;
             height: parent.height + 2 * parent.grow;
             border-radius: parent.hovered ? 16px : 14px;
-            backdrop-blur: 10px;
-            background: parent.hovered ? #2a2824b3 : #14141573;
+            background: parent.hovered ? #2a2824d9 : #161619b8;
             border-width: parent.hovered ? 2px : 1px;
-            border-color: parent.hovered ? #efe9ded9 : #efe9de1a;
+            border-color: parent.hovered ? #efe9ded9 : #efe9de22;
             animate background, border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
             Text {
                 text: "+";
@@ -973,7 +1030,6 @@ export component MainWindow inherits Window {
         }
         TouchArea {
             clicked => {
-                root.scrolling = false;
                 root.scroll-target = 0px;
             }
             scroll-event(event) => { return root.handle-row-scroll(event); }
@@ -1058,8 +1114,6 @@ export component MainWindow inherits Window {
             card-touch := TouchArea {
                 enabled: root.mode == 0 && card-slot.in-rail;
                 clicked => {
-                    root.scrolling = false;
-                    root.scroll-target = 0px;
                     root.select(index);
                 }
                 scroll-event(event) => { return root.handle-row-scroll(event); }
@@ -1234,22 +1288,49 @@ export component MainWindow inherits Window {
         }
 
         HorizontalLayout {
-            spacing: 28px;
+            spacing: 20px;
             alignment: start;
             VerticalLayout {
                 spacing: 4px;
                 Text { text: @tr("Playtime"); color: root.muted; font-size: 12px; }
                 Text { text: root.current-total; color: root.ink; font-size: 15px; font-weight: 500; }
             }
+            Rectangle {
+                width: 1px;
+                Rectangle {
+                    y: 4px;
+                    width: 1px;
+                    height: max(0px, parent.height - 8px);
+                    background: #efe9de40;
+                }
+            }
             VerticalLayout {
                 spacing: 4px;
                 Text { text: @tr("Last played"); color: root.muted; font-size: 12px; }
                 Text { text: root.current-last-played; color: root.ink; font-size: 15px; font-weight: 500; }
             }
+            Rectangle {
+                width: 1px;
+                Rectangle {
+                    y: 4px;
+                    width: 1px;
+                    height: max(0px, parent.height - 8px);
+                    background: #efe9de40;
+                }
+            }
             VerticalLayout {
                 spacing: 4px;
                 Text { text: @tr("Session"); color: root.muted; font-size: 12px; }
                 Text { text: root.current-session; color: root.ink; font-size: 15px; font-weight: 500; }
+            }
+            if root.current-release-year != "": Rectangle {
+                width: 1px;
+                Rectangle {
+                    y: 4px;
+                    width: 1px;
+                    height: max(0px, parent.height - 8px);
+                    background: #efe9de40;
+                }
             }
             if root.current-release-year != "": VerticalLayout {
                 spacing: 4px;
@@ -1266,10 +1347,9 @@ export component MainWindow inherits Window {
                 width: genre-text.preferred-width + 20px;
                 height: 24px;
                 border-radius: 12px;
-                backdrop-blur: 8px;
-                background: #14141578;
+                background: #161619c4;
                 border-width: 1px;
-                border-color: #efe9de18;
+                border-color: #efe9de22;
                 genre-text := Text {
                     width: 100%;
                     height: 100%;
@@ -1304,6 +1384,7 @@ export component MainWindow inherits Window {
                 height: 100%;
                 source: shot;
                 image-fit: cover;
+                image-rendering: smooth;
             }
             shot-touch := TouchArea {
                 enabled: root.mode == 0;
@@ -1311,16 +1392,6 @@ export component MainWindow inherits Window {
                 clicked => { root.open-shot(index); }
             }
         }
-    }
-
-    Rectangle {
-        x: 0px;
-        y: parent.height - self.height + root.bottom-drift;
-        width: 100%;
-        height: 48px;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
-        background: @linear-gradient(180deg, #0b0c0f00 0%, #0b0c0f66 100%);
     }
 
     HorizontalLayout {
@@ -1373,8 +1444,25 @@ export component MainWindow inherits Window {
         height: 100%;
         visible: root.launch-t > 0.005;
         opacity: root.launch-t;
-        background: root.current-has-hero ? #0b0c0fb8 : #0f0f10eb;
-        backdrop-blur: root.current-has-hero ? 18px : 0px;
+        background: #0f0f10eb;
+        clip: true;
+
+        if root.current-has-hero && root.current-blurred-hero.width > 0: Image {
+            x: -parent.width * 0.02 * root.launch-t;
+            y: -root.curr-hero-h * 0.02 * root.launch-t;
+            width: parent.width * (1.0 + 0.04 * root.launch-t);
+            height: root.curr-hero-h * (1.0 + 0.04 * root.launch-t);
+            source: root.current-blurred-hero;
+            image-fit: cover;
+            image-rendering: smooth;
+        }
+
+        if root.current-has-hero: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #0b0c0fb0;
+        }
+
         TouchArea { enabled: root.mode == 6; }
     }
 
@@ -1416,8 +1504,13 @@ export component MainWindow inherits Window {
     }
 
     if root.cards.length > 0 || root.draft-stage: floating-brand := Rectangle {
-        property <length> rest-bottom: root.stage-bottom
-            - (root.draft-stage ? 0px : (stage-controls.preferred-height + 16px));
+        property <length> controls-gap: root.draft-stage ? 0px : (stage-controls.preferred-height + 16px);
+        animate controls-gap {
+            duration: 220ms;
+            easing: cubic-bezier(0.25, 1, 0.5, 1);
+            enabled: root.stage-motion-on && root.rail-fade-on;
+        }
+        property <length> rest-bottom: root.stage-bottom - self.controls-gap;
         property <length> brand-center-h: root.current-has-logo ? root.center-logo-h : 40px;
         property <length> center-top: (parent.height - (self.brand-center-h + 24px + launch-loader.preferred-height)) / 2;
 
@@ -1438,9 +1531,10 @@ export component MainWindow inherits Window {
             height: root.rest-logo-h + (root.center-logo-h - root.rest-logo-h) * root.launch-t;
             source: root.current-logo;
             image-fit: contain;
+            image-rendering: smooth;
         }
 
-        if !root.current-has-logo: Text {
+        if !root.current-has-logo && (!root.current-logo-pending || root.mode == 6): Text {
             property <length> max-w: 620px + (parent.width - 64px - 620px) * root.launch-t;
             property <length> nat-w: min(self.max-w, self.preferred-width);
             property <length> rx: 32px;
@@ -1486,6 +1580,7 @@ export component MainWindow inherits Window {
             height: 100%;
             source: root.preview-shot;
             image-fit: contain;
+            image-rendering: smooth;
         }
         TouchArea { clicked => { root.close-panel(); } }
     }
@@ -1606,10 +1701,10 @@ export component MainWindow inherits Window {
         y: 0px;
         width: 472px;
         height: 100%;
-        background: #151517f2;
+        background: #151517bd;
         backdrop-blur: 18px;
         border-width: 1px;
-        border-color: #ffffff14;
+        border-color: #ffffff1a;
         TouchArea {}
 
         VerticalLayout {
@@ -1625,16 +1720,16 @@ export component MainWindow inherits Window {
 
             if root.mode == 2: VerticalLayout {
                 spacing: 8px;
-                Text { text: @tr("Game file"); color: root.secondary; font-size: 12px; }
+                Text { text: @tr("Game file"); color: root.secondary; font-size: 12px; font-weight: 500; }
                 HorizontalLayout {
                     spacing: 8px;
                     Rectangle {
                         horizontal-stretch: 1;
                         height: 40px;
                         border-radius: 10px;
-                        background: #202023;
+                        background: #1c1c20b8;
                         border-width: 1px;
-                        border-color: #efe9de14;
+                        border-color: #efe9de1a;
                         Text {
                             x: 12px;
                             width: parent.width - 24px;
@@ -1651,7 +1746,7 @@ export component MainWindow inherits Window {
                         clicked => { root.pick-exe(); }
                     }
                 }
-                Text { text: @tr("Title"); color: root.secondary; font-size: 12px; }
+                Text { text: @tr("Title"); color: root.secondary; font-size: 12px; font-weight: 500; }
                 LineEdit {
                     text: root.new-title;
                     edited(text) => { root.edit-new-title(text); }
@@ -1660,7 +1755,7 @@ export component MainWindow inherits Window {
 
             VerticalLayout {
                 spacing: 6px;
-                Text { text: @tr("Search artwork"); color: root.secondary; font-size: 12px; }
+                Text { text: @tr("Search artwork"); color: root.secondary; font-size: 12px; font-weight: 500; }
                 HorizontalLayout {
                     spacing: 8px;
                     LineEdit {
@@ -1676,69 +1771,81 @@ export component MainWindow inherits Window {
                 }
             }
 
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
-                Chip {
-                    label: @tr("Icon");
-                    active: root.art-tab == 0;
-                    clicked => { root.pick-art-tab(0); }
-                }
-                Chip {
-                    label: @tr("Background");
-                    active: root.art-tab == 1;
-                    clicked => { root.pick-art-tab(1); }
-                }
-                Chip {
-                    label: @tr("Logo");
-                    active: root.art-tab == 2;
-                    clicked => { root.pick-art-tab(2); }
+            VerticalLayout {
+                spacing: 6px;
+                Text { text: @tr("Artwork type"); color: root.secondary; font-size: 12px; font-weight: 500; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Chip {
+                        label: @tr("Icon");
+                        active: root.art-tab == 0;
+                        clicked => { root.pick-art-tab(0); }
+                    }
+                    Chip {
+                        label: @tr("Background");
+                        active: root.art-tab == 1;
+                        clicked => { root.pick-art-tab(1); }
+                    }
+                    Chip {
+                        label: @tr("Logo");
+                        active: root.art-tab == 2;
+                        clicked => { root.pick-art-tab(2); }
+                    }
                 }
             }
 
-            HorizontalLayout {
+            VerticalLayout {
                 spacing: 6px;
-                alignment: start;
-                Chip {
-                    label: @tr("All");
-                    active: root.art-source-filter == 0;
-                    clicked => { root.pick-art-source(0); }
-                }
-                Chip {
-                    label: "Steam";
-                    active: root.art-source-filter == 1;
-                    clicked => { root.pick-art-source(1); }
-                }
-                Chip {
-                    label: "Xbox";
-                    active: root.art-source-filter == 2;
-                    clicked => { root.pick-art-source(2); }
-                }
-                Chip {
-                    label: "SteamGridDB";
-                    active: root.art-source-filter == 3;
-                    clicked => { root.pick-art-source(3); }
+                Text { text: @tr("Providers"); color: root.secondary; font-size: 12px; font-weight: 500; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Chip {
+                        label: @tr("All");
+                        active: root.art-source-filter == 0;
+                        clicked => { root.pick-art-source(0); }
+                    }
+                    Chip {
+                        label: "Steam";
+                        active: root.art-source-filter == 1;
+                        clicked => { root.pick-art-source(1); }
+                    }
+                    Chip {
+                        label: "Xbox";
+                        active: root.art-source-filter == 2;
+                        clicked => { root.pick-art-source(2); }
+                    }
+                    Chip {
+                        label: "SteamGridDB";
+                        active: root.art-source-filter == 3;
+                        clicked => { root.pick-art-source(3); }
+                    }
                 }
             }
 
-            HorizontalLayout {
+            VerticalLayout {
                 spacing: 6px;
-                alignment: start;
-                Chip {
-                    label: @tr("Automatic");
-                    active: root.art-choice-mode == 0;
-                    clicked => { root.pick-art-mode(0); }
-                }
-                Chip {
-                    label: @tr("None");
-                    active: root.art-choice-mode == 2;
-                    clicked => { root.pick-art-mode(2); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                Chip {
-                    label: @tr("Local file…");
-                    active: false;
-                    clicked => { root.pick-local-art(); }
+                Text { text: @tr("Selection"); color: root.secondary; font-size: 12px; font-weight: 500; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Chip {
+                        label: @tr("Automatic");
+                        active: root.art-choice-mode == 0;
+                        clicked => { root.pick-art-mode(0); }
+                    }
+                    Chip {
+                        label: @tr("None");
+                        active: root.art-choice-mode == 2;
+                        clicked => { root.pick-art-mode(2); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Chip {
+                        label: @tr("Local file…");
+                        active: false;
+                        clicked => { root.pick-local-art(); }
+                    }
                 }
             }
 

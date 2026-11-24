@@ -307,6 +307,158 @@ pub fn split_words(input: &str) -> Vec<String> {
     out
 }
 
+pub fn game_monogram(title: &str) -> String {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        return "?".into();
+    }
+
+    let main_part = trimmed
+        .split_once(':')
+        .map(|(head, _)| head)
+        .unwrap_or(trimmed);
+    let main_part = [" - ", " – ", " — "]
+        .iter()
+        .find_map(|sep| main_part.split_once(sep).map(|(head, _)| head))
+        .unwrap_or(main_part)
+        .trim();
+    let source = if main_part.is_empty() { trimmed } else { main_part };
+
+    // Normalize apostrophes and strip French elisions / English possessives before tokenizing.
+    let normalized = source.replace(['’', '‘', '`'], "'");
+    let mut raw_tokens: Vec<String> = Vec::new();
+    for piece in normalized.split(|ch: char| !ch.is_alphanumeric() && ch != '\'') {
+        let mut word = piece.trim_matches('\'');
+        if word.is_empty() {
+            continue;
+        }
+        for prefix in ["l'", "L'", "d'", "D'"] {
+            if let Some(rest) = word.strip_prefix(prefix) {
+                if !rest.is_empty() {
+                    word = rest;
+                    break;
+                }
+            }
+        }
+        for suffix in ["'s", "'S", "'t", "'T"] {
+            if let Some(stem) = word.strip_suffix(suffix) {
+                if !stem.is_empty() {
+                    word = stem;
+                    break;
+                }
+            }
+        }
+        for sub in word.split('\'') {
+            if !sub.is_empty() {
+                split_camel_into(sub, &mut raw_tokens);
+            }
+        }
+    }
+
+    if raw_tokens.is_empty() {
+        return trimmed
+            .chars()
+            .find(|c| !c.is_whitespace())
+            .map(|c| c.to_uppercase().to_string())
+            .unwrap_or_else(|| "?".into());
+    }
+
+    // Short all-uppercase acronym (e.g. "EA", "GTA", "UF") stays intact up to 3 chars.
+    if raw_tokens.len() == 1 {
+        let only = &raw_tokens[0];
+        let char_count = only.chars().count();
+        let all_upper = only.chars().all(|c| c.is_uppercase() || c.is_ascii_digit());
+        if all_upper && (2..=3).contains(&char_count) && only.chars().any(|c| c.is_alphabetic()) {
+            return only.clone();
+        }
+        return only
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().to_string())
+            .unwrap_or_else(|| "?".into());
+    }
+
+    const STOP_WORDS: &[&str] = &[
+        "the", "a", "an", "of", "and", "in", "on", "to", "for", "at", "by", "le", "la", "les",
+        "un", "une", "de", "du", "des", "et", "au", "aux", "en",
+    ];
+    let filtered: Vec<&str> = raw_tokens
+        .iter()
+        .map(String::as_str)
+        .filter(|tok| !STOP_WORDS.contains(&tok.to_ascii_lowercase().as_str()))
+        .collect();
+    let tokens: Vec<&str> = if filtered.is_empty() {
+        raw_tokens.iter().map(String::as_str).collect()
+    } else {
+        filtered
+    };
+
+    let mut out = String::new();
+    for (idx, &tok) in tokens.iter().take(3).enumerate() {
+        if idx > 0 {
+            if let Some(digit) = sequel_token_char(tok) {
+                out.push(digit);
+                continue;
+            }
+        }
+        if let Some(ch) = tok.chars().next() {
+            for up in ch.to_uppercase() {
+                if out.chars().count() < 3 {
+                    out.push(up);
+                }
+            }
+        }
+        if out.chars().count() >= 3 {
+            break;
+        }
+    }
+
+    if out.is_empty() {
+        "?".into()
+    } else {
+        out
+    }
+}
+
+fn split_camel_into(word: &str, out: &mut Vec<String>) {
+    let chars: Vec<char> = word.chars().collect();
+    if chars.is_empty() {
+        return;
+    }
+    let mut start = 0usize;
+    for i in 1..chars.len() {
+        let prev = chars[i - 1];
+        let curr = chars[i];
+        let next_is_lower = chars.get(i + 1).is_some_and(|c| c.is_lowercase());
+        let boundary = (prev.is_lowercase() && curr.is_uppercase())
+            || (prev.is_alphabetic() && curr.is_ascii_digit())
+            || (prev.is_ascii_digit() && curr.is_alphabetic())
+            || (prev.is_uppercase() && curr.is_uppercase() && next_is_lower && i > start + 1);
+        if boundary {
+            out.push(chars[start..i].iter().collect());
+            start = i;
+        }
+    }
+    out.push(chars[start..].iter().collect());
+}
+
+fn sequel_token_char(tok: &str) -> Option<char> {
+    if tok.len() == 1 && tok.as_bytes()[0].is_ascii_digit() {
+        return tok.chars().next();
+    }
+    match tok.to_ascii_uppercase().as_str() {
+        "II" => Some('2'),
+        "III" => Some('3'),
+        "IV" => Some('4'),
+        "V" => Some('5'),
+        "VI" => Some('6'),
+        "VII" => Some('7'),
+        "VIII" => Some('8'),
+        "IX" => Some('9'),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -365,6 +517,25 @@ mod tests {
         assert_eq!(format_last_played(&(now - 15 * 3600).to_string(), now, "fr"), "Il y a 15 h");
         assert_eq!(format_last_played("2026-01-01T00:00:00", now, "en"), "15h ago");
         assert_eq!(format_last_played(&(now - 3 * 86_400).to_string(), now, "fr"), "Il y a 3 j");
+    }
+
+    #[test]
+    fn monogram_builds_clean_one_to_three_char_abbreviations() {
+        assert_eq!(game_monogram("Doom"), "D");
+        assert_eq!(game_monogram("Bully"), "B");
+        assert_eq!(game_monogram("EA"), "EA");
+        assert_eq!(game_monogram("Battle.net"), "BN");
+        assert_eq!(game_monogram("StarCraft"), "SC");
+        assert_eq!(game_monogram("Elden Ring"), "ER");
+        assert_eq!(game_monogram("Assassin's Creed"), "AC");
+        assert_eq!(game_monogram("Baldur's Gate 3"), "BG3");
+        assert_eq!(game_monogram("Dark Souls III"), "DS3");
+        assert_eq!(game_monogram("Final Fantasy VII"), "FF7");
+        assert_eq!(game_monogram("Counter-Strike 2"), "CS2");
+        assert_eq!(game_monogram("The Witcher 3: Wild Hunt"), "W3");
+        assert_eq!(game_monogram("Bully: Scholarship Edition"), "B");
+        assert_eq!(game_monogram("Grand Theft Auto V"), "GTA");
+        assert_eq!(game_monogram("   "), "?");
     }
 
     fn sample(id: &str, hidden: bool, categories: Vec<String>) -> Game {

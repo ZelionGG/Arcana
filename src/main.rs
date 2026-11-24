@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -10,15 +10,17 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use arcana::import::{self, load_or_import, save_library};
 use arcana::launch::{is_umu_exe_running, plan_game, plan_tool, spawn, stop_process_group, PrefixTool, ToolPaths};
 use arcana::model::{
-    category_names, format_last_played, format_session, format_total, visible_games, AppSettings, ArtMode, Game,
-    GameKind, LibraryFilter,
+    category_names, format_last_played, format_session, format_total, game_monogram, visible_games, AppSettings,
+    ArtMode, Game, GameKind, LibraryFilter,
 };
 use arcana::paths::{self, which};
 use arcana::proton::{compatibility_dirs, list_proton_names, resolve_proton, system_proton};
 use arcana::wallpaper::{
-    candidate_from_local_file, discover_art_catalog, extract_icon_accent, load_candidate_thumb, load_cover_thumb_rgba,
-    load_hero_rgb, load_inlaid_shot_rgba, load_trimmed_logo_rgba, prepare_candidate_art, save_prepared_art,
-    ArtCandidate, ArtSlot, ArtSource, CurrentArtPaths, IconAccent, PreparedArt, RawPixels,
+    blur_hero_rgb, candidate_from_local_file, discover_art_catalog, extract_icon_accent, load_candidate_thumb,
+    load_cover_thumb_rgba_scaled, load_hero_rgb_for_viewport, load_inlaid_shot_rgba_scaled,
+    load_trimmed_logo_rgba_scaled, prepare_candidate_art, save_prepared_art, scale_hero_raw_for_viewport,
+    scale_logo_raw, square_cover_thumb, ArtCandidate, ArtSlot, ArtSource, CurrentArtPaths, IconAccent, PreparedArt,
+    RawPixels,
 };
 
 slint::include_modules!();
@@ -35,7 +37,50 @@ const NOTICE_PREFIX: i32 = 8;
 const MODE_LAUNCHING: i32 = 6;
 const STOP_CONFIRM_WINDOW: Duration = Duration::from_secs(3);
 
-const DETAIL_CACHE_LIMIT: usize = 6;
+const DETAIL_CACHE_LIMIT: usize = 12;
+
+#[derive(Clone)]
+enum SendPixelBuf {
+    Rgb(slint::SharedPixelBuffer<slint::Rgb8Pixel>),
+    Rgba(slint::SharedPixelBuffer<slint::Rgba8Pixel>),
+}
+
+impl SendPixelBuf {
+    fn from_raw(raw: RawPixels) -> Self {
+        if raw.rgba {
+            Self::Rgba(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                &raw.bytes,
+                raw.width,
+                raw.height,
+            ))
+        } else {
+            Self::Rgb(slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
+                &raw.bytes,
+                raw.width,
+                raw.height,
+            ))
+        }
+    }
+
+    fn into_image(self) -> slint::Image {
+        match self {
+            Self::Rgb(buf) => slint::Image::from_rgb8(buf),
+            Self::Rgba(buf) => slint::Image::from_rgba8(buf),
+        }
+    }
+}
+
+fn cover_edge_for_scale(scale: f32) -> u32 {
+    ((140.0 * scale.clamp(1.0, 2.5)).round() as u32).clamp(140, 350)
+}
+
+fn logo_bounds_for_scale(scale: f32) -> (u32, u32) {
+    let s = scale.clamp(1.0, 2.5);
+    (
+        ((484.0 * s).round() as u32).clamp(484, 1210),
+        ((194.0 * s).round() as u32).clamp(194, 485),
+    )
+}
 
 #[derive(Clone, PartialEq, Eq)]
 struct AssetFingerprint {
@@ -54,7 +99,9 @@ impl AssetFingerprint {
 #[derive(Clone)]
 struct CachedDetail {
     fp: AssetFingerprint,
+    bucket: (u32, u32),
     hero: slint::Image,
+    blurred_hero: slint::Image,
     has_hero: bool,
     logo: slint::Image,
     has_logo: bool,
@@ -63,9 +110,11 @@ struct CachedDetail {
 
 struct DecodedDetail {
     fp: AssetFingerprint,
-    hero: Option<RawPixels>,
-    logo: Option<RawPixels>,
-    shots: Vec<RawPixels>,
+    bucket: (u32, u32),
+    hero: Option<SendPixelBuf>,
+    blurred_hero: Option<SendPixelBuf>,
+    logo: Option<SendPixelBuf>,
+    shots: Vec<SendPixelBuf>,
 }
 
 #[derive(Default)]
@@ -74,8 +123,34 @@ struct DetailQueue {
     prefetch: Vec<AssetFingerprint>,
 }
 
+fn quantize_viewport(phys_w: u32, phys_h: u32, scale: f32) -> (u32, u32, u32) {
+    let s = scale.clamp(1.0, 2.5);
+    let pct = (s * 100.0).round() as u32;
+    let raw_w = if phys_w >= 320 {
+        phys_w
+    } else {
+        (1360.0 * s).round() as u32
+    };
+    let raw_h = if phys_h >= 240 {
+        phys_h
+    } else {
+        (800.0 * s).round() as u32
+    };
+    let bw = raw_w.div_ceil(160).saturating_mul(160).clamp(1280, 3840);
+    let bh = raw_h.div_ceil(160).saturating_mul(160).clamp(800, 2160);
+    (bw, bh, pct.max(100))
+}
+
+fn window_viewport_bucket(ui: &MainWindow) -> (u32, u32, u32) {
+    let sz = ui.window().size();
+    quantize_viewport(sz.width, sz.height, ui.window().scale_factor())
+}
+
 struct DetailLoader {
     generation: AtomicU64,
+    scale_pct: AtomicU32,
+    bucket_w: AtomicU32,
+    bucket_h: AtomicU32,
     queue: Mutex<DetailQueue>,
     cv: Condvar,
 }
@@ -84,9 +159,38 @@ impl DetailLoader {
     fn new() -> Arc<Self> {
         Arc::new(Self {
             generation: AtomicU64::new(0),
+            scale_pct: AtomicU32::new(100),
+            bucket_w: AtomicU32::new(1440),
+            bucket_h: AtomicU32::new(800),
             queue: Mutex::new(DetailQueue::default()),
             cv: Condvar::new(),
         })
+    }
+
+    fn set_viewport(&self, bw: u32, bh: u32, pct: u32) -> (bool, bool) {
+        let pct = pct.max(100);
+        let old_pct = self.scale_pct.swap(pct, Ordering::Relaxed);
+        let old_w = self.bucket_w.swap(bw, Ordering::Relaxed);
+        let old_h = self.bucket_h.swap(bh, Ordering::Relaxed);
+        (old_w != bw || old_h != bh, old_pct != pct)
+    }
+
+    fn viewport(&self) -> (u32, u32, f32) {
+        let bw = self.bucket_w.load(Ordering::Relaxed).clamp(1280, 3840);
+        let bh = self.bucket_h.load(Ordering::Relaxed).clamp(800, 2160);
+        let scale = (self.scale_pct.load(Ordering::Relaxed).max(100) as f32) / 100.0;
+        (bw, bh, scale)
+    }
+
+    fn scale(&self) -> f32 {
+        (self.scale_pct.load(Ordering::Relaxed).max(100) as f32) / 100.0
+    }
+
+    fn bucket(&self) -> (u32, u32) {
+        (
+            self.bucket_w.load(Ordering::Relaxed).clamp(1280, 3840),
+            self.bucket_h.load(Ordering::Relaxed).clamp(800, 2160),
+        )
     }
 
     fn set_tasks(&self, primary: Option<(AssetFingerprint, bool)>, prefetch: Vec<AssetFingerprint>) {
@@ -353,9 +457,11 @@ fn run_ui() -> Result<(), String> {
     }));
 
     let ui = MainWindow::new().map_err(|error| error.to_string())?;
+    let (init_bw, init_bh, init_pct) = window_viewport_bucket(&ui);
+    loader.set_viewport(init_bw, init_bh, init_pct);
     ui.set_protons(string_model(&protons));
     ui.set_current_clock(local_clock().into());
-    spawn_detail_loader(ui.as_weak(), state.clone(), loader);
+    spawn_detail_loader(ui.as_weak(), state.clone(), loader.clone());
     publish(&ui, &state);
 
     let ui_state = state.clone();
@@ -428,7 +534,14 @@ fn run_ui() -> Result<(), String> {
         let Some(path) = path else {
             return;
         };
-        let preview = load_hero_rgb(&path)
+        let (vw, vh) = ui_weak
+            .upgrade()
+            .map(|ui| {
+                let (bw, bh, _) = window_viewport_bucket(&ui);
+                (bw, bh)
+            })
+            .unwrap_or((1920, 1080));
+        let preview = load_hero_rgb_for_viewport(&path, vw, vh)
             .map(raw_to_slint_image)
             .or_else(|| {
                 let (img, ok) = load_image(&path);
@@ -632,6 +745,33 @@ fn run_ui() -> Result<(), String> {
         }
     });
 
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    let resize_loader = loader;
+    ui.on_viewport_resized(move || {
+        let Some(ui) = ui_weak.upgrade() else {
+            return;
+        };
+        let (bw, bh, pct) = window_viewport_bucket(&ui);
+        let (bucket_changed, scale_changed) = resize_loader.set_viewport(bw, bh, pct);
+        if !bucket_changed && !scale_changed {
+            return;
+        }
+        DETAIL_LRU.with(|lru| {
+            lru.borrow_mut().retain(|item| item.bucket == (bw, bh));
+        });
+        if scale_changed {
+            COVER_CACHE.with(|cache| cache.borrow_mut().clear());
+            if !matches!(ui.get_mode(), 2 | 5) {
+                publish(&ui, &ui_state);
+                return;
+            }
+        }
+        if !matches!(ui.get_mode(), 2 | 5) {
+            sync_selection(&ui, &ui_state, true);
+        }
+    });
+
     let timer_state = state.clone();
     let timer_ui = ui.as_weak();
     let timer = slint::Timer::default();
@@ -649,9 +789,10 @@ fn run_ui() -> Result<(), String> {
 }
 
 fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
-    let (pending, lang, settings) = {
+    let (pending, lang, settings, scale) = {
         let app = state.lock().expect("library");
         let settings = app.settings.clone();
+        let scale = app.loader.scale();
         let key_sig = settings.steamgriddb_api_key.trim().to_string();
         let jobs = arcana::wallpaper::jobs(&app.library)
             .into_iter()
@@ -668,13 +809,14 @@ fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
                     .then_some(job)
             })
             .collect::<Vec<_>>();
-        (jobs, app.lang, settings)
+        (jobs, app.lang, settings, scale)
     };
     if pending.is_empty() {
         return;
     }
     let artwork = paths::artwork_dir();
     let steam_cache = paths::steam_library_cache_dir();
+    let target_edge = cover_edge_for_scale(scale);
     std::thread::spawn(move || {
         let cache_opt = steam_cache.is_dir().then_some(steam_cache.as_path());
         let key_sig = settings.steamgriddb_api_key.trim().to_string();
@@ -686,7 +828,12 @@ fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
                 .tile
                 .as_ref()
                 .and_then(|p| p.to_str())
-                .and_then(|s| load_cover_thumb_rgba(s).map(|px| (s.to_string(), px)));
+                .and_then(|s| {
+                    load_cover_thumb_rgba_scaled(s, target_edge).map(|px| {
+                        let acc = extract_icon_accent(&px);
+                        (s.to_string(), SendPixelBuf::from_raw(px), acc)
+                    })
+                });
             let (did_change, refresh_selected) = {
                 let mut app = state.lock().expect("library");
                 if had_art_req {
@@ -713,13 +860,14 @@ fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
                     lru.borrow_mut().retain(|item| item.fp.id != id);
                 });
                 let previewing = matches!(window.get_mode(), 2 | 5);
-                if let Some((tile_path, raw_px)) = decoded_tile {
+                if let Some((tile_path, send_buf, acc)) = decoded_tile {
                     COVER_CACHE.with(|cache| {
                         cache
                             .borrow_mut()
-                            .insert(tile_path, cached_entry_from_raw(raw_px));
+                            .insert(tile_path, (send_buf.into_image(), true, acc));
                     });
                     if !previewing {
+                        let scale = window.window().scale_factor();
                         let row_target = {
                             let app = state.lock().expect("library");
                             app.visible_ids.iter().position(|vid| vid == &id).and_then(|row| {
@@ -735,7 +883,7 @@ fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
                         if let Some((row, row_is_sel, fresh_game, running)) = row_target {
                             let cards_model = window.get_cards();
                             if row < cards_model.row_count() {
-                                cards_model.set_row_data(row, card_from(&fresh_game, running));
+                                cards_model.set_row_data(row, card_from(&fresh_game, running, scale));
                                 if row_is_sel {
                                     window.invoke_sync_shown_card();
                                 }
@@ -887,7 +1035,10 @@ fn filter_from_index(index: i32, categories: &[String]) -> LibraryFilter {
 }
 
 fn publish(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+    let scale = ui.window().scale_factor();
+    let (bw, bh, pct) = window_viewport_bucket(ui);
     let mut app = state.lock().expect("library");
+    app.loader.set_viewport(bw, bh, pct);
     app.categories = category_names(&app.library.games);
     let visible: Vec<Game> = visible_games(&app.library.games, &app.filter)
         .into_iter()
@@ -903,10 +1054,10 @@ fn publish(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let selected = app.selected as i32;
     let filters: Vec<SharedString> = app.categories.iter().map(|name| name.as_str().into()).collect();
     drop(app);
-    preload_covers(&visible);
+    preload_covers(&visible, scale);
     let cards: Vec<GameCard> = visible
         .iter()
-        .map(|game| card_from(game, live_ids.contains(&game.id)))
+        .map(|game| card_from(game, live_ids.contains(&game.id), scale))
         .collect();
     ui.set_rail_fade_on(false);
     ui.set_selected(selected);
@@ -921,18 +1072,15 @@ fn publish(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     sync_selection(ui, state, false);
 }
 
-fn card_from(game: &Game, running: bool) -> GameCard {
-    let (cover, has_cover) = cached_cover(&game.cover);
-    let initial = game
-        .title
-        .chars()
-        .next()
-        .map(|ch| ch.to_uppercase().to_string())
-        .unwrap_or_else(|| "?".into());
+fn card_from(game: &Game, running: bool, scale: f32) -> GameCard {
+    let (cover, has_cover) = cached_cover(&game.cover, scale);
+    let initial = game_monogram(&game.title);
+    let initial_len = initial.chars().count() as i32;
     GameCard {
         id: game.id.clone().into(),
         title: game.title.clone().into(),
         initial: initial.into(),
+        initial_len,
         cover,
         has_cover,
         locked: game.is_locked(),
@@ -948,9 +1096,10 @@ fn refresh_card_running(ui: &MainWindow, state: &AppState, game_id: &str) {
         return;
     };
     let running = state.live.contains_key(game_id);
+    let scale = ui.window().scale_factor();
     let cards_model = ui.get_cards();
     if row < cards_model.row_count() {
-        cards_model.set_row_data(row, card_from(game, running));
+        cards_model.set_row_data(row, card_from(game, running, scale));
         if row == state.selected {
             ui.invoke_sync_shown_card();
         }
@@ -968,15 +1117,7 @@ fn load_image(path: &str) -> (slint::Image, bool) {
 }
 
 fn raw_to_slint_image(raw: RawPixels) -> slint::Image {
-    if raw.rgba {
-        let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(raw.width, raw.height);
-        buf.make_mut_bytes().copy_from_slice(&raw.bytes);
-        slint::Image::from_rgba8(buf)
-    } else {
-        let mut buf = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(raw.width, raw.height);
-        buf.make_mut_bytes().copy_from_slice(&raw.bytes);
-        slint::Image::from_rgb8(buf)
-    }
+    SendPixelBuf::from_raw(raw).into_image()
 }
 
 type CachedCoverEntry = (slint::Image, bool, Option<IconAccent>);
@@ -1031,7 +1172,7 @@ fn invalidate_game_caches(game_id: &str, cover_paths: &[&str]) {
     });
 }
 
-fn preload_covers(games: &[Game]) {
+fn preload_covers(games: &[Game], scale: f32) {
     let mut missing: Vec<String> = Vec::new();
     COVER_CACHE.with(|cache| {
         let map = cache.borrow();
@@ -1047,16 +1188,23 @@ fn preload_covers(games: &[Game]) {
     if missing.is_empty() {
         return;
     }
+    let target_edge = cover_edge_for_scale(scale);
     let workers = missing.len().min(4);
     let chunk_size = missing.len().div_ceil(workers);
-    let decoded: Vec<(String, Option<RawPixels>)> = std::thread::scope(|scope| {
+    let decoded: Vec<(String, Option<(SendPixelBuf, Option<IconAccent>)>)> = std::thread::scope(|scope| {
         let handles: Vec<_> = missing
             .chunks(chunk_size)
             .map(|slice| {
                 scope.spawn(move || {
                     slice
                         .iter()
-                        .map(|path| (path.clone(), load_cover_thumb_rgba(path)))
+                        .map(|path| {
+                            let loaded = load_cover_thumb_rgba_scaled(path, target_edge).map(|raw| {
+                                let acc = extract_icon_accent(&raw);
+                                (SendPixelBuf::from_raw(raw), acc)
+                            });
+                            (path.clone(), loaded)
+                        })
                         .collect::<Vec<_>>()
                 })
             })
@@ -1068,9 +1216,9 @@ fn preload_covers(games: &[Game]) {
     });
     COVER_CACHE.with(|cache| {
         let mut map = cache.borrow_mut();
-        for (path, pixels) in decoded {
-            let entry = if let Some(raw) = pixels {
-                cached_entry_from_raw(raw)
+        for (path, loaded) in decoded {
+            let entry = if let Some((buf, acc)) = loaded {
+                (buf.into_image(), true, acc)
             } else {
                 let (img, ok) = load_image(&path);
                 (img, ok, None)
@@ -1080,14 +1228,15 @@ fn preload_covers(games: &[Game]) {
     });
 }
 
-fn cached_cover_with_accent(path: &str) -> CachedCoverEntry {
+fn cached_cover_with_accent(path: &str, scale: f32) -> CachedCoverEntry {
     if path.is_empty() {
         return (slint::Image::default(), false, None);
     }
     if let Some(entry) = COVER_CACHE.with(|cache| cache.borrow().get(path).cloned()) {
         return entry;
     }
-    let entry = load_cover_thumb_rgba(path)
+    let target_edge = cover_edge_for_scale(scale);
+    let entry = load_cover_thumb_rgba_scaled(path, target_edge)
         .map(cached_entry_from_raw)
         .unwrap_or_else(|| {
             let (img, ok) = load_image(path);
@@ -1099,23 +1248,29 @@ fn cached_cover_with_accent(path: &str) -> CachedCoverEntry {
     entry
 }
 
-fn cached_cover(path: &str) -> (slint::Image, bool) {
-    let (img, ok, _) = cached_cover_with_accent(path);
+fn cached_cover(path: &str, scale: f32) -> (slint::Image, bool) {
+    let (img, ok, _) = cached_cover_with_accent(path, scale);
     (img, ok)
 }
 
-fn detail_lru_get(fp: &AssetFingerprint) -> Option<CachedDetail> {
+fn detail_lru_get(fp: &AssetFingerprint, bucket: (u32, u32)) -> Option<CachedDetail> {
     DETAIL_LRU.with(|lru| {
         let mut list = lru.borrow_mut();
-        let pos = list.iter().position(|item| &item.fp == fp)?;
+        let pos = list
+            .iter()
+            .position(|item| &item.fp == fp && item.bucket == bucket)?;
         let item = list.remove(pos)?;
         list.push_back(item.clone());
         Some(item)
     })
 }
 
-fn detail_lru_contains(fp: &AssetFingerprint) -> bool {
-    DETAIL_LRU.with(|lru| lru.borrow().iter().any(|item| &item.fp == fp))
+fn detail_lru_contains(fp: &AssetFingerprint, bucket: (u32, u32)) -> bool {
+    DETAIL_LRU.with(|lru| {
+        lru.borrow()
+            .iter()
+            .any(|item| &item.fp == fp && item.bucket == bucket)
+    })
 }
 
 fn detail_lru_put(entry: CachedDetail) {
@@ -1140,7 +1295,13 @@ fn fingerprint_of(game: &Game) -> AssetFingerprint {
     }
 }
 
-fn set_hero_smooth(ui: &MainWindow, key: &str, hero: slint::Image, has_hero: bool) {
+fn set_hero_smooth(
+    ui: &MainWindow,
+    key: &str,
+    hero: slint::Image,
+    blurred_hero: slint::Image,
+    has_hero: bool,
+) {
     let effective_key = if has_hero { key } else { "" };
     let first_time = SHOWN_HERO_KEY.with(|slot| {
         let mut prev = slot.borrow_mut();
@@ -1159,20 +1320,33 @@ fn set_hero_smooth(ui: &MainWindow, key: &str, hero: slint::Image, has_hero: boo
     match first_time {
         Some(true) => {
             ui.set_current_hero(hero);
+            ui.set_current_blurred_hero(blurred_hero);
             ui.set_current_has_hero(has_hero);
         }
         Some(false) => {
-            ui.invoke_transition_hero(hero, has_hero);
+            ui.invoke_transition_hero(hero, blurred_hero, has_hero);
         }
-        None => {}
+        None => {
+            if has_hero {
+                ui.set_current_hero(hero);
+                ui.set_current_blurred_hero(blurred_hero);
+            }
+        }
     }
 }
 
 fn apply_cached_detail(ui: &MainWindow, detail: &CachedDetail) {
+    ui.set_current_logo_pending(false);
     ui.set_current_logo(detail.logo.clone());
     ui.set_current_has_logo(detail.has_logo);
     ui.set_current_shots(ModelRc::new(VecModel::from(detail.shots.clone())));
-    set_hero_smooth(ui, &detail.fp.banner, detail.hero.clone(), detail.has_hero);
+    set_hero_smooth(
+        ui,
+        &detail.fp.banner,
+        detail.hero.clone(),
+        detail.blurred_hero.clone(),
+        detail.has_hero,
+    );
 }
 
 fn sync_tick(ui: &MainWindow, state: &mut AppState) {
@@ -1232,7 +1406,8 @@ fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game> {
     } else {
         &game.categories
     };
-    let (_, _, accent) = cached_cover_with_accent(&game.cover);
+    let scale = ui.window().scale_factor();
+    let (_, _, accent) = cached_cover_with_accent(&game.cover, scale);
     ui.set_current_title(game.title.clone().into());
     ui.set_current_locked(game.is_locked());
     ui.set_current_steam(game.kind == GameKind::Steam);
@@ -1268,63 +1443,91 @@ fn sync_selection(ui: &MainWindow, state: &Arc<Mutex<AppState>>, coalesce: bool)
     let Some(game) = selected_game else {
         loader.set_tasks(None, Vec::new());
         ui.set_current_shots(ModelRc::new(VecModel::from(Vec::<slint::Image>::new())));
+        ui.set_current_logo_pending(false);
         ui.set_current_has_logo(false);
-        set_hero_smooth(ui, "", slint::Image::default(), false);
+        set_hero_smooth(ui, "", slint::Image::default(), slint::Image::default(), false);
         return;
     };
 
     let fp = fingerprint_of(&game);
+    let bucket = loader.bucket();
     let prefetch: Vec<AssetFingerprint> = neighbors
         .into_iter()
-        .filter(|nfp| !detail_lru_contains(nfp))
+        .filter(|nfp| !detail_lru_contains(nfp, bucket))
         .collect();
 
     if fp.is_empty() {
         loader.set_tasks(None, prefetch);
         ui.set_current_shots(ModelRc::new(VecModel::from(Vec::<slint::Image>::new())));
+        ui.set_current_logo_pending(false);
         ui.set_current_has_logo(false);
-        set_hero_smooth(ui, "", slint::Image::default(), false);
+        set_hero_smooth(ui, "", slint::Image::default(), slint::Image::default(), false);
         return;
     }
 
-    if let Some(cached) = detail_lru_get(&fp) {
+    if let Some(cached) = detail_lru_get(&fp, bucket) {
         loader.set_tasks(None, prefetch);
         apply_cached_detail(ui, &cached);
         return;
     }
 
-    ui.set_current_has_logo(false);
-    if fp.shots.is_empty() {
-        ui.set_current_shots(ModelRc::new(VecModel::from(Vec::<slint::Image>::new())));
+    let same_banner_on_stage = !fp.banner.is_empty()
+        && SHOWN_HERO_KEY.with(|slot| slot.borrow().as_deref() == Some(fp.banner.as_str()));
+    if !same_banner_on_stage {
+        ui.set_current_logo_pending(!fp.logo.is_empty());
+        ui.set_current_has_logo(false);
+        if fp.shots.is_empty() {
+            ui.set_current_shots(ModelRc::new(VecModel::from(Vec::<slint::Image>::new())));
+        }
     }
     loader.set_tasks(Some((fp, coalesce)), prefetch);
 }
 
 fn decode_detail_assets(
     fp: AssetFingerprint,
+    viewport: (u32, u32, f32),
     abort: impl Fn() -> bool,
 ) -> Option<DecodedDetail> {
     if abort() {
         return None;
     }
-    let hero = load_hero_rgb(&fp.banner);
+    let (bw, bh, scale) = viewport;
+    let hero_raw = load_hero_rgb_for_viewport(&fp.banner, bw, bh);
     if abort() {
         return None;
     }
-    let logo = load_trimmed_logo_rgba(&fp.logo);
+    let blurred_hero = hero_raw
+        .as_ref()
+        .map(blur_hero_rgb)
+        .filter(|px| px.width > 0 && px.height > 0)
+        .map(SendPixelBuf::from_raw);
+    let hero = hero_raw.map(SendPixelBuf::from_raw);
     if abort() {
         return None;
     }
+    let (logo_w, logo_h) = logo_bounds_for_scale(scale);
+    let logo = load_trimmed_logo_rgba_scaled(&fp.logo, logo_w, logo_h).map(SendPixelBuf::from_raw);
+    if abort() {
+        return None;
+    }
+    let shot_max_w = (((bw / 4) as f32 * 1.2).round() as u32).clamp(384, 960);
     let mut shots = Vec::with_capacity(fp.shots.len());
     for shot_path in &fp.shots {
         if abort() {
             return None;
         }
-        if let Some(px) = load_inlaid_shot_rgba(shot_path) {
-            shots.push(px);
+        if let Some(px) = load_inlaid_shot_rgba_scaled(shot_path, shot_max_w) {
+            shots.push(SendPixelBuf::from_raw(px));
         }
     }
-    Some(DecodedDetail { fp, hero, logo, shots })
+    Some(DecodedDetail {
+        fp,
+        bucket: (bw, bh),
+        hero,
+        blurred_hero,
+        logo,
+        shots,
+    })
 }
 
 fn spawn_detail_loader(
@@ -1336,7 +1539,7 @@ fn spawn_detail_loader(
         let task = {
             let mut q = loader.queue.lock().expect("detail queue");
             while q.primary.is_none() && q.prefetch.is_empty() {
-                q = loader.cv.wait(q).expect("detail wait");
+                q = loader.cv.wait(q).expect("detail queue wait");
             }
             if let Some(primary) = q.primary.take() {
                 Ok(primary)
@@ -1345,13 +1548,14 @@ fn spawn_detail_loader(
             }
         };
 
+        let viewport = loader.viewport();
         match task {
             Ok((gen_id, fp, coalesce)) => {
                 if coalesce {
                     let q = loader.queue.lock().expect("detail queue");
                     let (q, _) = loader
                         .cv
-                        .wait_timeout_while(q, Duration::from_millis(22), |q| {
+                        .wait_timeout_while(q, Duration::from_millis(10), |q| {
                             q.primary.is_none() && loader.generation.load(Ordering::SeqCst) == gen_id
                         })
                         .expect("coalesce wait");
@@ -1359,7 +1563,7 @@ fn spawn_detail_loader(
                         continue;
                     }
                 }
-                let Some(decoded) = decode_detail_assets(fp, || {
+                let Some(decoded) = decode_detail_assets(fp, viewport, || {
                     loader.generation.load(Ordering::SeqCst) != gen_id
                 }) else {
                     continue;
@@ -1386,7 +1590,7 @@ fn spawn_detail_loader(
                 });
             }
             Err(prefetch_fp) => {
-                let Some(decoded) = decode_detail_assets(prefetch_fp, || {
+                let Some(decoded) = decode_detail_assets(prefetch_fp, viewport, || {
                     loader.queue.lock().expect("detail queue").primary.is_some()
                 }) else {
                     continue;
@@ -1417,18 +1621,23 @@ fn spawn_detail_loader(
 
 fn build_cached_detail(decoded: DecodedDetail) -> CachedDetail {
     let (hero, has_hero) = match decoded.hero {
-        Some(raw) => (raw_to_slint_image(raw), true),
-        None if !decoded.fp.banner.is_empty() => load_image(&decoded.fp.banner),
+        Some(buf) => (buf.into_image(), true),
         None => (slint::Image::default(), false),
     };
+    let blurred_hero = decoded
+        .blurred_hero
+        .map(SendPixelBuf::into_image)
+        .unwrap_or_else(|| hero.clone());
     let (logo, has_logo) = match decoded.logo {
-        Some(raw) => (raw_to_slint_image(raw), true),
+        Some(buf) => (buf.into_image(), true),
         None => (slint::Image::default(), false),
     };
-    let shots = decoded.shots.into_iter().map(raw_to_slint_image).collect();
+    let shots = decoded.shots.into_iter().map(SendPixelBuf::into_image).collect();
     CachedDetail {
         fp: decoded.fp,
+        bucket: decoded.bucket,
         hero,
+        blurred_hero,
         has_hero,
         logo,
         has_logo,
@@ -1875,14 +2084,15 @@ fn slot_from_tab(tab: usize) -> ArtSlot {
     }
 }
 
-fn draft_initial(title: &str) -> SharedString {
-    title
-        .trim()
-        .chars()
-        .next()
-        .map(|ch| ch.to_uppercase().to_string())
-        .unwrap_or_else(|| "+".into())
-        .into()
+fn draft_initial(title: &str) -> (SharedString, i32) {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        ("+".into(), 1)
+    } else {
+        let mono = game_monogram(trimmed);
+        let len = mono.chars().count() as i32;
+        (mono.into(), len)
+    }
 }
 
 fn purge_visuals_ram(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
@@ -1901,6 +2111,7 @@ fn purge_visuals_ram(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         id: SharedString::new(),
         title: SharedString::new(),
         initial: SharedString::new(),
+        initial_len: 1,
         cover: slint::Image::default(),
         has_cover: false,
         locked: false,
@@ -1959,6 +2170,7 @@ fn open_add_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         id: "__draft__".into(),
         title: placeholder.into(),
         initial: "+".into(),
+        initial_len: 1,
         cover: slint::Image::default(),
         has_cover: false,
         locked: false,
@@ -1966,9 +2178,16 @@ fn open_add_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     });
     ui.set_draft_stage(true);
     ui.set_current_title(placeholder.into());
+    ui.set_current_logo_pending(false);
     ui.set_current_has_logo(false);
     apply_play_accent(ui, None);
-    set_hero_smooth(ui, "__draft_empty__", slint::Image::default(), false);
+    set_hero_smooth(
+        ui,
+        "__draft_empty__",
+        slint::Image::default(),
+        slint::Image::default(),
+        false,
+    );
     ui.set_notice(0);
     ui.set_mode(2);
 }
@@ -2045,7 +2264,9 @@ fn handle_edit_new_title(ui: &MainWindow, state: &Arc<Mutex<AppState>>, text: &s
     ui.set_current_title(shown.into());
     let mut card = ui.get_draft_card();
     card.title = shown.into();
-    card.initial = draft_initial(trimmed);
+    let (init, init_len) = draft_initial(trimmed);
+    card.initial = init;
+    card.initial_len = init_len;
     ui.set_draft_card(card);
 }
 
@@ -2171,7 +2392,8 @@ fn apply_stage_preview_image(
                     })
                 };
                 if let Some((row, is_sel, game, running)) = row_opt {
-                    let mut card = card_from(&game, running);
+                    let scale = ui.window().scale_factor();
+                    let mut card = card_from(&game, running, scale);
                     card.cover = image;
                     card.has_cover = true;
                     let model = ui.get_cards();
@@ -2185,9 +2407,10 @@ fn apply_stage_preview_image(
             }
         }
         1 => {
-            set_hero_smooth(ui, key, image, true);
+            set_hero_smooth(ui, key, image.clone(), image, true);
         }
         2 => {
+            ui.set_current_logo_pending(false);
             ui.set_current_logo(image);
             ui.set_current_has_logo(true);
         }
@@ -2227,7 +2450,8 @@ fn apply_stage_preview_clear(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slot
                 };
                 if let Some((row, is_sel, mut game, running)) = row_opt {
                     game.cover.clear();
-                    let card = card_from(&game, running);
+                    let scale = ui.window().scale_factor();
+                    let card = card_from(&game, running, scale);
                     let model = ui.get_cards();
                     if row < model.row_count() {
                         model.set_row_data(row, card);
@@ -2239,9 +2463,10 @@ fn apply_stage_preview_clear(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slot
             }
         }
         1 => {
-            set_hero_smooth(ui, "", slint::Image::default(), false);
+            set_hero_smooth(ui, "", slint::Image::default(), slint::Image::default(), false);
         }
         2 => {
+            ui.set_current_logo_pending(false);
             ui.set_current_has_logo(false);
         }
         _ => {}
@@ -2249,15 +2474,16 @@ fn apply_stage_preview_clear(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slot
 }
 
 fn trigger_hd_preview(ui_weak: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>, slot: usize, cand: ArtCandidate) {
-    let (vis_async, gen_id) = {
+    let (vis_async, gen_id, viewport) = {
         let mut app = state.lock().expect("library");
         let vis_async = app.vis_async.clone();
+        let viewport = app.loader.viewport();
         let gen_id = vis_async.preview_gen[slot].fetch_add(1, Ordering::SeqCst) + 1;
         if let Some(ref mut session) = app.visuals {
             // Release previous HD buffer for this slot immediately before loading next
             session.settled_hd[slot] = Option::None;
         }
-        (vis_async, gen_id)
+        (vis_async, gen_id, viewport)
     };
 
     std::thread::spawn(move || {
@@ -2270,12 +2496,32 @@ fn trigger_hd_preview(ui_weak: slint::Weak<MainWindow>, state: Arc<Mutex<AppStat
         if vis_async.preview_gen[slot].load(Ordering::SeqCst) != gen_id {
             return;
         }
-        let stage_raw = match &prepared {
-            PreparedArt::Tile { stage_thumb, .. } => stage_thumb.clone(),
-            PreparedArt::Banner { stage_rgb, .. } => stage_rgb.clone(),
-            PreparedArt::Logo(raw) => raw.clone(),
+        let (bw, bh, scale) = viewport;
+        let (stage_raw, blurred_opt) = match &prepared {
+            PreparedArt::Tile { source_rgba, .. } => {
+                let target_edge = cover_edge_for_scale(scale);
+                let scaled = image::RgbaImage::from_raw(
+                    source_rgba.width,
+                    source_rgba.height,
+                    source_rgba.bytes.clone(),
+                )
+                .map(|rgba| square_cover_thumb(image::DynamicImage::ImageRgba8(rgba), target_edge))
+                .unwrap_or_else(|| source_rgba.clone());
+                (scaled, Option::None)
+            }
+            PreparedArt::Banner { stage_rgb, .. } => {
+                let scaled_hero = scale_hero_raw_for_viewport(stage_rgb, bw, bh);
+                let blurred = blur_hero_rgb(&scaled_hero);
+                let b_buf = (blurred.width > 0 && blurred.height > 0).then(|| SendPixelBuf::from_raw(blurred));
+                (scaled_hero, b_buf)
+            }
+            PreparedArt::Logo(raw) => {
+                let (lw, lh) = logo_bounds_for_scale(scale);
+                (scale_logo_raw(raw.clone(), lw, lh), Option::None)
+            }
         };
         let tile_accent = (slot == 0).then(|| extract_icon_accent(&stage_raw)).flatten();
+        let stage_buf = SendPixelBuf::from_raw(stage_raw);
         let key = cand.key.clone();
         {
             let mut app = state.lock().expect("library");
@@ -2300,7 +2546,10 @@ fn trigger_hd_preview(ui_weak: slint::Weak<MainWindow>, state: Arc<Mutex<AppStat
                 if slot == 0 {
                     apply_play_accent(&window, tile_accent);
                 }
-                apply_stage_preview_image(&window, &state, slot, &key, raw_to_slint_image(stage_raw));
+                apply_stage_preview_image(&window, &state, slot, &key, stage_buf.into_image());
+                if let Some(bb) = blurred_opt {
+                    window.set_current_blurred_hero(bb.into_image());
+                }
             }
         });
     });
@@ -2479,7 +2728,7 @@ fn start_art_search(ui: &MainWindow, state: &Arc<Mutex<AppState>>, query: String
             return;
         }
 
-        let decode_list = |cands: Vec<ArtCandidate>| -> Vec<(ArtCandidate, RawPixels)> {
+        let decode_list = |cands: Vec<ArtCandidate>| -> Vec<(ArtCandidate, SendPixelBuf)> {
             if cands.is_empty() {
                 return Vec::new();
             }
@@ -2497,7 +2746,7 @@ fn start_art_search(ui: &MainWindow, state: &Arc<Mutex<AppState>>, query: String
                                     break;
                                 }
                                 if let Some(px) = load_candidate_thumb(c) {
-                                    out.push((c.clone(), px));
+                                    out.push((c.clone(), SendPixelBuf::from_raw(px)));
                                 }
                             }
                             out
@@ -2537,11 +2786,11 @@ fn start_art_search(ui: &MainWindow, state: &Arc<Mutex<AppState>>, query: String
                 return;
             }
 
-            let to_ui = |vec: Vec<(ArtCandidate, RawPixels)>| -> Vec<LoadedCandUi> {
+            let to_ui = |vec: Vec<(ArtCandidate, SendPixelBuf)>| -> Vec<LoadedCandUi> {
                 vec.into_iter()
-                    .map(|(cand, raw)| LoadedCandUi {
+                    .map(|(cand, buf)| LoadedCandUi {
                         cand,
-                        thumb: raw_to_slint_image(raw),
+                        thumb: buf.into_image(),
                     })
                     .collect()
             };
@@ -2684,6 +2933,8 @@ fn spawn_deferred_saves(
     if deferred.is_empty() {
         return;
     }
+    let scale = state.lock().expect("library").loader.scale();
+    let target_edge = cover_edge_for_scale(scale);
     let artwork = paths::artwork_dir();
     std::thread::spawn(move || {
         for (slot, mode, cand) in deferred {
@@ -2696,7 +2947,12 @@ fn spawn_deferred_saves(
             let tile_px = if slot == ArtSlot::Tile {
                 saved
                     .to_str()
-                    .and_then(|s| load_cover_thumb_rgba(s).map(|px| (s.to_string(), px)))
+                    .and_then(|s| {
+                        load_cover_thumb_rgba_scaled(s, target_edge).map(|px| {
+                            let acc = extract_icon_accent(&px);
+                            (s.to_string(), SendPixelBuf::from_raw(px), acc)
+                        })
+                    })
             } else {
                 Option::None
             };
@@ -2725,11 +2981,11 @@ fn spawn_deferred_saves(
                     return;
                 };
                 invalidate_game_caches(&gid, &[]);
-                if let Some((tpath, raw)) = tile_px {
+                if let Some((tpath, buf, acc)) = tile_px {
                     COVER_CACHE.with(|cache| {
                         cache
                             .borrow_mut()
-                            .insert(tpath, cached_entry_from_raw(raw));
+                            .insert(tpath, (buf.into_image(), true, acc));
                     });
                 }
                 if !matches!(window.get_mode(), 2 | 5) {
@@ -2959,6 +3215,7 @@ mod tests {
             id: format!("game-{idx}").into(),
             title: format!("Sample {idx}").into(),
             initial: "S".into(),
+            initial_len: 1,
             cover: slint::Image::from_rgb8(buf),
             has_cover: true,
             locked: false,
@@ -2999,23 +3256,31 @@ mod tests {
         });
         assert_eq!(ui.get_scroll_target(), 0.0);
 
-        // 2. Vertical wheel on the rail advances scroll-target without changing `selected`.
+        // 2. Vertical wheel on the rail advances scroll-target by one tile stride (`136px`)
+        // per discrete notch (both `-60px` X11 and `-120px` Wayland v120) without changing `selected`.
         let rail_pos = LogicalPosition::new(520.0, 120.0);
         ui.window().dispatch_event(WindowEvent::PointerScrolled {
             position: rail_pos,
             delta_x: 0.0,
             delta_y: -60.0,
         });
-        assert_eq!(ui.get_scroll_target(), -180.0);
+        assert_eq!(ui.get_scroll_target(), -136.0);
         assert_eq!(ui.get_selected(), 0);
 
-        // 3. Horizontal touchpad delta also scrolls along dominant axis.
+        ui.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: rail_pos,
+            delta_x: 0.0,
+            delta_y: -120.0,
+        });
+        assert_eq!(ui.get_scroll_target(), -272.0);
+
+        // 3. Horizontal touchpad delta also scrolls smoothly along dominant axis.
         ui.window().dispatch_event(WindowEvent::PointerScrolled {
             position: rail_pos,
             delta_x: -25.0,
             delta_y: 0.0,
         });
-        assert_eq!(ui.get_scroll_target(), -220.0);
+        assert_eq!(ui.get_scroll_target(), -302.0);
 
         // 4. Disabled while a modal is open (`mode != 0`).
         ui.set_mode(1);
@@ -3024,7 +3289,7 @@ mod tests {
             delta_x: 0.0,
             delta_y: -60.0,
         });
-        assert_eq!(ui.get_scroll_target(), -220.0);
+        assert_eq!(ui.get_scroll_target(), -302.0);
         ui.set_mode(0);
 
         // 5. Clamping at right end (`min-scroll`) and at `0` when `selected == 0`.
@@ -3162,7 +3427,11 @@ mod tests {
         ui.set_current_hero(slint::Image::from_rgb8(h1));
         ui.set_current_has_hero(true);
         advance_ms(0);
-        ui.invoke_transition_hero(slint::Image::from_rgb8(h2), true);
+        ui.invoke_transition_hero(
+            slint::Image::from_rgb8(h2.clone()),
+            slint::Image::from_rgb8(h2),
+            true,
+        );
         assert!(ui.get_hero_fade() < 0.01);
         advance_ms(25);
         let h_mid = ui.get_hero_fade();
@@ -3243,6 +3512,7 @@ mod tests {
             id: "__draft__".into(),
             title: "Draft".into(),
             initial: "D".into(),
+            initial_len: 1,
             cover: slint::Image::default(),
             has_cover: false,
             locked: false,
@@ -3331,19 +3601,21 @@ mod tests {
         sw.draw_if_needed(|renderer| {
             renderer.render(&mut fb, 1360);
         });
-        // Beyond the 32px right margin (`x = 1344 >= 1328`), no tile is drawn over the hero (`[160, 25, 180]`).
+        // Beyond the 32px right margin (`x = 1344 >= 1328`), no `[30, 50, 90]` tile is drawn
+        // over the magenta hero (`[160, 25, 180]` dimmed by the 248px top scrim + edge vignette).
         let right_margin_px = fb[128 * 1360 + 1344];
         assert!(
-            right_margin_px.r > 130 && right_margin_px.b > 150,
+            right_margin_px.r > 55 && right_margin_px.g < 28 && right_margin_px.b > 65,
             "tiles must stop cleanly at width - 32px, got {right_margin_px:?}"
         );
-        // Full 7th rail tile (`x = 1200, y = 165`, below the 128px top vignette and 40x40 arrow)
-        // is 100% opaque (`r ~ 30`), whereas the clipped 8th tile (`x = 1305, y = 165`) blends
-        // smoothly with the magenta hero (`r > 55`).
+        // Full 7th rail tile (`x = 1200, y = 165`) stays 100% opaque (`r == 30, g == 50`),
+        // whereas the clipped 8th tile (`x = 1305, y = 165`) blends smoothly with the magenta hero.
         let full_tile_px = fb[165 * 1360 + 1200];
         let soft_edge_px = fb[165 * 1360 + 1305];
         assert!(
-            full_tile_px.r < 40 && soft_edge_px.r > 48,
+            full_tile_px.r < 36
+                && soft_edge_px.r > full_tile_px.r + 6
+                && soft_edge_px.g + 12 < full_tile_px.g,
             "expected full tile opaque and partial edge tile softened, got full={full_tile_px:?} soft={soft_edge_px:?}"
         );
 
@@ -3530,5 +3802,125 @@ mod tests {
         assert!(!ui.get_window_focused());
         ui.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
         assert!(ui.get_window_focused());
+
+        // 16. Multi-char monograms, `current-logo-pending` anti-flash, and translucent Artwork panel.
+        let mut monogram_cards = vec![sample_card(0), sample_card(1)];
+        monogram_cards[0].has_cover = false;
+        monogram_cards[0].initial = game_monogram("Baldur's Gate 3").into();
+        monogram_cards[0].initial_len = 3;
+        monogram_cards[1].has_cover = false;
+        monogram_cards[1].initial = game_monogram("Battle.net").into();
+        monogram_cards[1].initial_len = 2;
+        assert_eq!(monogram_cards[0].initial.as_str(), "BG3");
+        assert_eq!(monogram_cards[1].initial.as_str(), "BN");
+        ui.set_cards(ModelRc::new(VecModel::from(monogram_cards)));
+        ui.set_selected(0);
+
+        let mut bright_hero = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(16, 16);
+        for px in bright_hero.make_mut_slice() {
+            *px = slint::Rgb8Pixel::new(40, 120, 210);
+        }
+        ui.set_current_hero(slint::Image::from_rgb8(bright_hero.clone()));
+        ui.set_current_blurred_hero(slint::Image::from_rgb8(bright_hero));
+        ui.set_current_has_hero(true);
+        ui.set_current_has_logo(false);
+        ui.set_current_title("MMMMMMMMMMMM".into());
+
+        // While logo decode is pending, plain-text fallback stays hidden so it never flashes.
+        ui.set_current_logo_pending(true);
+        advance_ms(16);
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+        let fb_ref = &fb;
+        let brand_bright_pending = (540..605)
+            .flat_map(|y| (32..320).map(move |x| fb_ref[y * 1360 + x]))
+            .filter(|px| px.r > 210 && px.g > 205 && px.b > 195)
+            .count();
+        assert_eq!(
+            brand_bright_pending, 0,
+            "expected no text flash while current-logo-pending is true"
+        );
+
+        ui.set_current_logo_pending(false);
+        advance_ms(16);
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+        let fb_ref = &fb;
+        let brand_bright_ready = (540..605)
+            .flat_map(|y| (32..320).map(move |x| fb_ref[y * 1360 + x]))
+            .filter(|px| px.r > 210 && px.g > 205 && px.b > 195)
+            .count();
+        assert!(
+            brand_bright_ready > 20,
+            "expected fallback title once current-logo-pending clears, got {brand_bright_ready}"
+        );
+
+        // Artwork side-panel (`mode == 5`) lets hero hue bleed through `#151517bd`.
+        ui.set_mode(5);
+        advance_ms(16);
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+        let panel_px = fb[360 * 1360 + 900];
+        assert!(
+            panel_px.b > panel_px.r + 20,
+            "expected blue hero tint through translucent side-panel, got {panel_px:?}"
+        );
+
+        // 17. Cinematic vignette + reading scrims on pure white hero keep center-right bright
+        // while darkening top rail-title band and bottom-left metadata pocket; F11 resize buckets cleanly.
+        ui.set_mode(0);
+        let mut white_hero = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(16, 16);
+        for px in white_hero.make_mut_slice() {
+            *px = slint::Rgb8Pixel::new(255, 255, 255);
+        }
+        ui.set_current_hero(slint::Image::from_rgb8(white_hero.clone()));
+        ui.set_current_blurred_hero(slint::Image::from_rgb8(white_hero));
+        ui.set_current_has_hero(true);
+        ui.set_current_title("A".into());
+
+        let resize_hits = std::rc::Rc::new(std::cell::Cell::new(0u32));
+        let resize_hits_c = resize_hits.clone();
+        ui.on_viewport_resized(move || {
+            resize_hits_c.set(resize_hits_c.get() + 1);
+        });
+
+        advance_ms(16);
+        sw.draw_if_needed(|renderer| {
+            renderer.render(&mut fb, 1360);
+        });
+        let focal_px = fb[352 * 1360 + 870];
+        let rail_title_band_px = fb[205 * 1360 + 760];
+        let bottom_left_bg_px = fb[745 * 1360 + 240];
+        let corner_px = fb[8 * 1360 + 1352];
+        assert!(
+            focal_px.r > 245 && focal_px.g > 245 && focal_px.b > 245,
+            "expected center-right focal hero to stay bright, got {focal_px:?}"
+        );
+        assert!(
+            rail_title_band_px.r < 215,
+            "expected top scrim to dim y=205 rail-title band, got {rail_title_band_px:?}"
+        );
+        assert!(
+            bottom_left_bg_px.r < 110,
+            "expected bottom-left reading pocket to dim white hero strongly, got {bottom_left_bg_px:?}"
+        );
+        assert!(
+            corner_px.r < 120,
+            "expected top-right corner dimmed by vignette + top scrim, got {corner_px:?}"
+        );
+
+        assert_eq!(super::quantize_viewport(1360, 800, 1.0), (1440, 800, 100));
+        assert_eq!(super::quantize_viewport(1380, 800, 1.0), (1440, 800, 100));
+        assert_eq!(super::quantize_viewport(3840, 2160, 1.0), (3840, 2160, 100));
+        ui.window().set_size(PhysicalSize::new(3840, 2160));
+        advance_ms(16);
+        assert!(
+            resize_hits.get() >= 1,
+            "expected viewport-resized callback on F11 / window size change"
+        );
+        assert_eq!(super::window_viewport_bucket(&ui), (3840, 2160, 100));
     }
 }

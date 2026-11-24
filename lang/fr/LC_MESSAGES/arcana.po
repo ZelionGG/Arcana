@@ -142,6 +142,15 @@ msgstr "Rechercher des visuels"
 msgid "Search"
 msgstr "Chercher"
 
+msgid "Artwork type"
+msgstr "Type de visuel"
+
+msgid "Providers"
+msgstr "Sources"
+
+msgid "Selection"
+msgstr "Mode de sélection"
+
 msgid "Icon"
 msgstr "Icône"
 

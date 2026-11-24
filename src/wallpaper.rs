@@ -587,7 +587,8 @@ fn save_best_tile(
 
 fn save_tile_png(id: &str, img: image::DynamicImage, artwork_dir: &Path) -> Option<PathBuf> {
     let normalized = if img.width() > TILE_SAVE_EDGE || img.height() > TILE_SAVE_EDGE {
-        img.resize(TILE_SAVE_EDGE, TILE_SAVE_EDGE, image::imageops::FilterType::Lanczos3)
+        let (nw, nh) = fit_within(img.width(), img.height(), TILE_SAVE_EDGE, TILE_SAVE_EDGE);
+        resize_dynamic_smooth(img, nw, nh)
     } else {
         img
     };
@@ -869,9 +870,12 @@ fn save_logo_bytes(dest: &Path, bytes: &[u8]) -> bool {
         return false;
     }
     let capped = if rgba.width() > 840 || rgba.height() > 336 {
-        image::DynamicImage::ImageRgba8(rgba).resize(840, 336, image::imageops::FilterType::Lanczos3)
+        let (nw, nh) = fit_within(rgba.width(), rgba.height(), 840, 336);
+        image::DynamicImage::ImageRgba8(resize_rgba_smooth(&rgba, nw, nh))
     } else {
-        image::DynamicImage::ImageRgba8(rgba)
+        let mut clean = rgba;
+        bleed_transparent_rgb_1px(&mut clean);
+        image::DynamicImage::ImageRgba8(clean)
     };
     capped.save_with_format(dest, image::ImageFormat::Png).is_ok()
 }
@@ -1617,7 +1621,8 @@ fn decode_image_file(path: &Path) -> Option<image::DynamicImage> {
 
 pub fn cap_hero_rgb(img: image::DynamicImage, max_w: u32, max_h: u32) -> RawPixels {
     let resized = if img.width() > max_w || img.height() > max_h {
-        img.resize(max_w, max_h, image::imageops::FilterType::CatmullRom)
+        let (nw, nh) = fit_within(img.width(), img.height(), max_w, max_h);
+        resize_dynamic_smooth(img, nw, nh)
     } else {
         img
     };
@@ -1665,12 +1670,116 @@ pub fn prepare_stage_hero_rgb(img: image::DynamicImage) -> RawPixels {
     }
 }
 
+fn cover_ceiling_dims(w: u32, h: u32, viewport_w: u32, viewport_h: u32) -> (u32, u32) {
+    let ceil_w = (((viewport_w.max(640) as f32) * 1.15).round() as u32).clamp(640, HERO_MAX_W);
+    let ceil_h = (((viewport_h.max(360) as f32) * 1.15).round() as u32).clamp(360, HERO_MAX_H);
+    let excess = ((w as f32) / (ceil_w as f32)).min((h as f32) / (ceil_h as f32));
+    let (cw, ch) = if excess > 1.02 {
+        (
+            (((w as f32) / excess).round() as u32).max(1),
+            (((h as f32) / excess).round() as u32).max(1),
+        )
+    } else {
+        (w, h)
+    };
+    fit_within(cw, ch, HERO_MAX_W, HERO_MAX_H)
+}
+
+pub fn prepare_stage_hero_rgb_for_viewport(
+    img: image::DynamicImage,
+    viewport_w: u32,
+    viewport_h: u32,
+) -> RawPixels {
+    let (w, h) = (img.width(), img.height());
+    if w == 0 || h == 0 {
+        return RawPixels {
+            bytes: Vec::new(),
+            width: 0,
+            height: 0,
+            rgba: false,
+        };
+    }
+    let (target_w, target_h) = cover_ceiling_dims(w, h, viewport_w, viewport_h);
+    if target_w < w || target_h < h {
+        let rgb = resize_dynamic_smooth(img, target_w, target_h).into_rgb8();
+        let (width, height) = (rgb.width(), rgb.height());
+        return RawPixels {
+            bytes: rgb.into_raw(),
+            width,
+            height,
+            rgba: false,
+        };
+    }
+    let ceil_h = (((viewport_h.max(360) as f32) * 1.15).round() as u32).clamp(360, HERO_MAX_H);
+    if w >= MIN_WIDTH && h >= 600 && h < 1080 && h < ceil_h {
+        let desired_h = ceil_h.min(1240);
+        let scale_h = (desired_h as f32) / (h as f32);
+        let scale_w = (HERO_MAX_W as f32) / (w as f32);
+        let scale = scale_h.min(scale_w).min(2.0);
+        if scale > 1.05 {
+            let nw = ((w as f32) * scale).round() as u32;
+            let nh = ((h as f32) * scale).round() as u32;
+            let rgb = img
+                .resize_exact(nw, nh, image::imageops::FilterType::CatmullRom)
+                .into_rgb8();
+            let (width, height) = (rgb.width(), rgb.height());
+            return RawPixels {
+                bytes: rgb.into_raw(),
+                width,
+                height,
+                rgba: false,
+            };
+        }
+    }
+    let rgb = img.into_rgb8();
+    let (width, height) = (rgb.width(), rgb.height());
+    RawPixels {
+        bytes: rgb.into_raw(),
+        width,
+        height,
+        rgba: false,
+    }
+}
+
+pub fn scale_hero_raw_for_viewport(raw: &RawPixels, viewport_w: u32, viewport_h: u32) -> RawPixels {
+    if raw.rgba || raw.width == 0 || raw.height == 0 {
+        return raw.clone();
+    }
+    let (target_w, target_h) = cover_ceiling_dims(raw.width, raw.height, viewport_w, viewport_h);
+    if target_w >= raw.width && target_h >= raw.height {
+        return raw.clone();
+    }
+    let Some(src) = image::RgbImage::from_raw(raw.width, raw.height, raw.bytes.clone()) else {
+        return raw.clone();
+    };
+    let resized = resize_rgb_smooth(&src, target_w, target_h);
+    let (width, height) = (resized.width(), resized.height());
+    RawPixels {
+        bytes: resized.into_raw(),
+        width,
+        height,
+        rgba: false,
+    }
+}
+
 pub fn load_hero_rgb(path: &str) -> Option<RawPixels> {
     if path.is_empty() {
         return None;
     }
     let img = decode_image_file(Path::new(path))?;
     Some(prepare_stage_hero_rgb(img))
+}
+
+pub fn load_hero_rgb_for_viewport(
+    path: &str,
+    viewport_w: u32,
+    viewport_h: u32,
+) -> Option<RawPixels> {
+    if path.is_empty() {
+        return None;
+    }
+    let img = decode_image_file(Path::new(path))?;
+    Some(prepare_stage_hero_rgb_for_viewport(img, viewport_w, viewport_h))
 }
 
 pub fn trim_logo_rgba(src_rgba: &[u8], w: u32, h: u32) -> Option<RawPixels> {
@@ -1718,22 +1827,307 @@ pub fn trim_logo_rgba(src_rgba: &[u8], w: u32, h: u32) -> Option<RawPixels> {
 }
 
 pub fn load_trimmed_logo_rgba(path: &str) -> Option<RawPixels> {
+    load_trimmed_logo_rgba_scaled(path, 840, 336)
+}
+
+pub fn load_trimmed_logo_rgba_scaled(path: &str, max_w: u32, max_h: u32) -> Option<RawPixels> {
     if path.is_empty() {
         return None;
     }
     let rgba = decode_image_file(Path::new(path))?.into_rgba8();
     let (w, h) = (rgba.width(), rgba.height());
-    trim_logo_rgba(rgba.as_raw(), w, h)
+    let trimmed = trim_logo_rgba(rgba.as_raw(), w, h)?;
+    Some(scale_logo_raw(trimmed, max_w, max_h))
+}
+
+pub fn scale_logo_raw(raw: RawPixels, max_w: u32, max_h: u32) -> RawPixels {
+    let max_w = max_w.max(1);
+    let max_h = max_h.max(1);
+    if !raw.rgba || raw.width == 0 || raw.height == 0 {
+        return raw;
+    }
+    let Some(mut src_img) = image::RgbaImage::from_raw(raw.width, raw.height, raw.bytes) else {
+        return RawPixels {
+            bytes: Vec::new(),
+            width: 0,
+            height: 0,
+            rgba: true,
+        };
+    };
+    if src_img.width() <= max_w && src_img.height() <= max_h {
+        bleed_transparent_rgb_1px(&mut src_img);
+        let (width, height) = (src_img.width(), src_img.height());
+        return RawPixels {
+            bytes: src_img.into_raw(),
+            width,
+            height,
+            rgba: true,
+        };
+    }
+    let (nw, nh) = fit_within(src_img.width(), src_img.height(), max_w, max_h);
+    let resized = resize_rgba_smooth(&src_img, nw, nh);
+    let (width, height) = (resized.width(), resized.height());
+    RawPixels {
+        bytes: resized.into_raw(),
+        width,
+        height,
+        rgba: true,
+    }
+}
+
+fn fit_within(w: u32, h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
+    let w = w.max(1) as u64;
+    let h = h.max(1) as u64;
+    let mw = max_w.max(1) as u64;
+    let mh = max_h.max(1) as u64;
+    if w <= mw && h <= mh {
+        return (w as u32, h as u32);
+    }
+    if w * mh >= h * mw {
+        let nw = mw;
+        let nh = ((h * mw + w / 2) / w).max(1);
+        (nw as u32, nh as u32)
+    } else {
+        let nh = mh;
+        let nw = ((w * mh + h / 2) / h).max(1);
+        (nw as u32, nh as u32)
+    }
+}
+
+fn bleed_transparent_rgb_1px(rgba: &mut image::RgbaImage) {
+    let (w, h) = (rgba.width(), rgba.height());
+    if w == 0 || h == 0 {
+        return;
+    }
+    let src = rgba.as_raw().clone();
+    let dst = rgba.as_mut();
+    for y in 0..h {
+        for x in 0..w {
+            let idx = ((y * w + x) as usize) * 4;
+            if src[idx + 3] > 0 {
+                continue;
+            }
+            let (mut sr, mut sg, mut sb, mut sw) = (0u32, 0u32, 0u32, 0u32);
+            let y0 = y.saturating_sub(1);
+            let y1 = (y + 1).min(h - 1);
+            let x0 = x.saturating_sub(1);
+            let x1 = (x + 1).min(w - 1);
+            for ny in y0..=y1 {
+                for nx in x0..=x1 {
+                    let nidx = ((ny * w + nx) as usize) * 4;
+                    let na = src[nidx + 3] as u32;
+                    if na > 0 {
+                        sr += src[nidx] as u32 * na;
+                        sg += src[nidx + 1] as u32 * na;
+                        sb += src[nidx + 2] as u32 * na;
+                        sw += na;
+                    }
+                }
+            }
+            if sw > 0 {
+                dst[idx] = ((sr + sw / 2) / sw).min(255) as u8;
+                dst[idx + 1] = ((sg + sw / 2) / sw).min(255) as u8;
+                dst[idx + 2] = ((sb + sw / 2) / sw).min(255) as u8;
+            }
+        }
+    }
+}
+
+fn resize_rgba_smooth(src: &image::RgbaImage, dst_w: u32, dst_h: u32) -> image::RgbaImage {
+    let dst_w = dst_w.max(1);
+    let dst_h = dst_h.max(1);
+    if src.width() == dst_w && src.height() == dst_h {
+        let mut out = src.clone();
+        bleed_transparent_rgb_1px(&mut out);
+        return out;
+    }
+    let mut cur = src.clone();
+    for px in cur.chunks_exact_mut(4) {
+        let a = px[3] as u32;
+        px[0] = ((px[0] as u32 * a + 127) / 255) as u8;
+        px[1] = ((px[1] as u32 * a + 127) / 255) as u8;
+        px[2] = ((px[2] as u32 * a + 127) / 255) as u8;
+    }
+    while cur.width() > dst_w.saturating_mul(2) || cur.height() > dst_h.saturating_mul(2) {
+        let nw = (cur.width() / 2).max(dst_w);
+        let nh = (cur.height() / 2).max(dst_h);
+        cur = image::imageops::resize(&cur, nw, nh, image::imageops::FilterType::Triangle);
+    }
+    let mut out = if cur.width() != dst_w || cur.height() != dst_h {
+        image::imageops::resize(&cur, dst_w, dst_h, image::imageops::FilterType::CatmullRom)
+    } else {
+        cur
+    };
+    for px in out.chunks_exact_mut(4) {
+        let a = px[3] as u32;
+        if a > 0 && a < 255 {
+            px[0] = ((px[0] as u32 * 255 + a / 2) / a).min(255) as u8;
+            px[1] = ((px[1] as u32 * 255 + a / 2) / a).min(255) as u8;
+            px[2] = ((px[2] as u32 * 255 + a / 2) / a).min(255) as u8;
+        }
+    }
+    bleed_transparent_rgb_1px(&mut out);
+    out
+}
+
+fn resize_rgb_smooth(src: &image::RgbImage, dst_w: u32, dst_h: u32) -> image::RgbImage {
+    let dst_w = dst_w.max(1);
+    let dst_h = dst_h.max(1);
+    if src.width() == dst_w && src.height() == dst_h {
+        return src.clone();
+    }
+    let mut cur = src.clone();
+    while cur.width() > dst_w.saturating_mul(2) || cur.height() > dst_h.saturating_mul(2) {
+        let nw = (cur.width() / 2).max(dst_w);
+        let nh = (cur.height() / 2).max(dst_h);
+        cur = image::imageops::resize(&cur, nw, nh, image::imageops::FilterType::Triangle);
+    }
+    if cur.width() != dst_w || cur.height() != dst_h {
+        image::imageops::resize(&cur, dst_w, dst_h, image::imageops::FilterType::CatmullRom)
+    } else {
+        cur
+    }
+}
+
+fn resize_dynamic_smooth(img: image::DynamicImage, dst_w: u32, dst_h: u32) -> image::DynamicImage {
+    if img.color().has_alpha() {
+        image::DynamicImage::ImageRgba8(resize_rgba_smooth(&img.into_rgba8(), dst_w, dst_h))
+    } else {
+        image::DynamicImage::ImageRgb8(resize_rgb_smooth(&img.into_rgb8(), dst_w, dst_h))
+    }
+}
+
+pub fn blur_hero_rgb(hero: &RawPixels) -> RawPixels {
+    let channels = if hero.rgba { 4usize } else { 3usize };
+    let sw = hero.width as usize;
+    let sh = hero.height as usize;
+    if sw == 0 || sh == 0 || hero.bytes.len() < sw.saturating_mul(sh).saturating_mul(channels) {
+        return RawPixels {
+            bytes: Vec::new(),
+            width: 0,
+            height: 0,
+            rgba: false,
+        };
+    }
+
+    let bw = sw.min(320).max(1);
+    let bh = ((sh * bw + sw / 2) / sw).max(1);
+    let mut cur = vec![0u8; bw * bh * 3];
+
+    for by in 0..bh {
+        let y0 = (by * sh) / bh;
+        let y1 = (((by + 1) * sh) / bh).max(y0 + 1).min(sh);
+        let sy_step = ((y1 - y0) / 4).max(1);
+        for bx in 0..bw {
+            let x0 = (bx * sw) / bw;
+            let x1 = (((bx + 1) * sw) / bw).max(x0 + 1).min(sw);
+            let sx_step = ((x1 - x0) / 4).max(1);
+            let (mut r, mut g, mut b, mut count) = (0u32, 0u32, 0u32, 0u32);
+            let mut sy = y0;
+            while sy < y1 {
+                let mut sx = x0;
+                while sx < x1 {
+                    let idx = (sy * sw + sx) * channels;
+                    r += hero.bytes[idx] as u32;
+                    g += hero.bytes[idx + 1] as u32;
+                    b += hero.bytes[idx + 2] as u32;
+                    count += 1;
+                    sx += sx_step;
+                }
+                sy += sy_step;
+            }
+            let out_idx = (by * bw + bx) * 3;
+            if count > 0 {
+                cur[out_idx] = (r / count) as u8;
+                cur[out_idx + 1] = (g / count) as u8;
+                cur[out_idx + 2] = (b / count) as u8;
+            }
+        }
+    }
+
+    let radius = (bw / 50).clamp(2, 7);
+    let diam = (radius * 2 + 1) as u32;
+    let mut tmp = vec![0u8; bw * bh * 3];
+
+    for _ in 0..3 {
+        // Horizontal box blur
+        for y in 0..bh {
+            let row = y * bw;
+            let (mut sr, mut sg, mut sb) = (0u32, 0u32, 0u32);
+            for ix in 0..=(radius * 2) {
+                let cx = ix.saturating_sub(radius).min(bw - 1);
+                let p = (row + cx) * 3;
+                sr += cur[p] as u32;
+                sg += cur[p + 1] as u32;
+                sb += cur[p + 2] as u32;
+            }
+            for x in 0..bw {
+                let out_p = (row + x) * 3;
+                tmp[out_p] = ((sr + diam / 2) / diam) as u8;
+                tmp[out_p + 1] = ((sg + diam / 2) / diam) as u8;
+                tmp[out_p + 2] = ((sb + diam / 2) / diam) as u8;
+                let left_x = x.saturating_sub(radius);
+                let right_x = (x + radius + 1).min(bw - 1);
+                let lp = (row + left_x) * 3;
+                let rp = (row + right_x) * 3;
+                sr = sr + cur[rp] as u32 - cur[lp] as u32;
+                sg = sg + cur[rp + 1] as u32 - cur[lp + 1] as u32;
+                sb = sb + cur[rp + 2] as u32 - cur[lp + 2] as u32;
+            }
+        }
+        // Vertical box blur
+        for x in 0..bw {
+            let (mut sr, mut sg, mut sb) = (0u32, 0u32, 0u32);
+            for iy in 0..=(radius * 2) {
+                let cy = iy.saturating_sub(radius).min(bh - 1);
+                let p = (cy * bw + x) * 3;
+                sr += tmp[p] as u32;
+                sg += tmp[p + 1] as u32;
+                sb += tmp[p + 2] as u32;
+            }
+            for y in 0..bh {
+                let out_p = (y * bw + x) * 3;
+                cur[out_p] = ((sr + diam / 2) / diam) as u8;
+                cur[out_p + 1] = ((sg + diam / 2) / diam) as u8;
+                cur[out_p + 2] = ((sb + diam / 2) / diam) as u8;
+                let top_y = y.saturating_sub(radius);
+                let bot_y = (y + radius + 1).min(bh - 1);
+                let tp = (top_y * bw + x) * 3;
+                let bp = (bot_y * bw + x) * 3;
+                sr = sr + tmp[bp] as u32 - tmp[tp] as u32;
+                sg = sg + tmp[bp + 1] as u32 - tmp[tp + 1] as u32;
+                sb = sb + tmp[bp + 2] as u32 - tmp[tp + 2] as u32;
+            }
+        }
+    }
+
+    RawPixels {
+        bytes: cur,
+        width: bw as u32,
+        height: bh as u32,
+        rgba: false,
+    }
 }
 
 pub fn load_inlaid_shot_rgba(full_path: &str) -> Option<RawPixels> {
+    load_inlaid_shot_rgba_scaled(full_path, 624)
+}
+
+pub fn load_inlaid_shot_rgba_scaled(full_path: &str, max_w: u32) -> Option<RawPixels> {
     if full_path.is_empty() {
         return None;
     }
-    let thumb = shot_thumb_path(Path::new(full_path));
-    let img = decode_image_file(&thumb).or_else(|| decode_image_file(Path::new(full_path)))?;
+    let max_w = max_w.clamp(128, 1280);
+    let full = Path::new(full_path);
+    let thumb = shot_thumb_path(full);
+    let img = if max_w > 640 && full.is_file() {
+        decode_image_file(full).or_else(|| decode_image_file(&thumb))?
+    } else {
+        decode_image_file(&thumb).or_else(|| decode_image_file(full))?
+    };
     let rgba = img.into_rgba8();
-    let (bytes, width, height) = inlay_screenshot_rgba(rgba.as_raw(), rgba.width(), rgba.height())?;
+    let (bytes, width, height) =
+        inlay_screenshot_rgba_scaled(rgba.as_raw(), rgba.width(), rgba.height(), max_w)?;
     Some(RawPixels {
         bytes,
         width,
@@ -1757,14 +2151,17 @@ pub fn square_cover_thumb(img: image::DynamicImage, max_edge: u32) -> RawPixels 
                 let nw = ((cw as u64 * fit_box as u64 + (max_dim / 2) as u64) / max_dim as u64).max(1) as u32;
                 let nh = ((ch as u64 * fit_box as u64 + (max_dim / 2) as u64) / max_dim as u64).max(1) as u32;
                 let fitted = if (nw, nh) != (cw, ch) {
-                    image::imageops::resize(&cropped, nw, nh, image::imageops::FilterType::Lanczos3)
+                    resize_rgba_smooth(&cropped, nw, nh)
                 } else {
-                    cropped
+                    let mut clean = cropped;
+                    bleed_transparent_rgb_1px(&mut clean);
+                    clean
                 };
                 let mut canvas = image::RgbaImage::new(canvas_edge, canvas_edge);
                 let ox = ((canvas_edge - nw) / 2) as i64;
                 let oy = ((canvas_edge - nh) / 2) as i64;
                 image::imageops::replace(&mut canvas, &fitted, ox, oy);
+                bleed_transparent_rgb_1px(&mut canvas);
                 return RawPixels {
                     bytes: canvas.into_raw(),
                     width: canvas_edge,
@@ -1782,7 +2179,7 @@ pub fn square_cover_thumb(img: image::DynamicImage, max_edge: u32) -> RawPixels 
         img
     };
     let scaled = if side > canvas_edge {
-        cropped.resize_exact(canvas_edge, canvas_edge, image::imageops::FilterType::Lanczos3)
+        resize_dynamic_smooth(cropped, canvas_edge, canvas_edge)
     } else {
         cropped
     };
@@ -1883,11 +2280,15 @@ fn alpha_bounds(rgba: &image::RgbaImage, min_alpha: u8) -> Option<(u32, u32, u32
 }
 
 pub fn load_cover_thumb_rgba(path: &str) -> Option<RawPixels> {
+    load_cover_thumb_rgba_scaled(path, 256)
+}
+
+pub fn load_cover_thumb_rgba_scaled(path: &str, target_edge: u32) -> Option<RawPixels> {
     if path.is_empty() {
         return None;
     }
     let img = decode_image_file(Path::new(path))?;
-    Some(square_cover_thumb(img, 256))
+    Some(square_cover_thumb(img, target_edge.clamp(96, 512)))
 }
 
 pub fn extract_icon_accent(raw: &RawPixels) -> Option<IconAccent> {
@@ -2613,20 +3014,7 @@ pub fn load_candidate_thumb(cand: &ArtCandidate) -> Option<RawPixels> {
         ArtSlot::Logo => {
             let rgba = img.into_rgba8();
             let trimmed = trim_logo_rgba(rgba.as_raw(), rgba.width(), rgba.height())?;
-            if trimmed.width <= 220 && trimmed.height <= 88 {
-                return Some(trimmed);
-            }
-            let buf = image::RgbaImage::from_raw(trimmed.width, trimmed.height, trimmed.bytes)?;
-            let resized = image::DynamicImage::ImageRgba8(buf)
-                .resize(220, 88, image::imageops::FilterType::Triangle)
-                .into_rgba8();
-            let (width, height) = (resized.width(), resized.height());
-            Some(RawPixels {
-                bytes: resized.into_raw(),
-                width,
-                height,
-                rgba: true,
-            })
+            Some(scale_logo_raw(trimmed, 220, 88))
         }
     }
 }
@@ -2657,7 +3045,7 @@ pub fn prepare_candidate_art(cand: &ArtCandidate) -> Option<PreparedArt> {
                 img
             };
             let normalized = if square_src.width() > TILE_SAVE_EDGE || square_src.height() > TILE_SAVE_EDGE {
-                square_src.resize(TILE_SAVE_EDGE, TILE_SAVE_EDGE, image::imageops::FilterType::Lanczos3)
+                resize_dynamic_smooth(square_src, TILE_SAVE_EDGE, TILE_SAVE_EDGE)
             } else {
                 square_src
             };
@@ -2714,20 +3102,7 @@ pub fn prepare_candidate_art(cand: &ArtCandidate) -> Option<PreparedArt> {
                 return None;
             }
             let trimmed = trim_logo_rgba(rgba.as_raw(), rgba.width(), rgba.height())?;
-            if trimmed.width <= 840 && trimmed.height <= 336 {
-                return Some(PreparedArt::Logo(trimmed));
-            }
-            let buf = image::RgbaImage::from_raw(trimmed.width, trimmed.height, trimmed.bytes)?;
-            let resized = image::DynamicImage::ImageRgba8(buf)
-                .resize(840, 336, image::imageops::FilterType::Lanczos3)
-                .into_rgba8();
-            let (width, height) = (resized.width(), resized.height());
-            Some(PreparedArt::Logo(RawPixels {
-                bytes: resized.into_raw(),
-                width,
-                height,
-                rgba: true,
-            }))
+            Some(PreparedArt::Logo(scale_logo_raw(trimmed, 840, 336)))
         }
     }
 }
@@ -2766,6 +3141,15 @@ pub fn save_prepared_art(id: &str, prepared: &PreparedArt, artwork_dir: &Path) -
 }
 
 pub fn inlay_screenshot_rgba(src_rgba: &[u8], src_w: u32, src_h: u32) -> Option<(Vec<u8>, u32, u32)> {
+    inlay_screenshot_rgba_scaled(src_rgba, src_w, src_h, 624)
+}
+
+pub fn inlay_screenshot_rgba_scaled(
+    src_rgba: &[u8],
+    src_w: u32,
+    src_h: u32,
+    max_w: u32,
+) -> Option<(Vec<u8>, u32, u32)> {
     let (sw, sh) = (src_w as usize, src_h as usize);
     if sw < 4 || sh < 4 || src_rgba.len() != sw * sh * 4 {
         return None;
@@ -2779,20 +3163,33 @@ pub fn inlay_screenshot_rgba(src_rgba: &[u8], src_w: u32, src_h: u32) -> Option<
         (0, (sh - h9) / 2, sw, h9)
     };
 
-    let (w, h) = if cw > 640 {
-        (624usize, 351usize)
-    } else {
-        (cw, ch)
-    };
-
-    let mut rgb = vec![[0u8; 3]; w * h];
-    for y in 0..h {
-        let sy = cy0 + (y * ch) / h;
-        for x in 0..w {
-            let sx = cx0 + (x * cw) / w;
-            let idx = (sy * sw + sx) * 4;
-            rgb[y * w + x] = [src_rgba[idx], src_rgba[idx + 1], src_rgba[idx + 2]];
+    let mut cropped = image::RgbImage::new(cw as u32, ch as u32);
+    let cropped_raw = cropped.as_mut();
+    for y in 0..ch {
+        let src_row = (cy0 + y) * sw;
+        let dst_row = y * cw * 3;
+        for x in 0..cw {
+            let s = (src_row + cx0 + x) * 4;
+            let d = dst_row + x * 3;
+            cropped_raw[d] = src_rgba[s];
+            cropped_raw[d + 1] = src_rgba[s + 1];
+            cropped_raw[d + 2] = src_rgba[s + 2];
         }
+    }
+
+    let cap_w = max_w.clamp(64, 1280) as usize;
+    let fitted = if cw > cap_w {
+        let nw = cap_w as u32;
+        let nh = ((cap_w * 9 + 8) / 16).max(4) as u32;
+        resize_rgb_smooth(&cropped, nw, nh)
+    } else {
+        cropped
+    };
+    let (w, h) = (fitted.width() as usize, fitted.height() as usize);
+    let fitted_raw = fitted.as_raw();
+    let mut rgb = Vec::with_capacity(w * h);
+    for px in fitted_raw.chunks_exact(3) {
+        rgb.push([px[0], px[1], px[2]]);
     }
 
     let max_r = (h as f32 * 0.036).clamp(2.0, 14.0);
@@ -3606,5 +4003,117 @@ mod tests {
         .expect("gold accent");
         assert!(gold_accent.bg[0] > 170 && gold_accent.bg[1] > 140 && gold_accent.bg[2] < 90);
         assert!(gold_accent.dark_text, "bright gold button should use dark text");
+    }
+
+    #[test]
+    fn premultiplied_logo_downscale_preserves_white_edges_and_blur_hero_downsamples() {
+        // White logo bar on transparent background: downscaling 4x must not produce dark grey edge fringes.
+        let mut src = image::RgbaImage::new(400, 120);
+        for y in 36..84 {
+            for x in 40..360 {
+                src.put_pixel(x, y, image::Rgba([255, 255, 255, 255]));
+            }
+        }
+        let raw = RawPixels {
+            bytes: src.into_raw(),
+            width: 400,
+            height: 120,
+            rgba: true,
+        };
+        let scaled = scale_logo_raw(raw, 100, 40);
+        assert_eq!(scaled.width, 100);
+        assert_eq!(scaled.height, 30);
+        for px in scaled.bytes.chunks_exact(4) {
+            if px[3] > 20 {
+                assert!(
+                    px[0] >= 245 && px[1] >= 245 && px[2] >= 245,
+                    "semi-transparent white logo pixel got dark fringe: {px:?}"
+                );
+            }
+        }
+
+        // Hero blur produces <= 320px wide smooth RGB image.
+        let mut hero = vec![0u8; 1280 * 720 * 3];
+        for y in 0..720 {
+            for x in 0..1280 {
+                let idx = (y * 1280 + x) * 3;
+                let bright = if x < 640 { 220u8 } else { 30u8 };
+                hero[idx] = bright;
+                hero[idx + 1] = 100;
+                hero[idx + 2] = 180;
+            }
+        }
+        let blurred = blur_hero_rgb(&RawPixels {
+            bytes: hero,
+            width: 1280,
+            height: 720,
+            rgba: false,
+        });
+        assert_eq!(blurred.width, 320);
+        assert_eq!(blurred.height, 180);
+        assert!(!blurred.rgba);
+        // Center seam at x=160 must be smoothly blended between 220 and 30, not a hard step.
+        let mid = blurred.bytes[(90 * 320 + 160) * 3];
+        assert!(mid > 70 && mid < 180, "expected blended seam, got {mid}");
+    }
+
+    #[test]
+    fn viewport_hero_prefilter_preserves_cover_height_and_inlay_shot_antialiases() {
+        // 1. 4K 16:9 hero (3840x2160) in a 1360x800 window scales down near ~1.15x cover ceiling
+        // (~1635x920) so GPU bilinear never exceeds 2x, while 4K fullscreen keeps 3840x2160.
+        let hero_4k = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            3840,
+            2160,
+            image::Rgb([80, 140, 220]),
+        ));
+        let windowed = prepare_stage_hero_rgb_for_viewport(hero_4k.clone(), 1360, 800);
+        assert!(
+            windowed.height >= 915 && windowed.height <= 925 && windowed.width < 1700,
+            "unexpected 16:9 windowed hero size: {}x{}",
+            windowed.width,
+            windowed.height
+        );
+        let fullscreen_4k = prepare_stage_hero_rgb_for_viewport(hero_4k, 3840, 2160);
+        assert_eq!((fullscreen_4k.width, fullscreen_4k.height), (3840, 2160));
+
+        // 2. Panoramic 2x Steam hero (3840x1240) in 1360x800 keeps full cover height (~920px)
+        // instead of shrinking width to 1564px (which would blur height to ~505px).
+        let steam_2x = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            3840,
+            1240,
+            image::Rgb([200, 90, 40]),
+        ));
+        let pano_win = prepare_stage_hero_rgb_for_viewport(steam_2x, 1360, 800);
+        assert!(
+            pano_win.height >= 915 && pano_win.height <= 925 && pano_win.width >= 2800,
+            "panoramic hero lost vertical cover resolution: {}x{}",
+            pano_win.width,
+            pano_win.height
+        );
+
+        // 3. Screenshot inlay anti-aliases 1px vertical stripes instead of nearest-neighbor aliasing.
+        let (sw, sh) = (1920usize, 1080usize);
+        let mut stripes = vec![0u8; sw * sh * 4];
+        for y in 0..sh {
+            for x in 0..sw {
+                let v = if x % 2 == 0 { 255u8 } else { 0u8 };
+                let idx = (y * sw + x) * 4;
+                stripes[idx] = v;
+                stripes[idx + 1] = v;
+                stripes[idx + 2] = v;
+                stripes[idx + 3] = 255;
+            }
+        }
+        let (inlaid, iw, ih) =
+            inlay_screenshot_rgba_scaled(&stripes, sw as u32, sh as u32, 408).expect("inlaid");
+        assert_eq!(iw, 408);
+        assert_eq!(ih, 230);
+        // Near the top (y = 20, before variable blur kicks in), progressive box/cubic filtering
+        // averages 0/255 stripes near mid-gray (~127), whereas nearest-neighbor produced 0 or 255 spikes.
+        let sample = inlaid[(20 * (iw as usize) + 200) * 4];
+        assert!(
+            sample > 95 && sample < 160,
+            "expected anti-aliased mid-gray on 1px stripes, got {sample}"
+        );
     }
 }
