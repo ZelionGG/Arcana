@@ -8,19 +8,22 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use arcana::import::{self, load_or_import, save_library};
-use arcana::launch::{is_umu_exe_running, plan_game, plan_tool, spawn, stop_process_group, PrefixTool, ToolPaths};
+use arcana::launch::{
+    is_umu_exe_running, kill_marked_processes, plan_game, plan_tool, spawn, steam_game_is_running,
+    stop_process_group, PrefixTool, ToolPaths,
+};
 use arcana::model::{
-    category_names, format_last_played, format_session, format_total, game_monogram, visible_games, AppSettings,
-    ArtMode, Game, GameKind, LibraryFilter,
+    category_names, format_last_played, format_session, format_total, game_monogram, visible_games,
+    AppSettings, ArtMode, Game, GameKind, LibraryFilter,
 };
 use arcana::paths::{self, which};
 use arcana::proton::{compatibility_dirs, list_proton_names, resolve_proton, system_proton};
 use arcana::wallpaper::{
-    blur_hero_rgb, candidate_from_local_file, discover_art_catalog, extract_icon_accent, load_candidate_thumb,
-    load_cover_thumb_rgba_scaled, load_hero_rgb_for_viewport, load_inlaid_shot_rgba_scaled,
-    load_trimmed_logo_rgba_scaled, prepare_candidate_art, save_prepared_art, scale_hero_raw_for_viewport,
-    scale_logo_raw, square_cover_thumb, ArtCandidate, ArtSlot, ArtSource, CurrentArtPaths, IconAccent, PreparedArt,
-    RawPixels,
+    blur_hero_rgb, candidate_from_local_file, discover_art_catalog, extract_icon_accent,
+    load_candidate_thumb, load_cover_thumb_rgba_scaled, load_hero_rgb_for_viewport,
+    load_inlaid_shot_rgba_scaled, load_trimmed_logo_rgba_scaled, prepare_candidate_art,
+    save_prepared_art, scale_hero_raw_for_viewport, scale_logo_raw, square_cover_thumb,
+    ArtCandidate, ArtSlot, ArtSource, CurrentArtPaths, IconAccent, PreparedArt, RawPixels,
 };
 
 slint::include_modules!();
@@ -48,17 +51,17 @@ enum SendPixelBuf {
 impl SendPixelBuf {
     fn from_raw(raw: RawPixels) -> Self {
         if raw.rgba {
-            Self::Rgba(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
-                &raw.bytes,
-                raw.width,
-                raw.height,
-            ))
+            Self::Rgba(
+                slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                    &raw.bytes, raw.width, raw.height,
+                ),
+            )
         } else {
-            Self::Rgb(slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
-                &raw.bytes,
-                raw.width,
-                raw.height,
-            ))
+            Self::Rgb(
+                slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
+                    &raw.bytes, raw.width, raw.height,
+                ),
+            )
         }
     }
 
@@ -193,7 +196,11 @@ impl DetailLoader {
         )
     }
 
-    fn set_tasks(&self, primary: Option<(AssetFingerprint, bool)>, prefetch: Vec<AssetFingerprint>) {
+    fn set_tasks(
+        &self,
+        primary: Option<(AssetFingerprint, bool)>,
+        prefetch: Vec<AssetFingerprint>,
+    ) {
         let gen_id = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let mut q = self.queue.lock().expect("detail queue");
         q.primary = primary.map(|(fp, coalesce)| (gen_id, fp, coalesce));
@@ -404,7 +411,11 @@ fn now_unix() -> u64 {
 
 fn now_stamp() -> String {
     let secs = now_unix();
-    if secs == 0 { String::new() } else { secs.to_string() }
+    if secs == 0 {
+        String::new()
+    } else {
+        secs.to_string()
+    }
 }
 
 fn local_clock() -> String {
@@ -775,11 +786,15 @@ fn run_ui() -> Result<(), String> {
     let timer_state = state.clone();
     let timer_ui = ui.as_weak();
     let timer = slint::Timer::default();
-    timer.start(slint::TimerMode::Repeated, Duration::from_secs(1), move || {
-        if let Some(ui) = timer_ui.upgrade() {
-            sync_tick(&ui, &mut timer_state.lock().expect("library"));
-        }
-    });
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_secs(1),
+        move || {
+            if let Some(ui) = timer_ui.upgrade() {
+                sync_tick(&ui, &mut timer_state.lock().expect("library"));
+            }
+        },
+    );
 
     spawn_gamepad(ui.as_weak(), state.clone());
     spawn_wallpapers(ui.as_weak(), state.clone());
@@ -797,15 +812,20 @@ fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
         let jobs = arcana::wallpaper::jobs(&app.library)
             .into_iter()
             .filter_map(|mut job| {
-                if app
-                    .attempted_auto
-                    .contains(&(job.id.clone(), key_sig.clone(), settings.steamgriddb_nsfw))
-                {
+                if app.attempted_auto.contains(&(
+                    job.id.clone(),
+                    key_sig.clone(),
+                    settings.steamgriddb_nsfw,
+                )) {
                     job.need_tile = false;
                     job.need_banner = false;
                     job.need_logo = false;
                 }
-                (job.need_tile || job.need_banner || job.need_logo || job.need_meta || job.need_shots)
+                (job.need_tile
+                    || job.need_banner
+                    || job.need_logo
+                    || job.need_meta
+                    || job.need_shots)
                     .then_some(job)
             })
             .collect::<Vec<_>>();
@@ -823,7 +843,8 @@ fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
         for job in pending {
             let id = job.id.clone();
             let had_art_req = job.need_tile || job.need_banner || job.need_logo;
-            let fetched = arcana::wallpaper::fetch_metadata(&job, &artwork, cache_opt, lang, &settings);
+            let fetched =
+                arcana::wallpaper::fetch_metadata(&job, &artwork, cache_opt, lang, &settings);
             let decoded_tile = fetched
                 .tile
                 .as_ref()
@@ -837,8 +858,11 @@ fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
             let (did_change, refresh_selected) = {
                 let mut app = state.lock().expect("library");
                 if had_art_req {
-                    app.attempted_auto
-                        .insert((id.clone(), key_sig.clone(), settings.steamgriddb_nsfw));
+                    app.attempted_auto.insert((
+                        id.clone(),
+                        key_sig.clone(),
+                        settings.steamgriddb_nsfw,
+                    ));
                 }
                 let changed = arcana::wallpaper::remember_metadata(&mut app.library, &id, fetched);
                 if changed {
@@ -870,20 +894,24 @@ fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
                         let scale = window.window().scale_factor();
                         let row_target = {
                             let app = state.lock().expect("library");
-                            app.visible_ids.iter().position(|vid| vid == &id).and_then(|row| {
-                                let running = app.live.contains_key(&id);
-                                app.library
-                                    .games
-                                    .iter()
-                                    .find(|g| g.id == id)
-                                    .cloned()
-                                    .map(|fresh| (row, row == app.selected, fresh, running))
-                            })
+                            app.visible_ids
+                                .iter()
+                                .position(|vid| vid == &id)
+                                .and_then(|row| {
+                                    let running = app.live.contains_key(&id);
+                                    app.library
+                                        .games
+                                        .iter()
+                                        .find(|g| g.id == id)
+                                        .cloned()
+                                        .map(|fresh| (row, row == app.selected, fresh, running))
+                                })
                         };
                         if let Some((row, row_is_sel, fresh_game, running)) = row_target {
                             let cards_model = window.get_cards();
                             if row < cards_model.row_count() {
-                                cards_model.set_row_data(row, card_from(&fresh_game, running, scale));
+                                cards_model
+                                    .set_row_data(row, card_from(&fresh_game, running, scale));
                                 if row_is_sel {
                                     window.invoke_sync_shown_card();
                                 }
@@ -925,7 +953,11 @@ fn spawn_gamepad(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
                             None
                         } else {
                             last_stick = Instant::now();
-                            Some(if value < 0.0 { PadAction::Left } else { PadAction::Right })
+                            Some(if value < 0.0 {
+                                PadAction::Left
+                            } else {
+                                PadAction::Right
+                            })
                         }
                     }
                     _ => None,
@@ -969,11 +1001,7 @@ fn apply_pad(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, action:
             ui.window().set_fullscreen(enabled);
         }
         PadAction::Back => match ui.get_mode() {
-            MODE_LAUNCHING => {
-                if !ui.get_launching_steam() {
-                    ui.invoke_cancel_launch();
-                }
-            }
+            MODE_LAUNCHING => ui.invoke_cancel_launch(),
             0 => {
                 if ui.get_confirm_stop() {
                     ui.invoke_cancel_confirm_stop();
@@ -1052,7 +1080,11 @@ fn publish(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     app.visible_ids = visible.iter().map(|game| game.id.clone()).collect();
     let live_ids: HashSet<String> = app.live.keys().cloned().collect();
     let selected = app.selected as i32;
-    let filters: Vec<SharedString> = app.categories.iter().map(|name| name.as_str().into()).collect();
+    let filters: Vec<SharedString> = app
+        .categories
+        .iter()
+        .map(|name| name.as_str().into())
+        .collect();
     drop(app);
     preload_covers(&visible, scale);
     let cards: Vec<GameCard> = visible
@@ -1191,29 +1223,31 @@ fn preload_covers(games: &[Game], scale: f32) {
     let target_edge = cover_edge_for_scale(scale);
     let workers = missing.len().min(4);
     let chunk_size = missing.len().div_ceil(workers);
-    let decoded: Vec<(String, Option<(SendPixelBuf, Option<IconAccent>)>)> = std::thread::scope(|scope| {
-        let handles: Vec<_> = missing
-            .chunks(chunk_size)
-            .map(|slice| {
-                scope.spawn(move || {
-                    slice
-                        .iter()
-                        .map(|path| {
-                            let loaded = load_cover_thumb_rgba_scaled(path, target_edge).map(|raw| {
-                                let acc = extract_icon_accent(&raw);
-                                (SendPixelBuf::from_raw(raw), acc)
-                            });
-                            (path.clone(), loaded)
-                        })
-                        .collect::<Vec<_>>()
+    let decoded: Vec<(String, Option<(SendPixelBuf, Option<IconAccent>)>)> =
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = missing
+                .chunks(chunk_size)
+                .map(|slice| {
+                    scope.spawn(move || {
+                        slice
+                            .iter()
+                            .map(|path| {
+                                let loaded =
+                                    load_cover_thumb_rgba_scaled(path, target_edge).map(|raw| {
+                                        let acc = extract_icon_accent(&raw);
+                                        (SendPixelBuf::from_raw(raw), acc)
+                                    });
+                                (path.clone(), loaded)
+                            })
+                            .collect::<Vec<_>>()
+                    })
                 })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| h.join().unwrap_or_default())
-            .collect()
-    });
+                .collect();
+            handles
+                .into_iter()
+                .flat_map(|h| h.join().unwrap_or_default())
+                .collect()
+        });
     COVER_CACHE.with(|cache| {
         let mut map = cache.borrow_mut();
         for (path, loaded) in decoded {
@@ -1389,7 +1423,12 @@ fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game> {
         ui.set_current_genres(string_model(&[]));
         return None;
     };
-    let game = state.library.games.iter().find(|game| &game.id == id)?.clone();
+    let game = state
+        .library
+        .games
+        .iter()
+        .find(|game| &game.id == id)?
+        .clone();
     let live = state
         .live
         .get(&game.id)
@@ -1416,7 +1455,9 @@ fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game> {
     apply_play_accent(ui, accent);
     ui.set_current_session(format_session(session_seconds, live.is_some()).into());
     ui.set_current_total(format_total(total).into());
-    ui.set_current_last_played(format_last_played(&game.last_played, now_unix(), state.lang).into());
+    ui.set_current_last_played(
+        format_last_played(&game.last_played, now_unix(), state.lang).into(),
+    );
     ui.set_current_release_year(game.release_year.clone().into());
     ui.set_current_genres(string_model(genres));
     Some(game)
@@ -1427,7 +1468,10 @@ fn sync_selection(ui: &MainWindow, state: &Arc<Mutex<AppState>>, coalesce: bool)
         let app = state.lock().expect("library");
         let current = sync_detail_meta(ui, &app);
         let mut near = Vec::new();
-        for idx in [app.selected.checked_add(1), app.selected.checked_sub(1)].into_iter().flatten() {
+        for idx in [app.selected.checked_add(1), app.selected.checked_sub(1)]
+            .into_iter()
+            .flatten()
+        {
             if let Some(nid) = app.visible_ids.get(idx) {
                 if let Some(ng) = app.library.games.iter().find(|g| &g.id == nid) {
                     let nfp = fingerprint_of(ng);
@@ -1445,7 +1489,13 @@ fn sync_selection(ui: &MainWindow, state: &Arc<Mutex<AppState>>, coalesce: bool)
         ui.set_current_shots(ModelRc::new(VecModel::from(Vec::<slint::Image>::new())));
         ui.set_current_logo_pending(false);
         ui.set_current_has_logo(false);
-        set_hero_smooth(ui, "", slint::Image::default(), slint::Image::default(), false);
+        set_hero_smooth(
+            ui,
+            "",
+            slint::Image::default(),
+            slint::Image::default(),
+            false,
+        );
         return;
     };
 
@@ -1461,7 +1511,13 @@ fn sync_selection(ui: &MainWindow, state: &Arc<Mutex<AppState>>, coalesce: bool)
         ui.set_current_shots(ModelRc::new(VecModel::from(Vec::<slint::Image>::new())));
         ui.set_current_logo_pending(false);
         ui.set_current_has_logo(false);
-        set_hero_smooth(ui, "", slint::Image::default(), slint::Image::default(), false);
+        set_hero_smooth(
+            ui,
+            "",
+            slint::Image::default(),
+            slint::Image::default(),
+            false,
+        );
         return;
     }
 
@@ -1556,7 +1612,8 @@ fn spawn_detail_loader(
                     let (q, _) = loader
                         .cv
                         .wait_timeout_while(q, Duration::from_millis(10), |q| {
-                            q.primary.is_none() && loader.generation.load(Ordering::SeqCst) == gen_id
+                            q.primary.is_none()
+                                && loader.generation.load(Ordering::SeqCst) == gen_id
                         })
                         .expect("coalesce wait");
                     if q.primary.is_some() || loader.generation.load(Ordering::SeqCst) != gen_id {
@@ -1632,7 +1689,11 @@ fn build_cached_detail(decoded: DecodedDetail) -> CachedDetail {
         Some(buf) => (buf.into_image(), true),
         None => (slint::Image::default(), false),
     };
-    let shots = decoded.shots.into_iter().map(SendPixelBuf::into_image).collect();
+    let shots = decoded
+        .shots
+        .into_iter()
+        .map(SendPixelBuf::into_image)
+        .collect();
     CachedDetail {
         fp: decoded.fp,
         bucket: decoded.bucket,
@@ -1692,6 +1753,7 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
             Some((pgid, pre_pgid)) => {
                 window.set_confirm_stop(false);
                 stop_process_group(pgid, pre_pgid);
+                kill_marked_processes(&id);
             }
             None => {
                 window.set_confirm_stop(true);
@@ -1706,7 +1768,9 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
                             .as_ref()
                             .map(|(cid, at)| {
                                 cid == &armed_id
-                                    && at.elapsed() >= STOP_CONFIRM_WINDOW.saturating_sub(Duration::from_millis(50))
+                                    && at.elapsed()
+                                        >= STOP_CONFIRM_WINDOW
+                                            .saturating_sub(Duration::from_millis(50))
                             })
                             .unwrap_or(false)
                         {
@@ -1751,7 +1815,11 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
             return;
         }
     };
-    let plan = match plan_game(&game, proton.as_deref(), &state.lock().expect("library").tools) {
+    let plan = match plan_game(
+        &game,
+        proton.as_deref(),
+        &state.lock().expect("library").tools,
+    ) {
         Ok(plan) => plan,
         Err(_) => {
             window.set_notice(NOTICE_START);
@@ -1791,7 +1859,6 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
                 let _ = save_library(&app.library_path, &app.library);
             }
             window.set_launching_title(game.title.clone().into());
-            window.set_launching_steam(is_steam);
             window.set_mode(MODE_LAUNCHING);
             {
                 let app = state.lock().expect("library");
@@ -1818,19 +1885,17 @@ fn cancel_launch(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
             return;
         };
         let mut kill_targets = None;
-        if !overlay.is_steam {
-            let mut restore_last = None;
-            if let Some(session) = app.live.get_mut(&overlay.id) {
-                session.cancelled = true;
-                kill_targets = Some((session.pgid, session.pre_pgid));
-                restore_last = Some(session.prev_last_played.clone());
+        let mut restore_last = None;
+        if let Some(session) = app.live.get_mut(&overlay.id) {
+            session.cancelled = true;
+            kill_targets = Some((session.pgid, session.pre_pgid));
+            restore_last = Some(session.prev_last_played.clone());
+        }
+        if let Some(prev) = restore_last {
+            if let Some(game) = app.library.games.iter_mut().find(|g| g.id == overlay.id) {
+                game.last_played = prev;
             }
-            if let Some(prev) = restore_last {
-                if let Some(game) = app.library.games.iter_mut().find(|g| g.id == overlay.id) {
-                    game.last_played = prev;
-                }
-                let _ = save_library(&app.library_path, &app.library);
-            }
+            let _ = save_library(&app.library_path, &app.library);
         }
         Some((overlay.id, kill_targets))
     };
@@ -1841,6 +1906,7 @@ fn cancel_launch(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     if let Some((pgid, pre_pgid)) = kill_targets {
         stop_process_group(pgid, pre_pgid);
     }
+    kill_marked_processes(&id);
     if let Some(window) = ui.upgrade() {
         if window.get_mode() == MODE_LAUNCHING {
             window.set_mode(0);
@@ -1851,7 +1917,11 @@ fn cancel_launch(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     }
 }
 
-fn spawn_launch_watcher(overlay: LaunchOverlay, ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
+fn spawn_launch_watcher(
+    overlay: LaunchOverlay,
+    ui: slint::Weak<MainWindow>,
+    state: Arc<Mutex<AppState>>,
+) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(300));
         let status = {
@@ -1869,30 +1939,27 @@ fn spawn_launch_watcher(overlay: LaunchOverlay, ui: slint::Weak<MainWindow>, sta
         };
 
         let elapsed = overlay.shown_at.elapsed();
-        if !status && elapsed < Duration::from_millis(1000) {
+        let child_ready = !status && overlay.is_steam && steam_game_is_running(&overlay.exe_path);
+        if !status && !child_ready && elapsed < Duration::from_millis(1000) {
             continue;
         }
 
-        let exe_ready = !status
-            && !overlay.is_steam
-            && is_umu_exe_running(&overlay.prefix, &overlay.exe_path);
-        let max_wait = if overlay.is_steam {
-            Duration::from_millis(3500)
-        } else {
-            Duration::from_secs(20)
-        };
-        let timed_out = elapsed >= max_wait;
+        let exe_ready =
+            !status && !overlay.is_steam && is_umu_exe_running(&overlay.prefix, &overlay.exe_path);
+        let timed_out = elapsed >= Duration::from_secs(20);
+        let close_without_focus = status || exe_ready || child_ready || timed_out;
 
         let ui_handle = ui.clone();
         let state_handle = state.clone();
         let ov_id = overlay.id.clone();
         let ov_shown = overlay.shown_at;
+        let steam = overlay.is_steam;
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = ui_handle.upgrade() else {
                 return;
             };
-            let focus_lost = !window.get_window_focused();
-            if !(status || exe_ready || timed_out || focus_lost) {
+            let focus_lost = !steam && !window.get_window_focused();
+            if !(close_without_focus || focus_lost) {
                 return;
             }
             let should_close = {
@@ -1918,13 +1985,18 @@ fn spawn_launch_watcher(overlay: LaunchOverlay, ui: slint::Weak<MainWindow>, sta
                 let _ = sync_detail_meta(&window, &app);
             }
         });
-        if status || exe_ready || timed_out {
+        if close_without_focus {
             return;
         }
     });
 }
 
-fn watch_game(mut child: std::process::Child, id: String, ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
+fn watch_game(
+    mut child: std::process::Child,
+    id: String,
+    ui: slint::Weak<MainWindow>,
+    state: Arc<Mutex<AppState>>,
+) {
     std::thread::spawn(move || {
         let _ = child.wait();
         let _ = slint::invoke_from_event_loop(move || {
@@ -1942,7 +2014,7 @@ fn watch_game(mut child: std::process::Child, id: String, ui: slint::Weak<MainWi
                 if app
                     .launching
                     .as_ref()
-                    .map(|cur| cur.id == id)
+                    .map(|cur| cur.id == id && !cur.is_steam)
                     .unwrap_or(false)
                 {
                     app.launching = None;
@@ -2139,7 +2211,11 @@ fn open_add_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let (has_key, placeholder) = {
         let mut app = state.lock().expect("library");
         let has_key = !app.settings.steamgriddb_api_key.trim().is_empty();
-        let placeholder = if app.lang == "fr" { "Nouveau jeu" } else { "New game" };
+        let placeholder = if app.lang == "fr" {
+            "Nouveau jeu"
+        } else {
+            "New game"
+        };
         app.visuals = Some(VisualsSession {
             is_add: true,
             target_game_id: None,
@@ -2258,9 +2334,17 @@ fn handle_edit_new_title(ui: &MainWindow, state: &Arc<Mutex<AppState>>, text: &s
     let trimmed = text.trim();
     let fallback = {
         let app = state.lock().expect("library");
-        if app.lang == "fr" { "Nouveau jeu" } else { "New game" }
+        if app.lang == "fr" {
+            "Nouveau jeu"
+        } else {
+            "New game"
+        }
     };
-    let shown = if trimmed.is_empty() { fallback } else { trimmed };
+    let shown = if trimmed.is_empty() {
+        fallback
+    } else {
+        trimmed
+    };
     ui.set_current_title(shown.into());
     let mut card = ui.get_draft_card();
     card.title = shown.into();
@@ -2275,10 +2359,7 @@ fn choice_mode_code(dec: &SlotDecision) -> (i32, String) {
         SlotDecision::KeepOriginal(ArtMode::Auto) => (0, String::new()),
         SlotDecision::KeepOriginal(ArtMode::Custom) => (1, String::new()),
         SlotDecision::KeepOriginal(ArtMode::None) | SlotDecision::None => (2, String::new()),
-        SlotDecision::Auto(cand) => (
-            0,
-            cand.as_ref().map(|c| c.key.clone()).unwrap_or_default(),
-        ),
+        SlotDecision::Auto(cand) => (0, cand.as_ref().map(|c| c.key.clone()).unwrap_or_default()),
         SlotDecision::Custom(cand) => (1, cand.key.clone()),
     }
 }
@@ -2290,9 +2371,7 @@ fn filtered_thumbs_for(tab: usize, source_filter: i32) -> Vec<LoadedCandUi> {
             return Vec::new();
         };
         list.iter()
-            .filter(|entry| {
-                source_filter == 0 || entry.cand.source.filter_code() == source_filter
-            })
+            .filter(|entry| source_filter == 0 || entry.cand.source.filter_code() == source_filter)
             .cloned()
             .collect()
     })
@@ -2310,7 +2389,10 @@ fn sync_art_gallery_ui(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
 
     let filtered = filtered_thumbs_for(tab, source_filter);
     if picked_key.is_empty() && mode_code != 2 {
-        if let Some(current) = filtered.iter().find(|e| e.cand.source == ArtSource::Current) {
+        if let Some(current) = filtered
+            .iter()
+            .find(|e| e.cand.source == ArtSource::Current)
+        {
             picked_key = current.cand.key.clone();
         }
     }
@@ -2381,15 +2463,18 @@ fn apply_stage_preview_image(
             } else if let Some(gid) = target_id {
                 let row_opt = {
                     let app = state.lock().expect("library");
-                    app.visible_ids.iter().position(|vid| vid == &gid).and_then(|row| {
-                        let running = app.live.contains_key(&gid);
-                        app.library
-                            .games
-                            .iter()
-                            .find(|g| g.id == gid)
-                            .cloned()
-                            .map(|g| (row, row == app.selected, g, running))
-                    })
+                    app.visible_ids
+                        .iter()
+                        .position(|vid| vid == &gid)
+                        .and_then(|row| {
+                            let running = app.live.contains_key(&gid);
+                            app.library
+                                .games
+                                .iter()
+                                .find(|g| g.id == gid)
+                                .cloned()
+                                .map(|g| (row, row == app.selected, g, running))
+                        })
                 };
                 if let Some((row, is_sel, game, running)) = row_opt {
                     let scale = ui.window().scale_factor();
@@ -2438,15 +2523,18 @@ fn apply_stage_preview_clear(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slot
             } else if let Some(gid) = target_id {
                 let row_opt = {
                     let app = state.lock().expect("library");
-                    app.visible_ids.iter().position(|vid| vid == &gid).and_then(|row| {
-                        let running = app.live.contains_key(&gid);
-                        app.library
-                            .games
-                            .iter()
-                            .find(|g| g.id == gid)
-                            .cloned()
-                            .map(|g| (row, row == app.selected, g, running))
-                    })
+                    app.visible_ids
+                        .iter()
+                        .position(|vid| vid == &gid)
+                        .and_then(|row| {
+                            let running = app.live.contains_key(&gid);
+                            app.library
+                                .games
+                                .iter()
+                                .find(|g| g.id == gid)
+                                .cloned()
+                                .map(|g| (row, row == app.selected, g, running))
+                        })
                 };
                 if let Some((row, is_sel, mut game, running)) = row_opt {
                     game.cover.clear();
@@ -2463,7 +2551,13 @@ fn apply_stage_preview_clear(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slot
             }
         }
         1 => {
-            set_hero_smooth(ui, "", slint::Image::default(), slint::Image::default(), false);
+            set_hero_smooth(
+                ui,
+                "",
+                slint::Image::default(),
+                slint::Image::default(),
+                false,
+            );
         }
         2 => {
             ui.set_current_logo_pending(false);
@@ -2473,7 +2567,12 @@ fn apply_stage_preview_clear(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slot
     }
 }
 
-fn trigger_hd_preview(ui_weak: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>, slot: usize, cand: ArtCandidate) {
+fn trigger_hd_preview(
+    ui_weak: slint::Weak<MainWindow>,
+    state: Arc<Mutex<AppState>>,
+    slot: usize,
+    cand: ArtCandidate,
+) {
     let (vis_async, gen_id, viewport) = {
         let mut app = state.lock().expect("library");
         let vis_async = app.vis_async.clone();
@@ -2512,7 +2611,8 @@ fn trigger_hd_preview(ui_weak: slint::Weak<MainWindow>, state: Arc<Mutex<AppStat
             PreparedArt::Banner { stage_rgb, .. } => {
                 let scaled_hero = scale_hero_raw_for_viewport(stage_rgb, bw, bh);
                 let blurred = blur_hero_rgb(&scaled_hero);
-                let b_buf = (blurred.width > 0 && blurred.height > 0).then(|| SendPixelBuf::from_raw(blurred));
+                let b_buf = (blurred.width > 0 && blurred.height > 0)
+                    .then(|| SendPixelBuf::from_raw(blurred));
                 (scaled_hero, b_buf)
             }
             PreparedArt::Logo(raw) => {
@@ -2520,7 +2620,9 @@ fn trigger_hd_preview(ui_weak: slint::Weak<MainWindow>, state: Arc<Mutex<AppStat
                 (scale_logo_raw(raw.clone(), lw, lh), Option::None)
             }
         };
-        let tile_accent = (slot == 0).then(|| extract_icon_accent(&stage_raw)).flatten();
+        let tile_accent = (slot == 0)
+            .then(|| extract_icon_accent(&stage_raw))
+            .flatten();
         let stage_buf = SendPixelBuf::from_raw(stage_raw);
         let key = cand.key.clone();
         {
@@ -2779,8 +2881,7 @@ fn start_art_search(ui: &MainWindow, state: &Arc<Mutex<AppState>>, query: String
             };
             let valid = {
                 let app = state_clone.lock().expect("library");
-                app.visuals.is_some()
-                    && app.vis_async.search_gen.load(Ordering::SeqCst) == gen_id
+                app.visuals.is_some() && app.vis_async.search_gen.load(Ordering::SeqCst) == gen_id
             };
             if !valid {
                 return;
@@ -2945,14 +3046,12 @@ fn spawn_deferred_saves(
                 continue;
             };
             let tile_px = if slot == ArtSlot::Tile {
-                saved
-                    .to_str()
-                    .and_then(|s| {
-                        load_cover_thumb_rgba_scaled(s, target_edge).map(|px| {
-                            let acc = extract_icon_accent(&px);
-                            (s.to_string(), SendPixelBuf::from_raw(px), acc)
-                        })
+                saved.to_str().and_then(|s| {
+                    load_cover_thumb_rgba_scaled(s, target_edge).map(|px| {
+                        let acc = extract_icon_accent(&px);
+                        (s.to_string(), SendPixelBuf::from_raw(px), acc)
                     })
+                })
             } else {
                 Option::None
             };
@@ -3160,7 +3259,10 @@ fn run_tool(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, tool: Pr
 
 fn string_model(values: &[String]) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(
-        values.iter().map(|value| SharedString::from(value.as_str())).collect::<Vec<_>>(),
+        values
+            .iter()
+            .map(|value| SharedString::from(value.as_str()))
+            .collect::<Vec<_>>(),
     ))
 }
 
@@ -3328,7 +3430,9 @@ mod tests {
         // 7. Clicking the leftmost scrolled-in neighbor (`index = 0`, now at `x = 336..456`)
         // selects it and resets `scroll-target` to 0.
         let click_pos = LogicalPosition::new(380.0, 120.0);
-        ui.window().dispatch_event(WindowEvent::PointerMoved { position: click_pos });
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: click_pos,
+        });
         ui.window().dispatch_event(WindowEvent::PointerPressed {
             position: click_pos,
             button: PointerEventButton::Left,
@@ -3353,7 +3457,10 @@ mod tests {
             renderer.render(&mut fb, 1360);
         });
         let rest_px = fb[64 * 1360 + 532];
-        assert!(rest_px.r < 30 && rest_px.g < 30 && rest_px.b < 30, "expected dark bg at rest, got {rest_px:?}");
+        assert!(
+            rest_px.r < 30 && rest_px.g < 30 && rest_px.b < 30,
+            "expected dark bg at rest, got {rest_px:?}"
+        );
 
         // Verify `CardFace` rounded corners (`radius: 14px`) actually clip the cover at `(x+1, y+1)`!
         let active_corner = fb[75 * 1360 + 175];
@@ -3387,14 +3494,21 @@ mod tests {
         assert!((ui.get_active_fade() - 1.0).abs() < 0.001);
         ui.set_selected(3);
         advance_ms(0);
-        assert!(ui.get_active_fade() < 0.01, "fade must start at 0, got {}", ui.get_active_fade());
+        assert!(
+            ui.get_active_fade() < 0.01,
+            "fade must start at 0, got {}",
+            ui.get_active_fade()
+        );
         sw.draw_if_needed(|renderer| {
             renderer.render(&mut fb, 1360);
         });
         let start_active = fb[144 * 1360 + 244];
         advance_ms(20);
         let mid = ui.get_active_fade();
-        assert!(mid > 0.1 && mid < 0.85, "expected mid-fade at 20ms, got {mid}");
+        assert!(
+            mid > 0.1 && mid < 0.85,
+            "expected mid-fade at 20ms, got {mid}"
+        );
         sw.draw_if_needed(|renderer| {
             renderer.render(&mut fb, 1360);
         });
@@ -3435,7 +3549,10 @@ mod tests {
         assert!(ui.get_hero_fade() < 0.01);
         advance_ms(25);
         let h_mid = ui.get_hero_fade();
-        assert!(h_mid > 0.1 && h_mid < 0.85, "expected hero mid-fade, got {h_mid}");
+        assert!(
+            h_mid > 0.1 && h_mid < 0.85,
+            "expected hero mid-fade, got {h_mid}"
+        );
         sw.draw_if_needed(|renderer| {
             renderer.render(&mut fb, 1360);
         });
@@ -3455,7 +3572,8 @@ mod tests {
             }
         });
         let gear_pos = LogicalPosition::new(48.0, 30.0);
-        ui.window().dispatch_event(WindowEvent::PointerMoved { position: gear_pos });
+        ui.window()
+            .dispatch_event(WindowEvent::PointerMoved { position: gear_pos });
         ui.window().dispatch_event(WindowEvent::PointerPressed {
             position: gear_pos,
             button: PointerEventButton::Left,
@@ -3555,8 +3673,9 @@ mod tests {
 
         // Focus the `Rechercher des visuels` LineEdit inside `side-panel` (`x = 1360 - 472 + 100, y = 98`).
         let search_pos = LogicalPosition::new(988.0, 98.0);
-        ui.window()
-            .dispatch_event(WindowEvent::PointerMoved { position: search_pos });
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: search_pos,
+        });
         ui.window().dispatch_event(WindowEvent::PointerPressed {
             position: search_pos,
             button: PointerEventButton::Left,
@@ -3657,8 +3776,9 @@ mod tests {
         // Clicking `›` (`x = 1308, y = 128`) scrolls right by 3 tiles (`-408px`) without changing `selected`,
         // and reveals `‹`.
         let right_arrow = LogicalPosition::new(1308.0, 128.0);
-        ui.window()
-            .dispatch_event(WindowEvent::PointerMoved { position: right_arrow });
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: right_arrow,
+        });
         ui.window().dispatch_event(WindowEvent::PointerPressed {
             position: right_arrow,
             button: PointerEventButton::Left,
@@ -3675,8 +3795,9 @@ mod tests {
 
         // Clicking `‹` (`x = 360, y = 128`) returns to `0px` and hides `‹` again.
         let left_arrow = LogicalPosition::new(360.0, 128.0);
-        ui.window()
-            .dispatch_event(WindowEvent::PointerMoved { position: left_arrow });
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: left_arrow,
+        });
         ui.window().dispatch_event(WindowEvent::PointerPressed {
             position: left_arrow,
             button: PointerEventButton::Left,
@@ -3690,8 +3811,9 @@ mod tests {
 
         // Clicking `›` to the right end (`-1304px`) hides `›` once the last tile fits completely.
         for _ in 0..4 {
-            ui.window()
-                .dispatch_event(WindowEvent::PointerMoved { position: right_arrow });
+            ui.window().dispatch_event(WindowEvent::PointerMoved {
+                position: right_arrow,
+            });
             ui.window().dispatch_event(WindowEvent::PointerPressed {
                 position: right_arrow,
                 button: PointerEventButton::Left,
@@ -3714,7 +3836,8 @@ mod tests {
         assert!(!ui.get_show_rail_right());
 
         // 15. Launch screen (`mode == 6`), Escape cancel, Stop confirm cancel, and window focus tracking.
-        ui.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+        ui.window()
+            .dispatch_event(WindowEvent::WindowActiveChanged(true));
         assert!(ui.get_window_focused());
 
         let cancel_count = std::rc::Rc::new(std::cell::Cell::new(0usize));
@@ -3742,7 +3865,6 @@ mod tests {
 
         assert!((ui.get_launch_t() - 0.0).abs() < 0.01);
         ui.set_launching_title("Hades II".into());
-        ui.set_launching_steam(false);
         ui.set_mode(MODE_LAUNCHING);
         advance_ms(120);
         let mid_in = ui.get_launch_t();
@@ -3771,13 +3893,12 @@ mod tests {
             .dispatch_event(WindowEvent::KeyReleased { text: esc.clone() });
         assert_eq!(cancel_count.get(), 1);
 
-        // Steam launch screen hides Cancel and ignores Escape cancel.
-        ui.set_launching_steam(true);
+        // Steam uses the same launch screen, so Escape cancels it too.
         ui.window()
             .dispatch_event(WindowEvent::KeyPressed { text: esc.clone() });
         ui.window()
             .dispatch_event(WindowEvent::KeyReleased { text: esc.clone() });
-        assert_eq!(cancel_count.get(), 1);
+        assert_eq!(cancel_count.get(), 2);
 
         // Returning to library (`mode == 0`) animates `launch-t` smoothly back to `0.0`
         // and with `confirm-stop` armed, Escape clears confirmation.
@@ -3816,9 +3937,11 @@ mod tests {
         assert!(!ui.get_confirm_stop());
 
         // Losing OS window focus updates `window_focused` immediately so background gamepad input is ignored.
-        ui.window().dispatch_event(WindowEvent::WindowActiveChanged(false));
+        ui.window()
+            .dispatch_event(WindowEvent::WindowActiveChanged(false));
         assert!(!ui.get_window_focused());
-        ui.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+        ui.window()
+            .dispatch_event(WindowEvent::WindowActiveChanged(true));
         assert!(ui.get_window_focused());
 
         // 16. Multi-char monograms, `current-logo-pending` anti-flash, and translucent Artwork panel.

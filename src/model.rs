@@ -167,7 +167,9 @@ pub fn visible_games<'a>(games: &'a [Game], filter: &LibraryFilter) -> Vec<&'a G
             LibraryFilter::Hidden => game.hidden,
             LibraryFilter::All => !game.hidden,
             LibraryFilter::Uncategorized => !game.hidden && game.categories.is_empty(),
-            LibraryFilter::Category(name) => !game.hidden && game.categories.iter().any(|c| c == name),
+            LibraryFilter::Category(name) => {
+                !game.hidden && game.categories.iter().any(|c| c == name)
+            }
         })
         .collect()
 }
@@ -215,26 +217,50 @@ pub fn format_last_played(raw: &str, now_unix: u64, lang: &str) -> String {
     let elapsed = now_unix.saturating_sub(stamp);
     let fr = lang == "fr";
     if elapsed < 60 {
-        return if fr { "À l'instant".into() } else { "Just now".into() };
+        return if fr {
+            "À l'instant".into()
+        } else {
+            "Just now".into()
+        };
     }
     if elapsed < 3600 {
         let mins = elapsed / 60;
-        return if fr { format!("Il y a {mins} min") } else { format!("{mins}m ago") };
+        return if fr {
+            format!("Il y a {mins} min")
+        } else {
+            format!("{mins}m ago")
+        };
     }
     if elapsed < 86_400 {
         let hours = elapsed / 3600;
-        return if fr { format!("Il y a {hours} h") } else { format!("{hours}h ago") };
+        return if fr {
+            format!("Il y a {hours} h")
+        } else {
+            format!("{hours}h ago")
+        };
     }
     if elapsed < 86_400 * 30 {
         let days = elapsed / 86_400;
-        return if fr { format!("Il y a {days} j") } else { format!("{days}d ago") };
+        return if fr {
+            format!("Il y a {days} j")
+        } else {
+            format!("{days}d ago")
+        };
     }
     if elapsed < 86_400 * 365 {
         let months = (elapsed / (86_400 * 30)).max(1);
-        return if fr { format!("Il y a {months} mois") } else { format!("{months}mo ago") };
+        return if fr {
+            format!("Il y a {months} mois")
+        } else {
+            format!("{months}mo ago")
+        };
     }
     let years = (elapsed / (86_400 * 365)).max(1);
-    if fr { format!("Il y a {years} a") } else { format!("{years}y ago") }
+    if fr {
+        format!("Il y a {years} a")
+    } else {
+        format!("{years}y ago")
+    }
 }
 
 fn parse_iso_unix(raw: &str) -> Option<u64> {
@@ -250,9 +276,15 @@ fn parse_iso_unix(raw: &str) -> Option<u64> {
     }
     let (hour, minute, second) = if bytes.len() >= 19 {
         (
-            raw.get(11..13).and_then(|s| s.parse::<i64>().ok()).unwrap_or(0),
-            raw.get(14..16).and_then(|s| s.parse::<i64>().ok()).unwrap_or(0),
-            raw.get(17..19).and_then(|s| s.parse::<i64>().ok()).unwrap_or(0),
+            raw.get(11..13)
+                .and_then(|s| s.parse::<i64>().ok())
+                .unwrap_or(0),
+            raw.get(14..16)
+                .and_then(|s| s.parse::<i64>().ok())
+                .unwrap_or(0),
+            raw.get(17..19)
+                .and_then(|s| s.parse::<i64>().ok())
+                .unwrap_or(0),
         )
     } else {
         (0, 0, 0)
@@ -322,7 +354,11 @@ pub fn game_monogram(title: &str) -> String {
         .find_map(|sep| main_part.split_once(sep).map(|(head, _)| head))
         .unwrap_or(main_part)
         .trim();
-    let source = if main_part.is_empty() { trimmed } else { main_part };
+    let source = if main_part.is_empty() {
+        trimmed
+    } else {
+        main_part
+    };
 
     // Normalize apostrophes and strip French elisions / English possessives before tokenizing.
     let normalized = source.replace(['’', '‘', '`'], "'");
@@ -512,11 +548,26 @@ mod tests {
         let now = 1_767_279_600; // 2026-01-01T15:00:00Z
         assert_eq!(format_last_played("", now, "fr"), "—");
         assert_eq!(format_last_played("False", now, "en"), "—");
-        assert_eq!(format_last_played(&(now - 10).to_string(), now, "fr"), "À l'instant");
-        assert_eq!(format_last_played(&(now - 15 * 3600).to_string(), now, "en"), "15h ago");
-        assert_eq!(format_last_played(&(now - 15 * 3600).to_string(), now, "fr"), "Il y a 15 h");
-        assert_eq!(format_last_played("2026-01-01T00:00:00", now, "en"), "15h ago");
-        assert_eq!(format_last_played(&(now - 3 * 86_400).to_string(), now, "fr"), "Il y a 3 j");
+        assert_eq!(
+            format_last_played(&(now - 10).to_string(), now, "fr"),
+            "À l'instant"
+        );
+        assert_eq!(
+            format_last_played(&(now - 15 * 3600).to_string(), now, "en"),
+            "15h ago"
+        );
+        assert_eq!(
+            format_last_played(&(now - 15 * 3600).to_string(), now, "fr"),
+            "Il y a 15 h"
+        );
+        assert_eq!(
+            format_last_played("2026-01-01T00:00:00", now, "en"),
+            "15h ago"
+        );
+        assert_eq!(
+            format_last_played(&(now - 3 * 86_400).to_string(), now, "fr"),
+            "Il y a 3 j"
+        );
     }
 
     #[test]

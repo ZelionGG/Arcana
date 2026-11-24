@@ -182,7 +182,10 @@ pub fn upgrade_local_tiles(library: &mut Library, artwork_dir: &Path) -> bool {
     }
     let mut changed = false;
     for game in &mut library.games {
-        if game.cover_mode != ArtMode::Auto || tile_art_is_ready(&game.cover) || game.icon.is_empty() {
+        if game.cover_mode != ArtMode::Auto
+            || tile_art_is_ready(&game.cover)
+            || game.icon.is_empty()
+        {
             continue;
         }
         let Some(bytes) = fs::read(&game.icon).ok() else {
@@ -243,7 +246,8 @@ pub fn fetch_metadata(
     let mut xbox_slot: Option<Option<Value>> = None;
 
     if job.need_banner || (steam_data.is_none() && (job.need_meta || job.need_shots)) {
-        xbox_slot = Some(xbox_product_id(&job.title).and_then(|pid| fetch_xbox_product(&pid, lang)));
+        xbox_slot =
+            Some(xbox_product_id(&job.title).and_then(|pid| fetch_xbox_product(&pid, lang)));
     }
 
     if job.need_tile {
@@ -380,9 +384,10 @@ fn save_best_banner(
     let mut deferred_local_2x: Option<Vec<u8>> = None;
     let mut deferred_local_1x: Option<Vec<u8>> = None;
     if let (Some(cache_root), Some(aid)) = (steam_cache_dir, app_id) {
-        if let Some(cached_path) =
-            read_cached_steam_file(&cache_root.join(aid), &["library_hero_2x.jpg", "library_hero.jpg"])
-        {
+        if let Some(cached_path) = read_cached_steam_file(
+            &cache_root.join(aid),
+            &["library_hero_2x.jpg", "library_hero.jpg"],
+        ) {
             if let Ok(bytes) = fs::read(&cached_path) {
                 if let Some((w, h)) = tile_dimensions(&bytes) {
                     if art_is_usable(w, h, true) && h >= min_height {
@@ -429,7 +434,8 @@ fn save_best_banner(
                     });
                 }
                 if min_height < CRISP_HERO_HEIGHT && deferred_local_1x.is_none() {
-                    for rel in extract_steamcmd_group_rels(info, aid, "library_hero", lang, "image") {
+                    for rel in extract_steamcmd_group_rels(info, aid, "library_hero", lang, "image")
+                    {
                         candidates.push(Candidate {
                             url: format!(
                                 "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/{rel}"
@@ -441,14 +447,18 @@ fn save_best_banner(
                 }
             }
             candidates.push(Candidate {
-                url: format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/library_hero_2x.jpg"),
+                url: format!(
+                    "https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/library_hero_2x.jpg"
+                ),
                 allow_wide: true,
                 rank: 2,
             });
         }
         if min_height < CRISP_HERO_HEIGHT && deferred_local_1x.is_none() {
             candidates.push(Candidate {
-                url: format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/library_hero.jpg"),
+                url: format!(
+                    "https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/library_hero.jpg"
+                ),
                 allow_wide: true,
                 rank: 6,
             });
@@ -463,9 +473,15 @@ fn save_best_banner(
     // 4. SteamGridDB `heroes`: 2x / high-res at rank 4, 1x fallback at rank 6
     let token = settings.steamgriddb_api_key.trim();
     if !token.is_empty() {
-        for (_, full_url, w, h) in
-            fetch_steamgriddb_candidates(title, app_id, token, settings.steamgriddb_nsfw, "heroes", "", 8)
-        {
+        for (_, full_url, w, h) in fetch_steamgriddb_candidates(
+            title,
+            app_id,
+            token,
+            settings.steamgriddb_nsfw,
+            "heroes",
+            "",
+            8,
+        ) {
             let is_hd = h >= CRISP_HERO_HEIGHT || w >= 2560 || (w == 0 && h == 0);
             if !is_hd && min_height >= CRISP_HERO_HEIGHT {
                 continue;
@@ -545,7 +561,10 @@ fn save_best_tile(
 
     // 2. Existing local `game.icon` (>= 128x128 square)
     if !job.local_icon.is_empty() {
-        if let Some(img) = fs::read(&job.local_icon).ok().and_then(|b| decode_best_icon_bytes(&b)) {
+        if let Some(img) = fs::read(&job.local_icon)
+            .ok()
+            .and_then(|b| decode_best_icon_bytes(&b))
+        {
             if is_square_tile(img.width(), img.height()) {
                 return save_tile_png(&job.id, img, artwork_dir);
             }
@@ -554,14 +573,19 @@ fn save_best_tile(
 
     // 3. Official Xbox PC `BoxArt` (1:1 square)
     if xbox_slot.is_none() {
-        *xbox_slot = Some(xbox_product_id(&job.title).and_then(|pid| fetch_xbox_product(&pid, lang)));
+        *xbox_slot =
+            Some(xbox_product_id(&job.title).and_then(|pid| fetch_xbox_product(&pid, lang)));
     }
     if let Some(doc) = xbox_slot.as_ref().and_then(Option::as_ref) {
         let mut tiles = Vec::new();
         collect_xbox_tiles(doc, &mut tiles);
         tiles.sort_by_key(|candidate| candidate.rank);
         for candidate in tiles {
-            let sep = if candidate.url.contains('?') { '&' } else { '?' };
+            let sep = if candidate.url.contains('?') {
+                '&'
+            } else {
+                '?'
+            };
             let sized = format!("{}{sep}w=512&h=512&q=90", candidate.url);
             if let Some(img) = get_bytes(&sized)
                 .or_else(|| get_bytes(&candidate.url))
@@ -577,7 +601,9 @@ fn save_best_tile(
     // 4. SteamGridDB v2 fallback (icons >= 128x128 first, then 1:1 square grids)
     let token = settings.steamgriddb_api_key.trim();
     if !token.is_empty() {
-        if let Some(img) = fetch_steamgriddb_tile(&job.title, app_id, token, settings.steamgriddb_nsfw) {
+        if let Some(img) =
+            fetch_steamgriddb_tile(&job.title, app_id, token, settings.steamgriddb_nsfw)
+        {
             return save_tile_png(&job.id, img, artwork_dir);
         }
     }
@@ -593,7 +619,9 @@ fn save_tile_png(id: &str, img: image::DynamicImage, artwork_dir: &Path) -> Opti
         img
     };
     let dest = artwork_dir.join(format!("{id}-tile.png"));
-    normalized.save_with_format(&dest, image::ImageFormat::Png).ok()?;
+    normalized
+        .save_with_format(&dest, image::ImageFormat::Png)
+        .ok()?;
     Some(dest)
 }
 
@@ -609,7 +637,11 @@ fn extract_steamcmd_clienticon(info: &Value, app_id: &str) -> Option<String> {
 }
 
 fn sgdb_nsfw_param(allow_nsfw: bool) -> &'static str {
-    if allow_nsfw { "any" } else { "false" }
+    if allow_nsfw {
+        "any"
+    } else {
+        "false"
+    }
 }
 
 fn fetch_steamgriddb_tile(
@@ -684,7 +716,10 @@ fn extract_sgdb_game_id(resp: &Value, title: &str) -> Option<String> {
             }
         }
     }
-    items.first().and_then(|item| item.get("id")).and_then(json_id)
+    items
+        .first()
+        .and_then(|item| item.get("id"))
+        .and_then(json_id)
 }
 
 fn extract_sgdb_asset_urls(resp: &Value, limit: usize) -> Vec<String> {
@@ -701,7 +736,11 @@ fn extract_sgdb_asset_urls(resp: &Value, limit: usize) -> Vec<String> {
         if w > 0 && h > 0 && !is_square_aspect(w, h) {
             continue;
         }
-        if let Some(url) = item.get("url").and_then(Value::as_str).filter(|u| !u.is_empty()) {
+        if let Some(url) = item
+            .get("url")
+            .and_then(Value::as_str)
+            .filter(|u| !u.is_empty())
+        {
             urls.push(url.to_string());
             if urls.len() >= limit {
                 break;
@@ -769,7 +808,11 @@ fn extract_sgdb_items(resp: &Value, limit: usize) -> Vec<(String, String, u32, u
     };
     let mut out = Vec::new();
     for item in items {
-        let Some(full) = item.get("url").and_then(Value::as_str).filter(|u| !u.is_empty()) else {
+        let Some(full) = item
+            .get("url")
+            .and_then(Value::as_str)
+            .filter(|u| !u.is_empty())
+        else {
             continue;
         };
         let thumb = item
@@ -842,9 +885,15 @@ fn fetch_best_logo(
 
     let token = settings.steamgriddb_api_key.trim();
     if !token.is_empty() {
-        for (_, full_url, _, _) in
-            fetch_steamgriddb_candidates(title, app_id, token, settings.steamgriddb_nsfw, "logos", "", 5)
-        {
+        for (_, full_url, _, _) in fetch_steamgriddb_candidates(
+            title,
+            app_id,
+            token,
+            settings.steamgriddb_nsfw,
+            "logos",
+            "",
+            5,
+        ) {
             if let Some(bytes) = get_bytes(&full_url) {
                 if save_logo_bytes(&dest, &bytes) {
                     return Some(dest);
@@ -877,7 +926,9 @@ fn save_logo_bytes(dest: &Path, bytes: &[u8]) -> bool {
         bleed_transparent_rgb_1px(&mut clean);
         image::DynamicImage::ImageRgba8(clean)
     };
-    capped.save_with_format(dest, image::ImageFormat::Png).is_ok()
+    capped
+        .save_with_format(dest, image::ImageFormat::Png)
+        .is_ok()
 }
 
 fn read_cached_steam_file(app_cache: &Path, names: &[&str]) -> Option<PathBuf> {
@@ -916,7 +967,12 @@ fn extract_steamcmd_logo_rels(info: &Value, app_id: &str, lang: &str) -> Vec<Str
     extract_steamcmd_asset_rels(info, app_id, "library_logo", lang)
 }
 
-fn extract_steamcmd_asset_rels(info: &Value, app_id: &str, asset_key: &str, lang: &str) -> Vec<String> {
+fn extract_steamcmd_asset_rels(
+    info: &Value,
+    app_id: &str,
+    asset_key: &str,
+    lang: &str,
+) -> Vec<String> {
     let mut out = extract_steamcmd_group_rels(info, app_id, asset_key, lang, "image2x");
     for rel in extract_steamcmd_group_rels(info, app_id, asset_key, lang, "image") {
         if !out.iter().any(|existing| existing == &rel) {
@@ -1069,7 +1125,10 @@ fn save_screenshots(
         if let Some(shots) = data.get("screenshots").and_then(Value::as_array) {
             for shot in shots.iter().take(4) {
                 let full = shot.get("path_full").and_then(Value::as_str).unwrap_or("");
-                let thumb = shot.get("path_thumbnail").and_then(Value::as_str).unwrap_or(full);
+                let thumb = shot
+                    .get("path_thumbnail")
+                    .and_then(Value::as_str)
+                    .unwrap_or(full);
                 if !full.is_empty() {
                     pairs.push((thumb.to_string(), full.to_string()));
                 }
@@ -1107,7 +1166,9 @@ fn save_screenshots(
         let ext = extension(&full_bytes);
         let full_path = artwork_dir.join(format!("{id}-shot-{index}.{ext}"));
         let thumb_path = shot_thumb_path(&full_path);
-        if fs::write(&full_path, &full_bytes).is_ok() && fs::write(&thumb_path, &thumb_bytes).is_ok() {
+        if fs::write(&full_path, &full_bytes).is_ok()
+            && fs::write(&thumb_path, &thumb_bytes).is_ok()
+        {
             saved.push(full_path);
         }
     }
@@ -1115,7 +1176,10 @@ fn save_screenshots(
 }
 
 fn steam_app_id(game: &Game) -> Option<String> {
-    if game.kind == GameKind::Steam && game.path.chars().all(|ch| ch.is_ascii_digit()) && !game.path.is_empty() {
+    if game.kind == GameKind::Steam
+        && game.path.chars().all(|ch| ch.is_ascii_digit())
+        && !game.path.is_empty()
+    {
         Some(game.path.clone())
     } else {
         None
@@ -1173,7 +1237,9 @@ fn logo_is_ready(path: &str) -> bool {
     if path.is_empty() {
         return false;
     }
-    fs::read(path).ok().is_some_and(|bytes| png_has_alpha(&bytes))
+    fs::read(path)
+        .ok()
+        .is_some_and(|bytes| png_has_alpha(&bytes))
 }
 
 fn shots_are_ready(paths: &[String]) -> bool {
@@ -1199,7 +1265,8 @@ pub fn png_has_alpha(bytes: &[u8]) -> bool {
     }
     let mut cursor = 8usize;
     while cursor + 8 <= bytes.len() {
-        let len = u32::from_be_bytes(bytes[cursor..cursor + 4].try_into().unwrap_or_default()) as usize;
+        let len =
+            u32::from_be_bytes(bytes[cursor..cursor + 4].try_into().unwrap_or_default()) as usize;
         let kind = &bytes[cursor + 4..cursor + 8];
         if kind == b"tRNS" {
             return true;
@@ -1220,7 +1287,11 @@ pub fn is_wallpaper(width: u32, height: u32) -> bool {
 }
 
 fn is_screen(width: u32, height: u32) -> bool {
-    height > 0 && width >= MIN_WIDTH && height >= MIN_HEIGHT && width * 20 <= height * 41 && width > height
+    height > 0
+        && width >= MIN_WIDTH
+        && height >= MIN_HEIGHT
+        && width * 20 <= height * 41
+        && width > height
 }
 
 fn art_is_usable(width: u32, height: u32, allow_wide: bool) -> bool {
@@ -1265,7 +1336,8 @@ fn steam_app_for_title(title: &str) -> Option<String> {
 
 fn fetch_steam_appdetails(app_id: &str, lang: &str) -> Option<Value> {
     let steam_lang = if lang == "fr" { "french" } else { "english" };
-    let url = format!("https://store.steampowered.com/api/appdetails?appids={app_id}&l={steam_lang}");
+    let url =
+        format!("https://store.steampowered.com/api/appdetails?appids={app_id}&l={steam_lang}");
     let value: Value = serde_json::from_slice(&get_bytes(&url)?).ok()?;
     value.get(app_id)?.get("data").cloned()
 }
@@ -1352,7 +1424,10 @@ fn fetch_xbox_product(product_id: &str, lang: &str) -> Option<Value> {
 fn collect_xbox(node: &Value, heroes: &mut Vec<Candidate>, shots: &mut Vec<Candidate>) {
     match node {
         Value::Object(fields) => {
-            let purpose = fields.get("ImagePurpose").and_then(Value::as_str).unwrap_or("");
+            let purpose = fields
+                .get("ImagePurpose")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             let uri = fields.get("Uri").and_then(Value::as_str).unwrap_or("");
             let width = fields.get("Width").and_then(Value::as_u64).unwrap_or(0) as u32;
             let height = fields.get("Height").and_then(Value::as_u64).unwrap_or(0) as u32;
@@ -1396,7 +1471,10 @@ fn collect_xbox(node: &Value, heroes: &mut Vec<Candidate>, shots: &mut Vec<Candi
 fn collect_xbox_tiles(node: &Value, tiles: &mut Vec<Candidate>) {
     match node {
         Value::Object(fields) => {
-            let purpose = fields.get("ImagePurpose").and_then(Value::as_str).unwrap_or("");
+            let purpose = fields
+                .get("ImagePurpose")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             let uri = fields.get("Uri").and_then(Value::as_str).unwrap_or("");
             let width = fields.get("Width").and_then(Value::as_u64).unwrap_or(0) as u32;
             let height = fields.get("Height").and_then(Value::as_u64).unwrap_or(0) as u32;
@@ -1455,7 +1533,11 @@ fn get_bytes_capped(url: &str, max_bytes: u64) -> Option<Vec<u8>> {
         .take(max_bytes)
         .read_to_end(&mut bytes)
         .ok()?;
-    if bytes.is_empty() { None } else { Some(bytes) }
+    if bytes.is_empty() {
+        None
+    } else {
+        Some(bytes)
+    }
 }
 
 fn get_json_bearer(url: &str, token: &str) -> Option<Value> {
@@ -1519,8 +1601,16 @@ fn ico_best_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     let mut best: Option<(u64, u16, u32, u32)> = None;
     for i in 0..count {
         let entry = &bytes[6 + i * 16..6 + (i + 1) * 16];
-        let mut w = if entry[0] == 0 { 256u32 } else { entry[0] as u32 };
-        let mut h = if entry[1] == 0 { 256u32 } else { entry[1] as u32 };
+        let mut w = if entry[0] == 0 {
+            256u32
+        } else {
+            entry[0] as u32
+        };
+        let mut h = if entry[1] == 0 {
+            256u32
+        } else {
+            entry[1] as u32
+        };
         let raw_bpp = u16::from_le_bytes([entry[6], entry[7]]);
         let len = u32::from_le_bytes([entry[8], entry[9], entry[10], entry[11]]) as usize;
         let off = u32::from_le_bytes([entry[12], entry[13], entry[14], entry[15]]) as usize;
@@ -1556,11 +1646,21 @@ pub fn decode_best_icon_bytes(bytes: &[u8]) -> Option<image::DynamicImage> {
                 let mut candidates: Vec<(u64, u16, u8, usize)> = Vec::new();
                 for i in 0..count {
                     let entry = &bytes[6 + i * 16..6 + (i + 1) * 16];
-                    let mut w = if entry[0] == 0 { 256u32 } else { entry[0] as u32 };
-                    let mut h = if entry[1] == 0 { 256u32 } else { entry[1] as u32 };
+                    let mut w = if entry[0] == 0 {
+                        256u32
+                    } else {
+                        entry[0] as u32
+                    };
+                    let mut h = if entry[1] == 0 {
+                        256u32
+                    } else {
+                        entry[1] as u32
+                    };
                     let raw_bpp = u16::from_le_bytes([entry[6], entry[7]]);
-                    let len = u32::from_le_bytes([entry[8], entry[9], entry[10], entry[11]]) as usize;
-                    let off = u32::from_le_bytes([entry[12], entry[13], entry[14], entry[15]]) as usize;
+                    let len =
+                        u32::from_le_bytes([entry[8], entry[9], entry[10], entry[11]]) as usize;
+                    let off =
+                        u32::from_le_bytes([entry[12], entry[13], entry[14], entry[15]]) as usize;
                     let Some(end) = off.checked_add(len) else {
                         continue;
                     };
@@ -1583,11 +1683,15 @@ pub fn decode_best_icon_bytes(bytes: &[u8]) -> Option<image::DynamicImage> {
                 candidates.sort_by(|a, b| b.cmp(a));
                 for (_, _, _, idx) in candidates {
                     let entry = &bytes[6 + idx * 16..6 + (idx + 1) * 16];
-                    let len = u32::from_le_bytes([entry[8], entry[9], entry[10], entry[11]]) as usize;
-                    let off = u32::from_le_bytes([entry[12], entry[13], entry[14], entry[15]]) as usize;
+                    let len =
+                        u32::from_le_bytes([entry[8], entry[9], entry[10], entry[11]]) as usize;
+                    let off =
+                        u32::from_le_bytes([entry[12], entry[13], entry[14], entry[15]]) as usize;
                     let payload = &bytes[off..off + len];
                     if payload.starts_with(b"\x89PNG\r\n\x1a\n") {
-                        if let Ok(img) = image::load_from_memory_with_format(payload, image::ImageFormat::Png) {
+                        if let Ok(img) =
+                            image::load_from_memory_with_format(payload, image::ImageFormat::Png)
+                        {
                             return Some(img);
                         }
                     } else {
@@ -1596,7 +1700,9 @@ pub fn decode_best_icon_bytes(bytes: &[u8]) -> Option<image::DynamicImage> {
                         single.extend_from_slice(&entry[0..12]);
                         single.extend_from_slice(&22u32.to_le_bytes());
                         single.extend_from_slice(payload);
-                        if let Ok(img) = image::load_from_memory_with_format(&single, image::ImageFormat::Ico) {
+                        if let Ok(img) =
+                            image::load_from_memory_with_format(&single, image::ImageFormat::Ico)
+                        {
                             return Some(img);
                         }
                     }
@@ -1611,7 +1717,10 @@ fn decode_image_file(path: &Path) -> Option<image::DynamicImage> {
     if !path.is_file() {
         return None;
     }
-    let reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    let reader = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
     if reader.format() == Some(image::ImageFormat::Ico) {
         let bytes = fs::read(path).ok()?;
         return decode_best_icon_bytes(&bytes);
@@ -1779,7 +1888,9 @@ pub fn load_hero_rgb_for_viewport(
         return None;
     }
     let img = decode_image_file(Path::new(path))?;
-    Some(prepare_stage_hero_rgb_for_viewport(img, viewport_w, viewport_h))
+    Some(prepare_stage_hero_rgb_for_viewport(
+        img, viewport_w, viewport_h,
+    ))
 }
 
 pub fn trim_logo_rgba(src_rgba: &[u8], w: u32, h: u32) -> Option<RawPixels> {
@@ -2148,8 +2259,10 @@ pub fn square_cover_thumb(img: image::DynamicImage, max_edge: u32) -> RawPixels 
                 let inner_box = ((canvas_edge * 80) / 100).max(1);
                 let max_dim = cw.max(ch).max(1);
                 let fit_box = inner_box.min(max_dim.saturating_mul(3) / 2).max(1);
-                let nw = ((cw as u64 * fit_box as u64 + (max_dim / 2) as u64) / max_dim as u64).max(1) as u32;
-                let nh = ((ch as u64 * fit_box as u64 + (max_dim / 2) as u64) / max_dim as u64).max(1) as u32;
+                let nw = ((cw as u64 * fit_box as u64 + (max_dim / 2) as u64) / max_dim as u64)
+                    .max(1) as u32;
+                let nh = ((ch as u64 * fit_box as u64 + (max_dim / 2) as u64) / max_dim as u64)
+                    .max(1) as u32;
                 let fitted = if (nw, nh) != (cw, ch) {
                     resize_rgba_smooth(&cropped, nw, nh)
                 } else {
@@ -2463,12 +2576,19 @@ fn push_unique_candidate(list: &mut Vec<ArtCandidate>, cand: ArtCandidate) {
     if list.len() >= MAX_CANDIDATES_PER_SLOT {
         return;
     }
-    if !list.iter().any(|existing| existing.full_url == cand.full_url) {
+    if !list
+        .iter()
+        .any(|existing| existing.full_url == cand.full_url)
+    {
         list.push(cand);
     }
 }
 
-pub fn candidate_from_local_file(slot: ArtSlot, path: &Path, source: ArtSource) -> Option<ArtCandidate> {
+pub fn candidate_from_local_file(
+    slot: ArtSlot,
+    path: &Path,
+    source: ArtSource,
+) -> Option<ArtCandidate> {
     if !path.is_file() {
         return None;
     }
@@ -2507,7 +2627,10 @@ fn steam_app_for_query(query: &str) -> Option<String> {
             return item.get("id").and_then(json_id);
         }
     }
-    items.first().and_then(|item| item.get("id")).and_then(json_id)
+    items
+        .first()
+        .and_then(|item| item.get("id"))
+        .and_then(json_id)
 }
 
 pub fn discover_art_catalog(
@@ -2522,17 +2645,25 @@ pub fn discover_art_catalog(
     let clean_query = query.trim();
 
     if !current.tile.is_empty() {
-        if let Some(c) = candidate_from_local_file(ArtSlot::Tile, Path::new(&current.tile), ArtSource::Current) {
+        if let Some(c) =
+            candidate_from_local_file(ArtSlot::Tile, Path::new(&current.tile), ArtSource::Current)
+        {
             push_unique_candidate(&mut catalog.tiles, c);
         }
     }
     if !current.banner.is_empty() {
-        if let Some(c) = candidate_from_local_file(ArtSlot::Banner, Path::new(&current.banner), ArtSource::Current) {
+        if let Some(c) = candidate_from_local_file(
+            ArtSlot::Banner,
+            Path::new(&current.banner),
+            ArtSource::Current,
+        ) {
             push_unique_candidate(&mut catalog.banners, c);
         }
     }
     if !current.logo.is_empty() {
-        if let Some(c) = candidate_from_local_file(ArtSlot::Logo, Path::new(&current.logo), ArtSource::Current) {
+        if let Some(c) =
+            candidate_from_local_file(ArtSlot::Logo, Path::new(&current.logo), ArtSource::Current)
+        {
             push_unique_candidate(&mut catalog.logos, c);
         }
     }
@@ -2571,7 +2702,15 @@ pub fn discover_art_catalog(
                 if token.is_empty() || (clean_query.is_empty() && aid_ref.is_none()) {
                     return (Vec::new(), Vec::new(), Vec::new(), Vec::new());
                 }
-                let icons = fetch_steamgriddb_candidates(clean_query, aid_ref, &token, allow_nsfw, "icons", "", 10);
+                let icons = fetch_steamgriddb_candidates(
+                    clean_query,
+                    aid_ref,
+                    &token,
+                    allow_nsfw,
+                    "icons",
+                    "",
+                    10,
+                );
                 let grids = fetch_steamgriddb_candidates(
                     clean_query,
                     aid_ref,
@@ -2581,8 +2720,24 @@ pub fn discover_art_catalog(
                     "&dimensions=512x512,1024x1024",
                     8,
                 );
-                let heroes = fetch_steamgriddb_candidates(clean_query, aid_ref, &token, allow_nsfw, "heroes", "", 12);
-                let logos = fetch_steamgriddb_candidates(clean_query, aid_ref, &token, allow_nsfw, "logos", "", 12);
+                let heroes = fetch_steamgriddb_candidates(
+                    clean_query,
+                    aid_ref,
+                    &token,
+                    allow_nsfw,
+                    "heroes",
+                    "",
+                    12,
+                );
+                let logos = fetch_steamgriddb_candidates(
+                    clean_query,
+                    aid_ref,
+                    &token,
+                    allow_nsfw,
+                    "logos",
+                    "",
+                    12,
+                );
                 (icons, grids, heroes, logos)
             });
             (
@@ -2616,9 +2771,11 @@ pub fn discover_art_catalog(
     if !current.local_icon.is_empty() && current.local_icon != current.tile {
         if let Ok(bytes) = fs::read(&current.local_icon) {
             if tile_dimensions(&bytes).is_some_and(|(w, h)| is_square_tile(w, h)) {
-                if let Some(c) =
-                    candidate_from_local_file(ArtSlot::Tile, Path::new(&current.local_icon), ArtSource::Local)
-                {
+                if let Some(c) = candidate_from_local_file(
+                    ArtSlot::Tile,
+                    Path::new(&current.local_icon),
+                    ArtSource::Local,
+                ) {
                     push_unique_candidate(&mut catalog.tiles, c);
                 }
             }
@@ -2725,12 +2882,17 @@ pub fn discover_art_catalog(
         let mut local_hero_cand = None;
         let mut local_hero_is_crisp = false;
         if let Some(cache_root) = steam_cache_dir {
-            if let Some(cached_hero) =
-                read_cached_steam_file(&cache_root.join(aid), &["library_hero_2x.jpg", "library_hero.jpg"])
-            {
-                let dims = fs::read(&cached_hero).ok().and_then(|b| tile_dimensions(&b));
+            if let Some(cached_hero) = read_cached_steam_file(
+                &cache_root.join(aid),
+                &["library_hero_2x.jpg", "library_hero.jpg"],
+            ) {
+                let dims = fs::read(&cached_hero)
+                    .ok()
+                    .and_then(|b| tile_dimensions(&b));
                 local_hero_is_crisp = dims.is_some_and(|(_, h)| h >= CRISP_HERO_HEIGHT);
-                if let Some(mut c) = candidate_from_local_file(ArtSlot::Banner, &cached_hero, ArtSource::Steam) {
+                if let Some(mut c) =
+                    candidate_from_local_file(ArtSlot::Banner, &cached_hero, ArtSource::Steam)
+                {
                     c.detail = if local_hero_is_crisp {
                         "Hero 2×".into()
                     } else {
@@ -2747,11 +2909,16 @@ pub fn discover_art_catalog(
         } else {
             let mut pushed_cmd_hero = false;
             if let Some(ref info) = steamcmd_info {
-                let rels_2x = extract_steamcmd_group_rels(info, aid, "library_hero", lang, "image2x");
+                let rels_2x =
+                    extract_steamcmd_group_rels(info, aid, "library_hero", lang, "image2x");
                 let rels_all = extract_steamcmd_asset_rels(info, aid, "library_hero", lang);
                 if let Some(full_rel) = rels_2x.first().or_else(|| rels_all.first()) {
                     let thumb_rel = rels_all.last().unwrap_or(full_rel);
-                    let detail = if !rels_2x.is_empty() { "Hero 2×" } else { "Hero" };
+                    let detail = if !rels_2x.is_empty() {
+                        "Hero 2×"
+                    } else {
+                        "Hero"
+                    };
                     push_unique_candidate(
                         &mut catalog.banners,
                         ArtCandidate {
@@ -2796,7 +2963,11 @@ pub fn discover_art_catalog(
     }
 
     if let Some(ref data) = steam_data {
-        if let Some(raw) = data.get("background_raw").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        if let Some(raw) = data
+            .get("background_raw")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
             let thumb = data
                 .get("background")
                 .and_then(Value::as_str)
@@ -2843,7 +3014,10 @@ pub fn discover_art_catalog(
         if let Some(shots) = data.get("screenshots").and_then(Value::as_array) {
             for (idx, shot) in shots.iter().take(4).enumerate() {
                 let full = shot.get("path_full").and_then(Value::as_str).unwrap_or("");
-                let thumb = shot.get("path_thumbnail").and_then(Value::as_str).unwrap_or(full);
+                let thumb = shot
+                    .get("path_thumbnail")
+                    .and_then(Value::as_str)
+                    .unwrap_or(full);
                 if !full.is_empty() {
                     push_unique_candidate(
                         &mut catalog.banners,
@@ -2888,7 +3062,9 @@ pub fn discover_art_catalog(
             {
                 if let Ok(bytes) = fs::read(&cached_logo) {
                     if png_has_alpha(&bytes) {
-                        if let Some(mut c) = candidate_from_local_file(ArtSlot::Logo, &cached_logo, ArtSource::Steam) {
+                        if let Some(mut c) =
+                            candidate_from_local_file(ArtSlot::Logo, &cached_logo, ArtSource::Steam)
+                        {
                             c.detail = "Logo".into();
                             push_unique_candidate(&mut catalog.logos, c);
                             added_local_logo = true;
@@ -2932,8 +3108,12 @@ pub fn discover_art_catalog(
                         source: ArtSource::Steam,
                         badge: "Steam".into(),
                         detail: "Logo".into(),
-                        thumb_url: format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/logo.png"),
-                        full_url: format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/logo_2x.png"),
+                        thumb_url: format!(
+                            "https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/logo.png"
+                        ),
+                        full_url: format!(
+                            "https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/logo_2x.png"
+                        ),
                         is_local: false,
                     },
                 );
@@ -2973,17 +3153,21 @@ fn read_candidate_bytes(url_or_path: &str, is_local: bool, max_bytes: u64) -> Op
 }
 
 pub fn load_candidate_thumb(cand: &ArtCandidate) -> Option<RawPixels> {
-    let bytes = read_candidate_bytes(&cand.thumb_url, cand.is_local, 4 * 1024 * 1024).or_else(|| {
-        (!cand.is_local && cand.full_url != cand.thumb_url)
-            .then(|| get_bytes_capped(&cand.full_url, 6 * 1024 * 1024))
-            .flatten()
-    })?;
+    let bytes =
+        read_candidate_bytes(&cand.thumb_url, cand.is_local, 4 * 1024 * 1024).or_else(|| {
+            (!cand.is_local && cand.full_url != cand.thumb_url)
+                .then(|| get_bytes_capped(&cand.full_url, 6 * 1024 * 1024))
+                .flatten()
+        })?;
     let img = decode_best_icon_bytes(&bytes)?;
     drop(bytes);
 
     match cand.slot {
         ArtSlot::Tile => {
-            if !cand.is_local && cand.thumb_url == cand.full_url && !is_square_tile(img.width(), img.height()) {
+            if !cand.is_local
+                && cand.thumb_url == cand.full_url
+                && !is_square_tile(img.width(), img.height())
+            {
                 return None;
             }
             Some(square_cover_thumb(img, 96))
@@ -3040,15 +3224,21 @@ pub fn prepare_candidate_art(cand: &ArtCandidate) -> Option<PreparedArt> {
             }
             let square_src = if !is_square_aspect(img.width(), img.height()) {
                 let side = img.width().min(img.height()).max(1);
-                img.crop_imm((img.width() - side) / 2, (img.height() - side) / 2, side, side)
+                img.crop_imm(
+                    (img.width() - side) / 2,
+                    (img.height() - side) / 2,
+                    side,
+                    side,
+                )
             } else {
                 img
             };
-            let normalized = if square_src.width() > TILE_SAVE_EDGE || square_src.height() > TILE_SAVE_EDGE {
-                resize_dynamic_smooth(square_src, TILE_SAVE_EDGE, TILE_SAVE_EDGE)
-            } else {
-                square_src
-            };
+            let normalized =
+                if square_src.width() > TILE_SAVE_EDGE || square_src.height() > TILE_SAVE_EDGE {
+                    resize_dynamic_smooth(square_src, TILE_SAVE_EDGE, TILE_SAVE_EDGE)
+                } else {
+                    square_src
+                };
             let stage_thumb = square_cover_thumb(normalized.clone(), 256);
             let rgba = normalized.into_rgba8();
             let (width, height) = (rgba.width(), rgba.height());
@@ -3118,7 +3308,11 @@ pub fn save_prepared_art(id: &str, prepared: &PreparedArt, artwork_dir: &Path) -
     fs::create_dir_all(artwork_dir).ok()?;
     match prepared {
         PreparedArt::Tile { source_rgba, .. } => {
-            let buf = image::RgbaImage::from_raw(source_rgba.width, source_rgba.height, source_rgba.bytes.clone())?;
+            let buf = image::RgbaImage::from_raw(
+                source_rgba.width,
+                source_rgba.height,
+                source_rgba.bytes.clone(),
+            )?;
             let dest = artwork_dir.join(format!("{id}-tile.png"));
             image::DynamicImage::ImageRgba8(buf)
                 .save_with_format(&dest, image::ImageFormat::Png)
@@ -3140,7 +3334,11 @@ pub fn save_prepared_art(id: &str, prepared: &PreparedArt, artwork_dir: &Path) -
     }
 }
 
-pub fn inlay_screenshot_rgba(src_rgba: &[u8], src_w: u32, src_h: u32) -> Option<(Vec<u8>, u32, u32)> {
+pub fn inlay_screenshot_rgba(
+    src_rgba: &[u8],
+    src_w: u32,
+    src_h: u32,
+) -> Option<(Vec<u8>, u32, u32)> {
     inlay_screenshot_rgba_scaled(src_rgba, src_w, src_h, 624)
 }
 
@@ -3360,7 +3558,9 @@ fn encode(value: &str) -> String {
     let mut out = String::new();
     for byte in value.as_bytes() {
         match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(*byte as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*byte as char)
+            }
             b' ' => out.push('+'),
             _ => out.push_str(&format!("%{byte:02X}")),
         }
@@ -3372,7 +3572,9 @@ fn encode_path(value: &str) -> String {
     let mut out = String::new();
     for byte in value.as_bytes() {
         match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(*byte as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*byte as char)
+            }
             _ => out.push_str(&format!("%{byte:02X}")),
         }
     }
@@ -3495,7 +3697,10 @@ mod tests {
 
     #[test]
     fn png_size_reads_the_header() {
-        assert_eq!(image_size(&png_header_with_color(1920, 1080, 6)), Some((1920, 1080)));
+        assert_eq!(
+            image_size(&png_header_with_color(1920, 1080, 6)),
+            Some((1920, 1080))
+        );
     }
 
     #[test]
@@ -3504,7 +3709,11 @@ mod tests {
         let mut raw = vec![0u8; (w * h * 4) as usize];
         for y in 0..h {
             for x in 0..w {
-                let v = if ((x / 2) + (y / 2)) % 2 == 0 { 240u8 } else { 20u8 };
+                let v = if ((x / 2) + (y / 2)) % 2 == 0 {
+                    240u8
+                } else {
+                    20u8
+                };
                 let i = ((y * w + x) * 4) as usize;
                 raw[i..i + 4].copy_from_slice(&[v, v, v, 255]);
             }
@@ -3553,7 +3762,10 @@ mod tests {
             }
         }
         let trimmed = trim_logo_rgba(&logo, 40, 20).expect("trimmed logo");
-        assert_eq!((trimmed.width, trimmed.height, trimmed.rgba), (20, 10, true));
+        assert_eq!(
+            (trimmed.width, trimmed.height, trimmed.rgba),
+            (20, 10, true)
+        );
 
         let portrait = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
             460,
@@ -3681,7 +3893,10 @@ mod tests {
                 {"id": 42, "name": "Subnautica 2"}
             ]
         });
-        assert_eq!(extract_sgdb_game_id(&sgdb_search, "Subnautica 2").as_deref(), Some("42"));
+        assert_eq!(
+            extract_sgdb_game_id(&sgdb_search, "Subnautica 2").as_deref(),
+            Some("42")
+        );
 
         let sgdb_icons = serde_json::json!({
             "data": [
@@ -3707,13 +3922,21 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
 
         let tile_path = root.join("src-tile.png");
-        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(512, 512, image::Rgba([40, 110, 220, 255])))
-            .save(&tile_path)
-            .unwrap();
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            512,
+            512,
+            image::Rgba([40, 110, 220, 255]),
+        ))
+        .save(&tile_path)
+        .unwrap();
         let banner_path = root.join("src-banner.png");
-        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(3840, 2160, image::Rgb([30, 60, 90])))
-            .save(&banner_path)
-            .unwrap();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            3840,
+            2160,
+            image::Rgb([30, 60, 90]),
+        ))
+        .save(&banner_path)
+        .unwrap();
         let mut logo_img = image::RgbaImage::new(1000, 400);
         for y in 100..300 {
             for x in 100..900 {
@@ -3721,10 +3944,13 @@ mod tests {
             }
         }
         let logo_path = root.join("src-logo.png");
-        image::DynamicImage::ImageRgba8(logo_img).save(&logo_path).unwrap();
+        image::DynamicImage::ImageRgba8(logo_img)
+            .save(&logo_path)
+            .unwrap();
 
         let tc = candidate_from_local_file(ArtSlot::Tile, &tile_path, ArtSource::Local).unwrap();
-        let bc = candidate_from_local_file(ArtSlot::Banner, &banner_path, ArtSource::Local).unwrap();
+        let bc =
+            candidate_from_local_file(ArtSlot::Banner, &banner_path, ArtSource::Local).unwrap();
         let lc = candidate_from_local_file(ArtSlot::Logo, &logo_path, ArtSource::Local).unwrap();
 
         let t_thumb = load_candidate_thumb(&tc).unwrap();
@@ -3732,7 +3958,10 @@ mod tests {
         assert!(t_thumb.bytes.len() <= 96 * 96 * 4);
 
         let b_thumb = load_candidate_thumb(&bc).unwrap();
-        assert_eq!((b_thumb.width, b_thumb.height, b_thumb.rgba), (240, 135, false));
+        assert_eq!(
+            (b_thumb.width, b_thumb.height, b_thumb.rgba),
+            (240, 135, false)
+        );
         assert_eq!(b_thumb.bytes.len(), 240 * 135 * 3);
 
         let l_thumb = load_candidate_thumb(&lc).unwrap();
@@ -3789,27 +4018,48 @@ mod tests {
 
         // 1. 3840x1240 (2x Steam/SGDB hero) stays native 3840x1240 on stage AND lossless on disk
         let hero_2x_path = root.join("hero_2x.png");
-        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(3840, 1240, image::Rgb([24, 68, 120])))
-            .save(&hero_2x_path)
-            .unwrap();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            3840,
+            1240,
+            image::Rgb([24, 68, 120]),
+        ))
+        .save(&hero_2x_path)
+        .unwrap();
         let stage_2x = load_hero_rgb(&hero_2x_path.to_string_lossy()).expect("2x hero");
-        assert_eq!((stage_2x.width, stage_2x.height, stage_2x.rgba), (3840, 1240, false));
+        assert_eq!(
+            (stage_2x.width, stage_2x.height, stage_2x.rgba),
+            (3840, 1240, false)
+        );
 
-        let cand_2x = candidate_from_local_file(ArtSlot::Banner, &hero_2x_path, ArtSource::Local).unwrap();
+        let cand_2x =
+            candidate_from_local_file(ArtSlot::Banner, &hero_2x_path, ArtSource::Local).unwrap();
         let prep_2x = prepare_candidate_art(&cand_2x).expect("prepared 2x");
         let saved_2x = save_prepared_art("helldivers-2", &prep_2x, &root).expect("saved 2x");
-        assert!(saved_2x.to_string_lossy().ends_with("helldivers-2-background.png"));
-        assert_eq!(banner_dimensions(&saved_2x.to_string_lossy()), Some((3840, 1240)));
+        assert!(saved_2x
+            .to_string_lossy()
+            .ends_with("helldivers-2-background.png"));
+        assert_eq!(
+            banner_dimensions(&saved_2x.to_string_lossy()),
+            Some((3840, 1240))
+        );
 
         // 2. 1920x620 (1x hero) keeps 1920x620 on disk when saved, while bicubic stage buffer reaches 3840x1240
         let hero_1x_path = root.join("hero_1x.png");
-        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(1920, 620, image::Rgb([90, 40, 20])))
-            .save(&hero_1x_path)
-            .unwrap();
-        let cand_1x = candidate_from_local_file(ArtSlot::Banner, &hero_1x_path, ArtSource::Local).unwrap();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            1920,
+            620,
+            image::Rgb([90, 40, 20]),
+        ))
+        .save(&hero_1x_path)
+        .unwrap();
+        let cand_1x =
+            candidate_from_local_file(ArtSlot::Banner, &hero_1x_path, ArtSource::Local).unwrap();
         let prep_1x = prepare_candidate_art(&cand_1x).expect("prepared 1x");
         let saved_1x = save_prepared_art("bully", &prep_1x, &root).expect("saved 1x");
-        assert_eq!(banner_dimensions(&saved_1x.to_string_lossy()), Some((1920, 620)));
+        assert_eq!(
+            banner_dimensions(&saved_1x.to_string_lossy()),
+            Some((1920, 620))
+        );
         let stage_1x = load_hero_rgb(&saved_1x.to_string_lossy()).expect("1x stage");
         assert_eq!((stage_1x.width, stage_1x.height), (3840, 1240));
 
@@ -3983,7 +4233,10 @@ mod tests {
         .expect("red accent");
         assert!(red_accent.bg[0] > red_accent.bg[1] + 80);
         assert!(red_accent.bg[0] > red_accent.bg[2] + 80);
-        assert!(!red_accent.dark_text, "deep crimson button should use light text");
+        assert!(
+            !red_accent.dark_text,
+            "deep crimson button should use light text"
+        );
 
         // 3. White background + bright yellow/gold badge -> warm yellow accent, dark text
         let mut gold_icon = Vec::with_capacity(32 * 32 * 4);
@@ -4002,7 +4255,10 @@ mod tests {
         })
         .expect("gold accent");
         assert!(gold_accent.bg[0] > 170 && gold_accent.bg[1] > 140 && gold_accent.bg[2] < 90);
-        assert!(gold_accent.dark_text, "bright gold button should use dark text");
+        assert!(
+            gold_accent.dark_text,
+            "bright gold button should use dark text"
+        );
     }
 
     #[test]

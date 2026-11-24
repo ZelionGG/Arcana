@@ -40,7 +40,11 @@ pub fn save_library(path: &Path, library: &Library) -> Result<(), String> {
     fs::rename(&tmp, path).map_err(|error| error.to_string())
 }
 
-pub fn load_or_import(library_path: &Path, faugus_json: &Path, artwork_dir: &Path) -> Result<Library, String> {
+pub fn load_or_import(
+    library_path: &Path,
+    faugus_json: &Path,
+    artwork_dir: &Path,
+) -> Result<Library, String> {
     if library_path.is_file() {
         return load_library(library_path);
     }
@@ -67,10 +71,7 @@ pub fn import_faugus(games_json: &Path, artwork_dir: &Path) -> Result<Library, S
             games.push(game);
         }
     }
-    Ok(Library {
-        version: 1,
-        games,
-    })
+    Ok(Library { version: 1, games })
 }
 
 fn game_from_faugus(entry: &Value, artwork_dir: &Path) -> Option<Game> {
@@ -84,14 +85,25 @@ fn game_from_faugus(entry: &Value, artwork_dir: &Path) -> Option<Game> {
         .filter(|title| !title.is_empty())
         .unwrap_or(id)
         .to_string();
-    let runner = entry.get("runner").and_then(|value| value.as_str()).unwrap_or("");
+    let runner = entry
+        .get("runner")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
     let kind = if runner == "Steam" {
         GameKind::Steam
     } else {
         GameKind::Umu
     };
-    let path = entry.get("path").and_then(|value| value.as_str()).unwrap_or("").to_string();
-    let prefix = entry.get("prefix").and_then(|value| value.as_str()).unwrap_or("").to_string();
+    let path = entry
+        .get("path")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .to_string();
+    let prefix = entry
+        .get("prefix")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .to_string();
     let launch_arguments = text_field(entry, "launch_arguments");
     let proton = if kind == GameKind::Steam {
         String::new()
@@ -108,12 +120,18 @@ fn game_from_faugus(entry: &Value, artwork_dir: &Path) -> Option<Game> {
         umu_game_id(id)
     };
 
-    let cover_src = entry.get("cover").and_then(|value| value.as_str()).unwrap_or("");
+    let cover_src = entry
+        .get("cover")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
     let cover = copy_if_file(Path::new(cover_src), artwork_dir, id, "cover");
     let banner = sibling_named(Path::new(cover_src), "banners", id)
         .map(|path| copy_if_file(&path, artwork_dir, id, "banner"))
         .unwrap_or_default();
-    let icon_src = entry.get("icon").and_then(|value| value.as_str()).unwrap_or("");
+    let icon_src = entry
+        .get("icon")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
     let icon = copy_if_file(Path::new(icon_src), artwork_dir, id, "icon");
 
     Some(Game {
@@ -148,7 +166,12 @@ fn game_from_faugus(entry: &Value, artwork_dir: &Path) -> Option<Game> {
     })
 }
 
-pub fn new_game(title: &str, exe: &Path, prefix_root: &Path, existing: &std::collections::HashSet<String>) -> Game {
+pub fn new_game(
+    title: &str,
+    exe: &Path,
+    prefix_root: &Path,
+    existing: &std::collections::HashSet<String>,
+) -> Game {
     let title = {
         let trimmed = title.trim();
         if trimmed.is_empty() {
@@ -194,7 +217,11 @@ pub fn new_game(title: &str, exe: &Path, prefix_root: &Path, existing: &std::col
     }
 }
 
-pub fn write_shortcut(game: &Game, applications_dir: &Path, executable: &Path) -> Result<PathBuf, String> {
+pub fn write_shortcut(
+    game: &Game,
+    applications_dir: &Path,
+    executable: &Path,
+) -> Result<PathBuf, String> {
     fs::create_dir_all(applications_dir).map_err(|error| error.to_string())?;
     let file_name = format!("arcana-{}.desktop", sanitize_file_name(&game.id));
     let destination = applications_dir.join(file_name);
@@ -225,7 +252,13 @@ fn quote_desktop(value: &str) -> String {
 
 fn sanitize_file_name(id: &str) -> String {
     id.chars()
-        .map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' { ch } else { '-' })
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' {
+                ch
+            } else {
+                '-'
+            }
+        })
         .collect()
 }
 
@@ -353,7 +386,10 @@ mod tests {
         assert!(!sample.mangohud);
         assert_eq!(sample.categories, vec!["Special".to_string()]);
         assert!(sample.cover.contains("sample-cover"));
-        assert!(cover.is_file(), "le fichier Faugus d'origine reste en place");
+        assert!(
+            cover.is_file(),
+            "le fichier Faugus d'origine reste en place"
+        );
         assert_eq!(sample.pre_launch, "echo go");
         assert_eq!(sample.playtime_seconds, 120);
 
@@ -375,7 +411,12 @@ mod tests {
         let library_path = root.join("library.json");
         let library = Library {
             version: 1,
-            games: vec![new_game("Kept", Path::new("/tmp/Kept.exe"), &root.join("prefixes"), &Default::default())],
+            games: vec![new_game(
+                "Kept",
+                Path::new("/tmp/Kept.exe"),
+                &root.join("prefixes"),
+                &Default::default(),
+            )],
         };
         save_library(&library_path, &library).unwrap();
         let faugus = root.join("games.json");

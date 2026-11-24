@@ -13,14 +13,13 @@ pub fn compatibility_dirs() -> Vec<PathBuf> {
 }
 
 pub fn system_proton() -> Option<PathBuf> {
-    let roots = std::env::var("XDG_DATA_DIRS")
-        .unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
+    let roots =
+        std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
     for root in roots.split(':') {
         if root.is_empty() {
             continue;
         }
-        let candidate = Path::new(root)
-            .join("steam/compatibilitytools.d/proton-cachyos-slr");
+        let candidate = Path::new(root).join("steam/compatibilitytools.d/proton-cachyos-slr");
         if candidate.is_dir() {
             return Some(candidate);
         }

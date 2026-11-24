@@ -31,7 +31,11 @@ pub enum PrefixTool {
     Winetricks,
 }
 
-pub fn plan_game(game: &Game, proton_path: Option<&Path>, tools: &ToolPaths) -> Result<CommandPlan, String> {
+pub fn plan_game(
+    game: &Game,
+    proton_path: Option<&Path>,
+    tools: &ToolPaths,
+) -> Result<CommandPlan, String> {
     if game.kind == GameKind::Steam {
         return Ok(steam_plan(game, tools));
     }
@@ -49,8 +53,12 @@ pub fn plan_tool(
 }
 
 fn steam_plan(game: &Game, tools: &ToolPaths) -> CommandPlan {
+    let mut env = Vec::new();
+    if !game.id.is_empty() && !game.id.contains('\0') {
+        push_env(&mut env, "ARCANAID", &game.id);
+    }
     CommandPlan {
-        env: Vec::new(),
+        env,
         argv: vec![
             tools.steam.to_string_lossy().into_owned(),
             "-nobigpicture".into(),
@@ -62,11 +70,16 @@ fn steam_plan(game: &Game, tools: &ToolPaths) -> CommandPlan {
         ],
         pre_launch: None,
         cwd: None,
-        tracks_session: false,
+        tracks_session: true,
     }
 }
 
-fn umu_plan(game: &Game, proton_path: &Path, tools: &ToolPaths, tool: Option<PrefixTool>) -> CommandPlan {
+fn umu_plan(
+    game: &Game,
+    proton_path: &Path,
+    tools: &ToolPaths,
+    tool: Option<PrefixTool>,
+) -> CommandPlan {
     let mut env = Vec::new();
     push_env(&mut env, "WINEPREFIX", &game.prefix);
     push_env(&mut env, "PROTONPATH", &proton_path.to_string_lossy());
@@ -200,9 +213,12 @@ pub fn spawn(plan: &CommandPlan) -> Result<SpawnedProcess, String> {
     if plan.tracks_session {
         command.process_group(0);
     }
-    let child = command
-        .spawn()
-        .map_err(|error| format!("impossible de lancer {} : {error}", plan.argv.first().unwrap_or(&String::new())))?;
+    let child = command.spawn().map_err(|error| {
+        format!(
+            "impossible de lancer {} : {error}",
+            plan.argv.first().unwrap_or(&String::new())
+        )
+    })?;
     #[cfg(unix)]
     let pgid = plan.tracks_session.then(|| child.id() as i32);
     #[cfg(not(unix))]
@@ -213,6 +229,126 @@ pub fn spawn(plan: &CommandPlan) -> Result<SpawnedProcess, String> {
         pgid,
         pre_pgid,
     })
+}
+
+pub fn kill_marked_processes(game_id: &str) {
+    #[cfg(unix)]
+    {
+        if !marker_is_usable(game_id) {
+            return;
+        }
+        let token = arcana_id_token(game_id);
+        let own_pid = std::process::id() as i32;
+        let Ok(entries) = fs::read_dir("/proc") else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Some(pid) = proc_pid(&entry.file_name()) else {
+                continue;
+            };
+            if pid <= 1 || pid == own_pid {
+                continue;
+            }
+            let Ok(environ) = fs::read(entry.path().join("environ")) else {
+                continue;
+            };
+            if environ_has_marker(&environ, &token) {
+                unsafe {
+                    let _ = libc::kill(pid, libc::SIGKILL);
+                }
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = game_id;
+    }
+}
+
+pub fn steam_game_is_running(app_id: &str) -> bool {
+    #[cfg(unix)]
+    {
+        if !app_id.bytes().all(|byte| byte.is_ascii_digit()) || app_id.is_empty() {
+            return false;
+        }
+        let tokens = [
+            format!("SteamAppId={app_id}"),
+            format!("SteamGameId={app_id}"),
+            format!("STEAM_COMPAT_APP_ID={app_id}"),
+        ];
+        let Ok(entries) = fs::read_dir("/proc") else {
+            return false;
+        };
+        for entry in entries.flatten() {
+            if proc_pid(&entry.file_name()).is_none() {
+                continue;
+            }
+            let Some((name, _)) = proc_name_ppid(&entry.path()) else {
+                continue;
+            };
+            if is_steam_bootstrap(&name) {
+                continue;
+            }
+            let Ok(environ) = fs::read(entry.path().join("environ")) else {
+                continue;
+            };
+            if tokens.iter().any(|token| environ_has_marker(&environ, token.as_bytes())) {
+                return true;
+            }
+        }
+        false
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = app_id;
+        false
+    }
+}
+
+fn marker_is_usable(game_id: &str) -> bool {
+    !game_id.is_empty() && !game_id.contains('\0')
+}
+
+fn arcana_id_token(game_id: &str) -> Vec<u8> {
+    let mut token = b"ARCANAID=".to_vec();
+    token.extend_from_slice(game_id.as_bytes());
+    token
+}
+
+fn environ_has_marker(environ: &[u8], token: &[u8]) -> bool {
+    environ.split(|&byte| byte == 0).any(|entry| entry == token)
+}
+
+fn proc_pid(name: &std::ffi::OsStr) -> Option<i32> {
+    let name = name.to_str()?;
+    if !name.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    name.parse().ok()
+}
+
+fn proc_name_ppid(pid_dir: &Path) -> Option<(String, u32)> {
+    let text = fs::read_to_string(pid_dir.join("status")).ok()?;
+    let mut name = None;
+    let mut ppid = None;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("Name:\t") {
+            name = Some(rest.trim().to_ascii_lowercase());
+        } else if let Some(rest) = line.strip_prefix("PPid:\t") {
+            ppid = rest.trim().parse().ok();
+        }
+        if name.is_some() && ppid.is_some() {
+            break;
+        }
+    }
+    Some((name?, ppid?))
+}
+
+fn is_steam_bootstrap(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    matches!(name.as_str(), "sh" | "bash" | "dash" | "steam" | "steamwebhelper")
+        || name.starts_with("python")
+        || name.starts_with("steam-runtime")
 }
 
 pub fn stop_process_group(pgid: Option<i32>, pre_pgid: Option<i32>) {
@@ -234,7 +370,9 @@ pub fn stop_process_group(pgid: Option<i32>, pre_pgid: Option<i32>) {
         std::thread::spawn(move || {
             let deadline = Instant::now() + Duration::from_millis(1500);
             while Instant::now() < deadline {
-                let any_alive = targets.iter().any(|&id| unsafe { libc::killpg(id, 0) == 0 });
+                let any_alive = targets
+                    .iter()
+                    .any(|&id| unsafe { libc::killpg(id, 0) == 0 });
                 if !any_alive {
                     return;
                 }
@@ -429,10 +567,19 @@ mod tests {
         let plan = plan_game(&game, Some(proton), &tools()).unwrap();
         assert_eq!(
             plan.argv,
-            vec!["/usr/bin/umu-run".to_string(), "/games/Example/Example.exe".into()]
+            vec![
+                "/usr/bin/umu-run".to_string(),
+                "/games/Example/Example.exe".into()
+            ]
         );
-        assert_eq!(env_value(&plan, "WINEPREFIX"), Some("/home/player/Faugus/example-game"));
-        assert_eq!(env_value(&plan, "PROTONPATH"), Some("/protons/Proton-CachyOS Latest"));
+        assert_eq!(
+            env_value(&plan, "WINEPREFIX"),
+            Some("/home/player/Faugus/example-game")
+        );
+        assert_eq!(
+            env_value(&plan, "PROTONPATH"),
+            Some("/protons/Proton-CachyOS Latest")
+        );
         assert_eq!(env_value(&plan, "GAMEID"), Some("umu-faugus9f8d4bb1"));
         assert_eq!(env_value(&plan, "PROTON_ENABLE_WAYLAND"), Some("1"));
         assert_eq!(env_value(&plan, "PROTON_USE_WOW64"), Some("1"));
@@ -475,7 +622,9 @@ mod tests {
     #[test]
     fn launch_arguments_override_wayland() {
         let mut game = umu_game();
-        game.launch_arguments = "WINE_SIMULATE_WRITECOPY=1\nPROTON_ENABLE_WAYLAND=0\nWINEDLLOVERRIDES=locationapi=d".into();
+        game.launch_arguments =
+            "WINE_SIMULATE_WRITECOPY=1\nPROTON_ENABLE_WAYLAND=0\nWINEDLLOVERRIDES=locationapi=d"
+                .into();
         let plan = plan_game(&game, Some(Path::new("/proton")), &tools()).unwrap();
         assert_eq!(env_value(&plan, "PROTON_ENABLE_WAYLAND"), Some("0"));
         assert_eq!(env_value(&plan, "WINE_SIMULATE_WRITECOPY"), Some("1"));
@@ -508,8 +657,8 @@ mod tests {
                 "12200",
             ]
         );
-        assert!(plan.env.is_empty());
-        assert!(!plan.tracks_session);
+        assert_eq!(env_value(&plan, "ARCANAID"), Some("example-game"));
+        assert!(plan.tracks_session);
     }
 
     #[test]
@@ -518,7 +667,10 @@ mod tests {
         let proton = Path::new("/protons/GE");
         let winecfg = plan_tool(&game, proton, &tools(), PrefixTool::Winecfg);
         assert_eq!(winecfg.argv, vec!["/usr/bin/umu-run", "winecfg"]);
-        assert_eq!(env_value(&winecfg, "WINEPREFIX"), Some(game.prefix.as_str()));
+        assert_eq!(
+            env_value(&winecfg, "WINEPREFIX"),
+            Some(game.prefix.as_str())
+        );
         assert!(!winecfg.tracks_session);
 
         let winetricks = plan_tool(&game, proton, &tools(), PrefixTool::Winetricks);
@@ -573,16 +725,132 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn arcana_id_marker_matches_the_whole_environ_entry() {
+        let token = arcana_id_token("example-game");
+        assert!(environ_has_marker(
+            b"PATH=/usr/bin\0ARCANAID=example-game\0HOME=/home/player\0",
+            &token
+        ));
+        assert!(!environ_has_marker(b"ARCANAID=example-game-2\0", &token));
+        assert!(!environ_has_marker(b"NOTARCANAID=example-game\0", &token));
+        assert!(!marker_is_usable(""));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn kill_marked_processes_stops_only_the_marked_sleep() {
+        let marker = format!(
+            "arcana-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        );
+        let mut marked = Command::new("sleep")
+            .arg("30")
+            .env("ARCANAID", &marker)
+            .spawn()
+            .expect("spawn marked sleep");
+        let mut other = Command::new("sleep")
+            .arg("30")
+            .env("ARCANAID", format!("{marker}-other"))
+            .spawn()
+            .expect("spawn other sleep");
+        let _keep_marked = KillChild(marked.id());
+        let _keep_other = KillChild(other.id());
+        let marked_id = marked.id();
+
+        let seen = wait_until(Duration::from_secs(2), || {
+            spawned_process_has_marker(marked_id, &marker)
+        });
+        assert!(seen, "marked sleep was not visible in /proc");
+        kill_marked_processes(&marker);
+
+        let stopped = wait_until(Duration::from_secs(2), || {
+            marked.try_wait().ok().flatten().is_some()
+        });
+        assert!(stopped, "marked sleep was not killed");
+        assert!(
+            other.try_wait().expect("poll other").is_none(),
+            "a different ARCANAID must stay alive"
+        );
+    }
+
+    #[test]
+    fn steam_bootstrap_is_not_the_game() {
+        assert!(is_steam_bootstrap("bash"));
+        assert!(is_steam_bootstrap("steam"));
+        assert!(is_steam_bootstrap("steamwebhelper"));
+        assert!(is_steam_bootstrap("steam-runtime-s"));
+        assert!(!is_steam_bootstrap("reaper"));
+        assert!(!is_steam_bootstrap("hl2.exe"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn steam_game_is_running_sees_only_that_app() {
+        let game = Command::new("sleep")
+            .arg("30")
+            .env("SteamGameId", "12200")
+            .spawn()
+            .expect("spawn game");
+        let other = Command::new("sleep")
+            .arg("30")
+            .env("SteamAppId", "122001")
+            .spawn()
+            .expect("spawn other app");
+        let _keep_game = KillChild(game.id());
+        let _keep_other = KillChild(other.id());
+
+        assert!(
+            wait_until(Duration::from_secs(2), || steam_game_is_running("12200")),
+            "the game process was not visible"
+        );
+        assert!(steam_game_is_running("122001"));
+        assert!(!steam_game_is_running("1220"));
+    }
+
+    #[cfg(unix)]
+    struct KillChild(u32);
+
+    #[cfg(unix)]
+    impl Drop for KillChild {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = libc::killpg(self.0 as i32, libc::SIGKILL);
+                let _ = libc::kill(self.0 as i32, libc::SIGKILL);
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    fn wait_until(timeout: Duration, mut pred: impl FnMut() -> bool) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < timeout {
+            if pred() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        pred()
+    }
+
+    #[cfg(unix)]
+    fn spawned_process_has_marker(pid: u32, game_id: &str) -> bool {
+        let Ok(environ) = fs::read(format!("/proc/{pid}/environ")) else {
+            return false;
+        };
+        environ_has_marker(&environ, &arcana_id_token(game_id))
+    }
+
     #[cfg(unix)]
     #[test]
     fn stop_process_group_terminates_spawned_tree() {
         let plan = CommandPlan {
             env: Vec::new(),
-            argv: vec![
-                "sh".into(),
-                "-c".into(),
-                "sleep 30 & wait".into(),
-            ],
+            argv: vec!["sh".into(), "-c".into(), "sleep 30 & wait".into()],
             pre_launch: None,
             cwd: None,
             tracks_session: true,

@@ -457,7 +457,6 @@ export component MainWindow inherits Window {
     in-out property <color> play-hover-bg: #f7f4ee;
     in-out property <color> play-fg: #19191b;
     in-out property <string> launching-title: "";
-    in-out property <bool> launching-steam: false;
     out property <bool> window-focused: keys.has-focus;
     in-out property <string> current-session: "—";
     in-out property <string> current-total: "0 s";
@@ -783,9 +782,7 @@ export component MainWindow inherits Window {
                 root.toggle-fullscreen();
                 accept
             } else if event.text == Key.Escape && root.mode == 6 {
-                if !root.launching-steam {
-                    root.cancel-launch();
-                }
+                root.cancel-launch();
                 accept
             } else if event.text == Key.Escape && root.mode != 0 {
                 root.close-panel();
@@ -1511,7 +1508,7 @@ export component MainWindow inherits Window {
             wrap: word-wrap;
         }
 
-        if !root.launching-steam: HorizontalLayout {
+        HorizontalLayout {
             alignment: center;
             StageButton {
                 label: @tr("Cancel launch");
