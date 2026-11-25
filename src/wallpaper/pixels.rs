@@ -2,7 +2,7 @@ use std::fs;
 use std::io::Cursor;
 use std::path::Path;
 
-use super::fetch::{is_square_aspect, shot_thumb_path};
+use super::shape::{is_square_aspect, shot_thumb_path};
 use super::{IconAccent, RawPixels, HERO_MAX_H, HERO_MAX_W, MIN_WIDTH};
 
 pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {

@@ -5,13 +5,16 @@ use serde_json::Value;
 
 use crate::model::AppSettings;
 
-use super::fetch::{
-    art_is_usable, collect_xbox, collect_xbox_tiles, extract_steamcmd_asset_rels,
-    extract_steamcmd_clienticon, extract_steamcmd_group_rels, extract_steamcmd_logo_rels,
-    fetch_steam_appdetails, fetch_steamcmd_info, fetch_steamgriddb_candidates, fetch_xbox_product,
-    get_bytes, get_bytes_capped, is_square_aspect, is_square_tile, json_id, png_has_alpha,
-    raster_file_extension, read_cached_steam_file, titles_match, write_banner_bytes,
-    xbox_product_id,
+use super::fetch::write_banner_bytes;
+use super::shape::{
+    art_is_usable, is_square_aspect, is_square_tile, png_has_alpha, raster_file_extension,
+    titles_match,
+};
+use super::sources::{
+    collect_xbox, collect_xbox_tiles, extract_steamcmd_asset_rels, extract_steamcmd_clienticon,
+    extract_steamcmd_group_rels, extract_steamcmd_logo_rels, fetch_steam_appdetails,
+    fetch_steamcmd_info, fetch_steamgriddb_candidates, fetch_xbox_product, get_bytes_capped,
+    json_id, read_cached_steam_file, storesearch_items, xbox_product_id,
 };
 use super::pixels::{
     decode_best_icon_bytes, prepare_stage_hero_rgb, resize_dynamic_smooth, scale_logo_raw,
@@ -63,15 +66,7 @@ pub fn candidate_from_local_file(
 
 fn steam_app_for_query(query: &str) -> Option<String> {
     let trimmed = query.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let url = format!(
-        "https://store.steampowered.com/api/storesearch/?term={}&l=english",
-        encode(trimmed)
-    );
-    let value: Value = serde_json::from_slice(&get_bytes(&url)?).ok()?;
-    let items = value.get("items")?.as_array()?;
+    let items = storesearch_items(trimmed)?;
     for item in items.iter().take(5) {
         let name = item.get("name").and_then(Value::as_str).unwrap_or("");
         if titles_match(trimmed, name) {
@@ -200,12 +195,46 @@ pub fn discover_art_catalog(
             )
         });
 
+    let sources = CatalogSources {
+        app_id,
+        steam_data,
+        steamcmd_info,
+        xbox_doc,
+        sgdb_icons,
+        sgdb_grids,
+        sgdb_heroes,
+        sgdb_logos,
+        steam_cache_dir,
+        lang,
+        current,
+    };
+    collect_tiles(&mut catalog.tiles, &sources);
+    collect_banners(&mut catalog.banners, &sources);
+    collect_logos(&mut catalog.logos, &sources);
+    catalog
+}
+
+struct CatalogSources<'a> {
+    app_id: Option<String>,
+    steam_data: Option<Value>,
+    steamcmd_info: Option<Value>,
+    xbox_doc: Option<Value>,
+    sgdb_icons: Vec<(String, String, u32, u32)>,
+    sgdb_grids: Vec<(String, String, u32, u32)>,
+    sgdb_heroes: Vec<(String, String, u32, u32)>,
+    sgdb_logos: Vec<(String, String, u32, u32)>,
+    steam_cache_dir: Option<&'a Path>,
+    lang: &'a str,
+    current: &'a CurrentArtPaths,
+}
+
+fn collect_tiles(out: &mut Vec<ArtCandidate>, sources: &CatalogSources<'_>) {
     // --- TILES (Steam clienticon -> Local icon -> Xbox BoxArt -> SGDB icons -> SGDB 1:1 grids) ---
-    if let (Some(ref aid), Some(ref info)) = (&app_id, &steamcmd_info) {
+    if let (Some(ref aid), Some(ref info)) = (&sources.app_id, &sources.steamcmd_info) {
         if let Some(hash) = extract_steamcmd_clienticon(info, aid) {
             let url = format!("https://shared.akamai.steamstatic.com/community_assets/images/apps/{aid}/{hash}.ico");
             push_unique_candidate(
-                &mut catalog.tiles,
+                out,
                 ArtCandidate {
                     key: format!("steam:ico:{aid}"),
                     slot: ArtSlot::Tile,
@@ -219,27 +248,27 @@ pub fn discover_art_catalog(
             );
         }
     }
-    if !current.local_icon.is_empty() && current.local_icon != current.tile {
-        if let Ok(bytes) = fs::read(&current.local_icon) {
+    if !sources.current.local_icon.is_empty() && sources.current.local_icon != sources.current.tile {
+        if let Ok(bytes) = fs::read(&sources.current.local_icon) {
             if tile_dimensions(&bytes).is_some_and(|(w, h)| is_square_tile(w, h)) {
                 if let Some(c) = candidate_from_local_file(
                     ArtSlot::Tile,
-                    Path::new(&current.local_icon),
+                    Path::new(&sources.current.local_icon),
                     ArtSource::Local,
                 ) {
-                    push_unique_candidate(&mut catalog.tiles, c);
+                    push_unique_candidate(out, c);
                 }
             }
         }
     }
-    if let Some(ref doc) = xbox_doc {
+    if let Some(ref doc) = sources.xbox_doc {
         let mut xtiles = Vec::new();
         collect_xbox_tiles(doc, &mut xtiles);
         xtiles.sort_by_key(|c| c.rank);
         for (idx, xt) in xtiles.into_iter().take(4).enumerate() {
             let sep = if xt.url.contains('?') { '&' } else { '?' };
             push_unique_candidate(
-                &mut catalog.tiles,
+                out,
                 ArtCandidate {
                     key: format!("xbox:tile:{idx}:{}", xt.url),
                     slot: ArtSlot::Tile,
@@ -253,7 +282,7 @@ pub fn discover_art_catalog(
             );
         }
     }
-    for (idx, (thumb, full, w, h)) in sgdb_icons.into_iter().enumerate() {
+    for (idx, (thumb, full, w, h)) in sources.sgdb_icons.iter().cloned().enumerate() {
         if (w > 0 && w < MIN_TILE_EDGE) || (h > 0 && h < MIN_TILE_EDGE) {
             continue;
         }
@@ -266,7 +295,7 @@ pub fn discover_art_catalog(
             "Icône".into()
         };
         push_unique_candidate(
-            &mut catalog.tiles,
+            out,
             ArtCandidate {
                 key: format!("sgdb:icon:{idx}:{full}"),
                 slot: ArtSlot::Tile,
@@ -279,7 +308,7 @@ pub fn discover_art_catalog(
             },
         );
     }
-    for (idx, (thumb, full, w, h)) in sgdb_grids.into_iter().enumerate() {
+    for (idx, (thumb, full, w, h)) in sources.sgdb_grids.iter().cloned().enumerate() {
         if w > 0 && h > 0 && !is_square_tile(w, h) {
             continue;
         }
@@ -289,7 +318,7 @@ pub fn discover_art_catalog(
             "1:1".into()
         };
         push_unique_candidate(
-            &mut catalog.tiles,
+            out,
             ArtCandidate {
                 key: format!("sgdb:grid:{idx}:{full}"),
                 slot: ArtSlot::Tile,
@@ -303,9 +332,11 @@ pub fn discover_art_catalog(
         );
     }
 
+}
+fn collect_banners(out: &mut Vec<ArtCandidate>, sources: &CatalogSources<'_>) {
     // --- BANNERS (Xbox SuperHeroArt 16:9 4K -> Steam library_hero_2x -> Steam background_raw -> SGDB heroes -> 16:9 captures) ---
     let mut xbox_shots_deferred = Vec::new();
-    if let Some(ref doc) = xbox_doc {
+    if let Some(ref doc) = sources.xbox_doc {
         let mut heroes = Vec::new();
         let mut shots = Vec::new();
         collect_xbox(doc, &mut heroes, &mut shots);
@@ -313,7 +344,7 @@ pub fn discover_art_catalog(
         for (idx, h) in heroes.into_iter().take(4).enumerate() {
             let sep = if h.url.contains('?') { '&' } else { '?' };
             push_unique_candidate(
-                &mut catalog.banners,
+                out,
                 ArtCandidate {
                     key: format!("xbox:hero:{idx}:{}", h.url),
                     slot: ArtSlot::Banner,
@@ -329,10 +360,10 @@ pub fn discover_art_catalog(
         xbox_shots_deferred = shots;
     }
 
-    if let Some(ref aid) = app_id {
+    if let Some(ref aid) = sources.app_id {
         let mut local_hero_cand = None;
         let mut local_hero_is_crisp = false;
-        if let Some(cache_root) = steam_cache_dir {
+        if let Some(cache_root) = sources.steam_cache_dir {
             if let Some(cached_hero) = read_cached_steam_file(
                 &cache_root.join(aid),
                 &["library_hero_2x.jpg", "library_hero.jpg"],
@@ -355,14 +386,14 @@ pub fn discover_art_catalog(
         }
         if local_hero_is_crisp {
             if let Some(c) = local_hero_cand {
-                push_unique_candidate(&mut catalog.banners, c);
+                push_unique_candidate(out, c);
             }
         } else {
             let mut pushed_cmd_hero = false;
-            if let Some(ref info) = steamcmd_info {
+            if let Some(ref info) = sources.steamcmd_info {
                 let rels_2x =
-                    extract_steamcmd_group_rels(info, aid, "library_hero", lang, "image2x");
-                let rels_all = extract_steamcmd_asset_rels(info, aid, "library_hero", lang);
+                    extract_steamcmd_group_rels(info, aid, "library_hero", sources.lang, "image2x");
+                let rels_all = extract_steamcmd_asset_rels(info, aid, "library_hero", sources.lang);
                 if let Some(full_rel) = rels_2x.first().or_else(|| rels_all.first()) {
                     let thumb_rel = rels_all.last().unwrap_or(full_rel);
                     let detail = if !rels_2x.is_empty() {
@@ -371,7 +402,7 @@ pub fn discover_art_catalog(
                         "Hero"
                     };
                     push_unique_candidate(
-                        &mut catalog.banners,
+                        out,
                         ArtCandidate {
                             key: format!("steam:cmdhero:{aid}"),
                             slot: ArtSlot::Banner,
@@ -392,7 +423,7 @@ pub fn discover_art_catalog(
             }
             if !pushed_cmd_hero {
                 push_unique_candidate(
-                    &mut catalog.banners,
+                    out,
                     ArtCandidate {
                         key: format!("steam:cdnhero:{aid}"),
                         slot: ArtSlot::Banner,
@@ -408,12 +439,12 @@ pub fn discover_art_catalog(
                 );
             }
             if let Some(c) = local_hero_cand {
-                push_unique_candidate(&mut catalog.banners, c);
+                push_unique_candidate(out, c);
             }
         }
     }
 
-    if let Some(ref data) = steam_data {
+    if let Some(ref data) = sources.steam_data {
         if let Some(raw) = data
             .get("background_raw")
             .and_then(Value::as_str)
@@ -425,7 +456,7 @@ pub fn discover_art_catalog(
                 .filter(|s| !s.is_empty())
                 .unwrap_or(raw);
             push_unique_candidate(
-                &mut catalog.banners,
+                out,
                 ArtCandidate {
                     key: format!("steam:bgraw:{raw}"),
                     slot: ArtSlot::Banner,
@@ -440,14 +471,14 @@ pub fn discover_art_catalog(
         }
     }
 
-    for (idx, (thumb, full, w, h)) in sgdb_heroes.into_iter().enumerate() {
+    for (idx, (thumb, full, w, h)) in sources.sgdb_heroes.iter().cloned().enumerate() {
         let detail = if w > 0 && h > 0 {
             format!("{w}×{h}")
         } else {
             "Hero".into()
         };
         push_unique_candidate(
-            &mut catalog.banners,
+            out,
             ArtCandidate {
                 key: format!("sgdb:hero:{idx}:{full}"),
                 slot: ArtSlot::Banner,
@@ -461,7 +492,7 @@ pub fn discover_art_catalog(
         );
     }
 
-    if let Some(ref data) = steam_data {
+    if let Some(ref data) = sources.steam_data {
         if let Some(shots) = data.get("screenshots").and_then(Value::as_array) {
             for (idx, shot) in shots.iter().take(4).enumerate() {
                 let full = shot.get("path_full").and_then(Value::as_str).unwrap_or("");
@@ -471,7 +502,7 @@ pub fn discover_art_catalog(
                     .unwrap_or(full);
                 if !full.is_empty() {
                     push_unique_candidate(
-                        &mut catalog.banners,
+                        out,
                         ArtCandidate {
                             key: format!("steam:shot:{idx}:{full}"),
                             slot: ArtSlot::Banner,
@@ -490,7 +521,7 @@ pub fn discover_art_catalog(
     for (idx, s) in xbox_shots_deferred.into_iter().take(3).enumerate() {
         let sep = if s.url.contains('?') { '&' } else { '?' };
         push_unique_candidate(
-            &mut catalog.banners,
+            out,
             ArtCandidate {
                 key: format!("xbox:shot:{idx}:{}", s.url),
                 slot: ArtSlot::Banner,
@@ -504,10 +535,12 @@ pub fn discover_art_catalog(
         );
     }
 
+}
+fn collect_logos(out: &mut Vec<ArtCandidate>, sources: &CatalogSources<'_>) {
     // --- LOGOS (Steam official -> SteamGridDB logos) ---
-    if let Some(ref aid) = app_id {
+    if let Some(ref aid) = sources.app_id {
         let mut added_local_logo = false;
-        if let Some(cache_root) = steam_cache_dir {
+        if let Some(cache_root) = sources.steam_cache_dir {
             if let Some(cached_logo) =
                 read_cached_steam_file(&cache_root.join(aid), &["logo_2x.png", "logo.png"])
             {
@@ -517,7 +550,7 @@ pub fn discover_art_catalog(
                             candidate_from_local_file(ArtSlot::Logo, &cached_logo, ArtSource::Steam)
                         {
                             c.detail = "Logo".into();
-                            push_unique_candidate(&mut catalog.logos, c);
+                            push_unique_candidate(out, c);
                             added_local_logo = true;
                         }
                     }
@@ -526,12 +559,12 @@ pub fn discover_art_catalog(
         }
         if !added_local_logo {
             let mut pushed_cmd_logo = false;
-            if let Some(ref info) = steamcmd_info {
-                let rels = extract_steamcmd_logo_rels(info, aid, lang);
+            if let Some(ref info) = sources.steamcmd_info {
+                let rels = extract_steamcmd_logo_rels(info, aid, sources.lang);
                 if let Some(full_rel) = rels.first() {
                     let thumb_rel = rels.last().unwrap_or(full_rel);
                     push_unique_candidate(
-                        &mut catalog.logos,
+                        out,
                         ArtCandidate {
                             key: format!("steam:cmdlogo:{aid}"),
                             slot: ArtSlot::Logo,
@@ -552,7 +585,7 @@ pub fn discover_art_catalog(
             }
             if !pushed_cmd_logo {
                 push_unique_candidate(
-                    &mut catalog.logos,
+                    out,
                     ArtCandidate {
                         key: format!("steam:cdnlogo:{aid}"),
                         slot: ArtSlot::Logo,
@@ -571,14 +604,14 @@ pub fn discover_art_catalog(
             }
         }
     }
-    for (idx, (thumb, full, w, h)) in sgdb_logos.into_iter().enumerate() {
+    for (idx, (thumb, full, w, h)) in sources.sgdb_logos.iter().cloned().enumerate() {
         let detail = if w > 0 && h > 0 {
             format!("{w}×{h}")
         } else {
             "Logo".into()
         };
         push_unique_candidate(
-            &mut catalog.logos,
+            out,
             ArtCandidate {
                 key: format!("sgdb:logo:{idx}:{full}"),
                 slot: ArtSlot::Logo,
@@ -592,9 +625,7 @@ pub fn discover_art_catalog(
         );
     }
 
-    catalog
 }
-
 fn read_candidate_bytes(url_or_path: &str, is_local: bool, max_bytes: u64) -> Option<Vec<u8>> {
     if is_local {
         fs::read(url_or_path).ok()
@@ -785,29 +816,3 @@ pub fn save_prepared_art(id: &str, prepared: &PreparedArt, artwork_dir: &Path) -
     }
 }
 
-pub(super) fn encode(value: &str) -> String {
-    let mut out = String::new();
-    for byte in value.as_bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(*byte as char)
-            }
-            b' ' => out.push('+'),
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
-}
-
-pub(super) fn encode_path(value: &str) -> String {
-    let mut out = String::new();
-    for byte in value.as_bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(*byte as char)
-            }
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
-}

@@ -129,15 +129,17 @@ pub struct IconAccent {
 mod catalog;
 mod fetch;
 mod pixels;
+mod ready;
+mod shape;
+mod sources;
 
 pub use catalog::{
     candidate_from_local_file, discover_art_catalog, load_candidate_thumb, prepare_candidate_art,
     save_prepared_art,
 };
-pub use fetch::{
-    fetch_metadata, is_square_tile, is_wallpaper, jobs, png_has_alpha, remember_metadata,
-    shot_thumb_path, tile_art_is_ready, titles_match, upgrade_local_tiles,
-};
+pub use fetch::{fetch_metadata, jobs, remember_metadata, upgrade_local_tiles};
+pub use ready::tile_art_is_ready;
+pub use shape::{is_square_tile, is_wallpaper, png_has_alpha, shot_thumb_path, titles_match};
 pub use pixels::{
     blur_hero_rgb, cap_hero_rgb, decode_best_icon_bytes, extract_icon_accent, image_size,
     inlay_screenshot_rgba, inlay_screenshot_rgba_scaled, load_cover_thumb_rgba,
