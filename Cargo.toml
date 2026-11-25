@@ -23,6 +23,9 @@ gilrs = "0.11"
 rfd = "0.15"
 ureq = "2.12"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3.7", default-features = false }
+
 [build-dependencies]
 slint-build = "1.19"
 

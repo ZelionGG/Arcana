@@ -1348,7 +1348,7 @@ fn confirm_exe(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
         import::new_game(
             &title,
             std::path::Path::new(&path),
-            &paths::new_prefix_root(),
+            &paths::effective_prefix_root(&app.settings.default_prefix),
             &app.library.ids(),
         )
     };
@@ -1406,8 +1406,12 @@ fn confirm_client(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, so
         }
         let dirs = arcana::proton::compatibility_dirs();
         let system = arcana::proton::system_proton();
-        let Some(proton) =
-            arcana::proton::resolve_proton(arcana::DEFAULT_PROTON, &dirs, system.as_deref())
+        let proton_name = if app.settings.default_proton.trim().is_empty() {
+            arcana::DEFAULT_PROTON
+        } else {
+            app.settings.default_proton.as_str()
+        };
+        let Some(proton) = arcana::proton::resolve_proton(proton_name, &dirs, system.as_deref())
         else {
             window.set_notice(NOTICE_PROTON);
             return;
@@ -1415,7 +1419,7 @@ fn confirm_client(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, so
         let id =
             arcana::model::unique_id(&arcana::model::slugify(client.title), &app.library.ids());
         (
-            paths::new_prefix_root().join(id),
+            paths::effective_prefix_root(&app.settings.default_prefix).join(id),
             proton,
             app.tools.umu.clone(),
             app.lang,
@@ -1533,6 +1537,16 @@ fn commit_new_game(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, m
 
     {
         let mut app = state.lock().expect("library");
+        if game.kind == arcana::model::GameKind::Umu {
+            game.gamemode = app.settings.default_gamemode;
+            game.mangohud = app.settings.default_mangohud;
+            game.gamescope = app.settings.default_gamescope;
+        }
+        if app.settings.auto_create_shortcuts && game.kind == arcana::model::GameKind::Umu {
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = import::write_shortcut(&game, &paths::applications_dir(), &exe);
+            }
+        }
         app.library.games.push(game);
         app.filter = LibraryFilter::All;
         app.selected = app.library.games.len().saturating_sub(1);

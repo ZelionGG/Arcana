@@ -192,7 +192,7 @@ pub fn new_game(
         GameKind::Umu,
         exe.to_string_lossy().into_owned(),
         prefix.to_string_lossy().into_owned(),
-        DEFAULT_PROTON.to_string(),
+        String::new(),
         String::new(),
     )
 }
@@ -251,7 +251,7 @@ pub fn new_client_game(
         GameKind::Umu,
         exe.to_string_lossy().into_owned(),
         prefix.to_string_lossy().into_owned(),
-        DEFAULT_PROTON.to_string(),
+        String::new(),
         launch_arguments.to_string(),
     )
 }
@@ -324,7 +324,7 @@ pub fn install_app_launcher(data_home: &Path, executable: &Path) -> Result<(), S
 
 fn app_desktop_entry(executable: &Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Arcana\nComment=Bibliothèque de jeux Linux\nExec={}\nIcon=arcana\nTerminal=false\nCategories=Game;\nStartupNotify=true\nStartupWMClass=arcana\n",
+        "[Desktop Entry]\nType=Application\nName=Arcana\nComment=Bibliothèque de jeux Linux\nExec={} %f\nIcon=arcana\nTerminal=false\nCategories=Game;\nMimeType=application/x-ms-dos-executable;application/x-msi;application/x-ms-shortcut;\nStartupNotify=true\nStartupWMClass=arcana\n",
         quote_desktop(&executable.to_string_lossy())
     )
 }
@@ -370,6 +370,28 @@ pub fn write_shortcut(
 
 fn quote_desktop(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+pub fn sync_autostart(settings: &crate::model::AppSettings) -> Result<(), String> {
+    let path = crate::paths::autostart_desktop_path();
+    if !settings.autostart {
+        if path.is_file() {
+            fs::remove_file(&path).map_err(|error| error.to_string())?;
+        }
+        return Ok(());
+    }
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let mut exec = quote_desktop(&exe.to_string_lossy());
+    if settings.start_minimized && settings.system_tray {
+        exec.push_str(" --hidden");
+    }
+    let body = format!(
+        "[Desktop Entry]\nType=Application\nName=Arcana\nExec={exec}\nIcon=arcana\nTerminal=false\nCategories=Game;\nX-GNOME-Autostart-enabled=true\n"
+    );
+    fs::write(path, body).map_err(|error| error.to_string())
 }
 
 fn sanitize_file_name(id: &str) -> String {
@@ -519,7 +541,10 @@ mod tests {
         assert!(desktop.contains("Name=Arcana\n"));
         assert!(desktop.contains("Icon=arcana\n"));
         assert!(desktop.contains("StartupWMClass=arcana\n"));
-        assert!(desktop.contains(&format!("Exec={}\n", quote_desktop(&exe.to_string_lossy()))));
+        assert!(desktop.contains(&format!(
+            "Exec={} %f\n",
+            quote_desktop(&exe.to_string_lossy())
+        )));
         assert_eq!(
             fs::read(root.join("icons/hicolor/scalable/apps/arcana.svg")).unwrap(),
             APP_ICON_SVG
@@ -644,9 +669,16 @@ mod tests {
         let saved = AppSettings {
             steamgriddb_api_key: "token-123".into(),
             steamgriddb_nsfw: true,
+            ..AppSettings::default()
         };
         save_settings(&path, &saved).unwrap();
         assert_eq!(load_settings(&path), saved);
+        fs::write(&path, r#"{"steamgriddb_api_key":"old"}"#).unwrap();
+        let legacy = load_settings(&path);
+        assert!(legacy.umu_auto_update);
+        assert!(legacy.gamepad_navigation);
+        assert_eq!(legacy.default_proton, crate::DEFAULT_PROTON);
+        assert!(!legacy.wayland_driver);
         let _ = fs::remove_dir_all(&root);
     }
 

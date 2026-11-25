@@ -267,6 +267,7 @@ fn install_plan(
         pre_launch: None,
         cwd: None,
         tracks_session: true,
+        log_path: None,
     }
 }
 
@@ -403,7 +404,7 @@ mod tests {
         let game = adopt_client(client, "Battle.net", &prefix, &HashSet::new()).unwrap();
         assert_eq!(game.path, client_exe(&prefix, client).to_string_lossy());
         assert_eq!(game.kind, crate::model::GameKind::Umu);
-        assert!(game.proton.contains("Proton"));
+        assert!(game.proton.is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

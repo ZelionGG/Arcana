@@ -244,6 +244,7 @@ dependencies = [
  "crc32fast",
  "gilrs",
  "image",
+ "ksni",
  "libc",
  "rfd",
  "serde",

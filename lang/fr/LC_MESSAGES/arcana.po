@@ -301,3 +301,102 @@ msgstr "Arrête le jeu avant de le supprimer."
 msgid "Could not remove the prefix."
 msgstr "Impossible de supprimer le préfixe."
 
+msgid "Use a specific Proton"
+msgstr "Utiliser un Proton spécifique"
+
+msgid "Prefixes and Proton"
+msgstr "Préfixes et Proton"
+
+msgid "Prefix location"
+msgstr "Emplacement des préfixes"
+
+msgid "Browse"
+msgstr "Parcourir"
+
+msgid "Default Proton"
+msgstr "Proton par défaut"
+
+msgid "Proton Manager"
+msgstr "Gestionnaire Proton"
+
+msgid "Default tools"
+msgstr "Outils par défaut"
+
+msgid "Default prefix"
+msgstr "Préfixe par défaut"
+
+msgid "Run…"
+msgstr "Lancer…"
+
+msgid "Launch and GPU"
+msgstr "Lancement et GPU"
+
+msgid "Wayland driver"
+msgstr "Pilote Wayland"
+
+msgid "WOW64"
+msgstr "WOW64"
+
+msgid "Update the umu runtime"
+msgstr "Mettre à jour le runtime umu"
+
+msgid "GPU"
+msgstr "GPU"
+
+msgid "Environment variables"
+msgstr "Variables d'environnement"
+
+msgid "Verbose logs"
+msgstr "Journaux détaillés"
+
+msgid "Clear logs ({})"
+msgstr "Nettoyer les journaux ({})"
+
+msgid "Application and desktop"
+msgstr "Application et bureau"
+
+msgid "Language *"
+msgstr "Langue *"
+
+msgid "System"
+msgstr "Système"
+
+msgid "Gamepad navigation"
+msgstr "Navigation à la manette"
+
+msgid "Hide when a game starts"
+msgstr "Masquer au lancement d'un jeu"
+
+msgid "System tray"
+msgstr "Icône dans la barre"
+
+msgid "Start minimized"
+msgstr "Démarrer réduit"
+
+msgid "Start with the session"
+msgstr "Démarrer avec la session"
+
+msgid "Create shortcuts automatically"
+msgstr "Créer les raccourcis automatiquement"
+
+msgid "Artwork and backup"
+msgstr "Visuels et sauvegarde"
+
+msgid "Back up"
+msgstr "Sauvegarder"
+
+msgid "Restore"
+msgstr "Restaurer"
+
+msgid "Could not write the backup."
+msgstr "Impossible d'écrire la sauvegarde."
+
+msgid "Could not restore the backup."
+msgstr "Impossible de restaurer la sauvegarde."
+
+msgid "This Proton is still in use."
+msgstr "Ce Proton est encore utilisé."
+
+msgid "Extracting…"
+msgstr "Extraction…"
+

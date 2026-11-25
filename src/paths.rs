@@ -31,8 +31,33 @@ pub fn artwork_dir() -> PathBuf {
     data_dir().join("artwork")
 }
 
+pub fn default_prefix_root() -> PathBuf {
+    home_dir().join("Arcana")
+}
+
 pub fn new_prefix_root() -> PathBuf {
-    home_dir().join("Games").join("Arcana")
+    default_prefix_root()
+}
+
+pub fn logs_dir() -> PathBuf {
+    data_dir().join("logs")
+}
+
+pub fn autostart_desktop_path() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".config"))
+        .join("autostart")
+        .join("arcana.desktop")
+}
+
+pub fn effective_prefix_root(custom: &str) -> PathBuf {
+    let trimmed = custom.trim();
+    if trimmed.is_empty() {
+        default_prefix_root()
+    } else {
+        PathBuf::from(trimmed)
+    }
 }
 
 pub fn applications_dir() -> PathBuf {

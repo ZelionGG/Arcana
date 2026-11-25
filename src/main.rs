@@ -6,8 +6,8 @@ use std::time::Instant;
 use slint::ComponentHandle;
 
 use arcana::import::{self, load_or_import, save_library};
-use arcana::launch::{plan_game, spawn, ToolPaths};
-use arcana::model::{category_names, Game, GameKind, LibraryFilter};
+use arcana::launch::{plan_game_with, spawn, LaunchDefaults, ToolPaths};
+use arcana::model::{category_names, AppSettings, Game, GameKind, LibraryFilter};
 use arcana::paths::{self, which};
 use arcana::proton::{compatibility_dirs, list_proton_names, resolve_proton, system_proton};
 
@@ -21,14 +21,15 @@ mod panels;
 mod play;
 mod shelf;
 mod stage;
+mod tray;
 
 slint::include_modules!();
 
 fn main() {
-    let mut args = std::env::args().skip(1);
-    if args.next().as_deref() == Some("--launch") {
-        let id = args.next().unwrap_or_default();
-        match headless_launch(&id) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--launch") {
+        let id = args.get(1).map(String::as_str).unwrap_or("");
+        match headless_launch(id) {
             Ok(code) => std::process::exit(code),
             Err(error) => {
                 eprintln!("{error}");
@@ -36,10 +37,30 @@ fn main() {
             }
         }
     }
-    if let Err(error) = run_ui() {
+    if let Some(file) = args.iter().find(|arg| is_windows_file(arg)) {
+        if let Err(error) = panels::launch_windows_file(std::path::Path::new(file)) {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    let hidden = args.iter().any(|arg| arg == "--hidden");
+    if let Err(error) = run_ui(hidden) {
         eprintln!("{error}");
         std::process::exit(1);
     }
+}
+
+fn is_windows_file(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "exe" | "msi" | "bat" | "reg"
+            )
+        })
 }
 
 fn install_launcher() {
@@ -66,7 +87,7 @@ fn language_code() -> &'static str {
     "en"
 }
 
-fn discover_tools() -> ToolPaths {
+pub(crate) fn discover_tools() -> ToolPaths {
     ToolPaths {
         umu: which("umu-run").unwrap_or_else(|| PathBuf::from("/usr/bin/umu-run")),
         steam: which("steam").unwrap_or_else(|| PathBuf::from("steam")),
@@ -76,7 +97,7 @@ fn discover_tools() -> ToolPaths {
     }
 }
 
-fn open_library() -> Result<(PathBuf, arcana::model::Library), String> {
+pub(crate) fn open_library() -> Result<(PathBuf, arcana::model::Library), String> {
     let library_path = paths::library_path();
     let artwork = paths::artwork_dir();
     let mut library = load_or_import(&library_path, &paths::faugus_games_json(), &artwork)?;
@@ -101,8 +122,14 @@ fn headless_launch(id: &str) -> Result<i32, String> {
         return Err("le fichier du jeu est introuvable".into());
     }
     let tools = discover_tools();
-    let proton = resolved_proton(&game)?;
-    let plan = plan_game(&game, proton.as_deref(), &tools)?;
+    let settings = import::load_settings(&paths::settings_path());
+    let proton = resolved_proton(&game, &settings)?;
+    let plan = plan_game_with(
+        &game,
+        proton.as_deref(),
+        &tools,
+        &launch_defaults(&settings),
+    )?;
     if !plan.tracks_session {
         touch_last_played(&mut library, id);
         save_library(&library_path, &library)?;
@@ -122,20 +149,53 @@ fn headless_launch(id: &str) -> Result<i32, String> {
     Ok(status.code().unwrap_or(1))
 }
 
-fn resolved_proton(game: &Game) -> Result<Option<PathBuf>, String> {
+fn resolved_proton(game: &Game, settings: &AppSettings) -> Result<Option<PathBuf>, String> {
     if game.kind == GameKind::Steam {
         return Ok(None);
     }
+    let name = if game.proton.trim().is_empty() {
+        settings.default_proton.as_str()
+    } else {
+        game.proton.as_str()
+    };
+    let name = if name.trim().is_empty() {
+        arcana::DEFAULT_PROTON
+    } else {
+        name
+    };
     let system = system_proton();
     let dirs = compatibility_dirs();
-    resolve_proton(&game.proton, &dirs, system.as_deref())
+    resolve_proton(name, &dirs, system.as_deref())
         .map(Some)
-        .ok_or_else(|| format!("Proton introuvable : {}", game.proton))
+        .ok_or_else(|| format!("Proton introuvable : {name}"))
 }
 
-fn run_ui() -> Result<(), String> {
+pub(crate) fn launch_defaults(settings: &AppSettings) -> LaunchDefaults {
+    let gpus = arcana::gpu::scan_gpus();
+    LaunchDefaults {
+        wayland: settings.wayland_driver,
+        wow64: settings.wow64,
+        umu_auto_update: settings.umu_auto_update,
+        gpu_env: arcana::gpu::env_for_slot(&settings.gpu, &gpus),
+        global_env: arcana::launch::parse_env_lines(&settings.global_env),
+        verbose_logs: settings.verbose_logs,
+        log_dir: Some(paths::logs_dir()),
+    }
+}
+
+fn ui_language(settings: &AppSettings) -> &'static str {
+    match settings.language.as_str() {
+        "fr" => "fr",
+        "en" => "en",
+        _ => language_code(),
+    }
+}
+
+fn run_ui(hidden: bool) -> Result<(), String> {
     install_launcher();
-    let lang = language_code();
+    let settings_path = paths::settings_path();
+    let settings = import::load_settings(&settings_path);
+    let lang = ui_language(&settings);
     let _ = slint::select_bundled_translation(lang);
     let (library_path, library) = open_library()?;
     let system = system_proton();
@@ -147,8 +207,9 @@ fn run_ui() -> Result<(), String> {
         }
     }
     let categories = category_names(&library.games);
-    let settings_path = paths::settings_path();
-    let settings = import::load_settings(&settings_path);
+    let _ = import::sync_autostart(&settings);
+    let gamepad = settings.gamepad_navigation;
+    let start_hidden = hidden && settings.system_tray;
     let loader = DetailLoader::new();
     let vis_async = VisualsAsync::new();
     let state = Arc::new(Mutex::new(AppState {
@@ -188,8 +249,13 @@ fn run_ui() -> Result<(), String> {
     panels::attach(&ui, &state);
     art_panel::attach(&ui, &state);
     let timer = stage::start_clock(ui.as_weak(), state.clone());
+    play::set_gamepad(gamepad);
     play::spawn_gamepad(ui.as_weak(), state.clone());
     stage::spawn_wallpapers(ui.as_weak(), state.clone());
+    tray::apply(&ui, &state);
+    if start_hidden {
+        let _ = ui.window().hide();
+    }
     ui.run().map_err(|error| error.to_string())?;
     drop(timer);
     Ok(())

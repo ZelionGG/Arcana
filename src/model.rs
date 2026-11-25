@@ -62,12 +62,83 @@ pub struct Game {
     pub last_played: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppSettings {
     #[serde(default)]
     pub steamgriddb_api_key: String,
     #[serde(default)]
     pub steamgriddb_nsfw: bool,
+    #[serde(default)]
+    pub default_prefix: String,
+    #[serde(default = "default_proton_name")]
+    pub default_proton: String,
+    #[serde(default)]
+    pub default_gamemode: bool,
+    #[serde(default)]
+    pub default_mangohud: bool,
+    #[serde(default)]
+    pub default_gamescope: bool,
+    #[serde(default)]
+    pub wayland_driver: bool,
+    #[serde(default)]
+    pub wow64: bool,
+    #[serde(default = "default_true")]
+    pub umu_auto_update: bool,
+    #[serde(default)]
+    pub gpu: String,
+    #[serde(default)]
+    pub global_env: String,
+    #[serde(default)]
+    pub verbose_logs: bool,
+    #[serde(default)]
+    pub language: String,
+    #[serde(default = "default_true")]
+    pub gamepad_navigation: bool,
+    #[serde(default)]
+    pub auto_close_on_launch: bool,
+    #[serde(default)]
+    pub system_tray: bool,
+    #[serde(default)]
+    pub start_minimized: bool,
+    #[serde(default)]
+    pub autostart: bool,
+    #[serde(default)]
+    pub auto_create_shortcuts: bool,
+}
+
+fn default_proton_name() -> String {
+    crate::DEFAULT_PROTON.to_string()
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            steamgriddb_api_key: String::new(),
+            steamgriddb_nsfw: false,
+            default_prefix: String::new(),
+            default_proton: default_proton_name(),
+            default_gamemode: false,
+            default_mangohud: false,
+            default_gamescope: false,
+            wayland_driver: false,
+            wow64: false,
+            umu_auto_update: true,
+            gpu: String::new(),
+            global_env: String::new(),
+            verbose_logs: false,
+            language: String::new(),
+            gamepad_navigation: true,
+            auto_close_on_launch: false,
+            system_tray: false,
+            start_minimized: false,
+            autostart: false,
+            auto_create_shortcuts: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -301,3 +301,102 @@ msgstr "Stop the game before removing it."
 msgid "Could not remove the prefix."
 msgstr "Could not remove the prefix."
 
+msgid "Use a specific Proton"
+msgstr "Use a specific Proton"
+
+msgid "Prefixes and Proton"
+msgstr "Prefixes and Proton"
+
+msgid "Prefix location"
+msgstr "Prefix location"
+
+msgid "Browse"
+msgstr "Browse"
+
+msgid "Default Proton"
+msgstr "Default Proton"
+
+msgid "Proton Manager"
+msgstr "Proton Manager"
+
+msgid "Default tools"
+msgstr "Default tools"
+
+msgid "Default prefix"
+msgstr "Default prefix"
+
+msgid "Run…"
+msgstr "Run…"
+
+msgid "Launch and GPU"
+msgstr "Launch and GPU"
+
+msgid "Wayland driver"
+msgstr "Wayland driver"
+
+msgid "WOW64"
+msgstr "WOW64"
+
+msgid "Update the umu runtime"
+msgstr "Update the umu runtime"
+
+msgid "GPU"
+msgstr "GPU"
+
+msgid "Environment variables"
+msgstr "Environment variables"
+
+msgid "Verbose logs"
+msgstr "Verbose logs"
+
+msgid "Clear logs ({})"
+msgstr "Clear logs ({})"
+
+msgid "Application and desktop"
+msgstr "Application and desktop"
+
+msgid "Language *"
+msgstr "Language *"
+
+msgid "System"
+msgstr "System"
+
+msgid "Gamepad navigation"
+msgstr "Gamepad navigation"
+
+msgid "Hide when a game starts"
+msgstr "Hide when a game starts"
+
+msgid "System tray"
+msgstr "System tray"
+
+msgid "Start minimized"
+msgstr "Start minimized"
+
+msgid "Start with the session"
+msgstr "Start with the session"
+
+msgid "Create shortcuts automatically"
+msgstr "Create shortcuts automatically"
+
+msgid "Artwork and backup"
+msgstr "Artwork and backup"
+
+msgid "Back up"
+msgstr "Back up"
+
+msgid "Restore"
+msgstr "Restore"
+
+msgid "Could not write the backup."
+msgstr "Could not write the backup."
+
+msgid "Could not restore the backup."
+msgstr "Could not restore the backup."
+
+msgid "This Proton is still in use."
+msgstr "This Proton is still in use."
+
+msgid "Extracting…"
+msgstr "Extracting…"
+

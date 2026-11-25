@@ -22,6 +22,7 @@ pub struct CommandPlan {
     pub pre_launch: Option<String>,
     pub cwd: Option<PathBuf>,
     pub tracks_session: bool,
+    pub log_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,16 +31,50 @@ pub enum PrefixTool {
     Winetricks,
 }
 
+#[derive(Debug, Clone)]
+pub struct LaunchDefaults {
+    pub wayland: bool,
+    pub wow64: bool,
+    pub umu_auto_update: bool,
+    pub gpu_env: Vec<(String, String)>,
+    pub global_env: Vec<(String, String)>,
+    pub verbose_logs: bool,
+    pub log_dir: Option<PathBuf>,
+}
+
+impl Default for LaunchDefaults {
+    fn default() -> Self {
+        Self {
+            wayland: false,
+            wow64: false,
+            umu_auto_update: true,
+            gpu_env: Vec::new(),
+            global_env: Vec::new(),
+            verbose_logs: false,
+            log_dir: None,
+        }
+    }
+}
+
 pub fn plan_game(
     game: &Game,
     proton_path: Option<&Path>,
     tools: &ToolPaths,
 ) -> Result<CommandPlan, String> {
+    plan_game_with(game, proton_path, tools, &LaunchDefaults::default())
+}
+
+pub fn plan_game_with(
+    game: &Game,
+    proton_path: Option<&Path>,
+    tools: &ToolPaths,
+    defaults: &LaunchDefaults,
+) -> Result<CommandPlan, String> {
     if game.kind == GameKind::Steam {
         return Ok(steam_plan(game, tools));
     }
     let proton_path = proton_path.ok_or_else(|| format!("Proton introuvable : {}", game.proton))?;
-    Ok(umu_plan(game, proton_path, tools, None))
+    Ok(umu_plan(game, proton_path, tools, None, defaults))
 }
 
 pub fn plan_tool(
@@ -48,7 +83,17 @@ pub fn plan_tool(
     tools: &ToolPaths,
     tool: PrefixTool,
 ) -> CommandPlan {
-    umu_plan(game, proton_path, tools, Some(tool))
+    plan_tool_with(game, proton_path, tools, tool, &LaunchDefaults::default())
+}
+
+pub fn plan_tool_with(
+    game: &Game,
+    proton_path: &Path,
+    tools: &ToolPaths,
+    tool: PrefixTool,
+    defaults: &LaunchDefaults,
+) -> CommandPlan {
+    umu_plan(game, proton_path, tools, Some(tool), defaults)
 }
 
 fn steam_plan(game: &Game, tools: &ToolPaths) -> CommandPlan {
@@ -70,6 +115,7 @@ fn steam_plan(game: &Game, tools: &ToolPaths) -> CommandPlan {
         pre_launch: None,
         cwd: None,
         tracks_session: true,
+        log_path: None,
     }
 }
 
@@ -78,6 +124,7 @@ fn umu_plan(
     proton_path: &Path,
     tools: &ToolPaths,
     tool: Option<PrefixTool>,
+    defaults: &LaunchDefaults,
 ) -> CommandPlan {
     let mut env = Vec::new();
     push_env(&mut env, "WINEPREFIX", &game.prefix);
@@ -89,10 +136,38 @@ fn umu_plan(
         }
         _ => push_env(&mut env, "GAMEID", &game.umu_game_id),
     }
-    push_env(&mut env, "PROTON_ENABLE_WAYLAND", "1");
-    push_env(&mut env, "PROTON_USE_WOW64", "1");
+    if defaults.wayland {
+        push_env(&mut env, "PROTON_ENABLE_WAYLAND", "1");
+    }
+    if defaults.wow64 {
+        push_env(&mut env, "PROTON_USE_WOW64", "1");
+    }
+    if !defaults.umu_auto_update {
+        push_env(&mut env, "UMU_RUNTIME_UPDATE", "0");
+    }
+    for (key, value) in &defaults.gpu_env {
+        push_env(&mut env, key, value);
+    }
+    for (key, value) in &defaults.global_env {
+        push_env(&mut env, key, value);
+    }
+    if defaults.verbose_logs {
+        push_env(&mut env, "UMU_LOG", "1");
+        push_env(&mut env, "PROTON_LOG", "1");
+        if let Some(dir) = &defaults.log_dir {
+            let name = if game.id.is_empty() {
+                "default"
+            } else {
+                &game.id
+            };
+            push_env(
+                &mut env,
+                "PROTON_LOG_DIR",
+                &dir.join(name).to_string_lossy(),
+            );
+        }
+    }
     push_env(&mut env, "UMU_USE_STEAM", "1");
-    // Faugus pose cette variable avec UMU_USE_STEAM, avant les arguments du jeu.
     push_env(&mut env, "UMU_CONTAINER_NSENTER", "1");
 
     if tool.is_none() {
@@ -139,12 +214,21 @@ fn umu_plan(
         None
     };
 
+    let log_path = defaults.log_dir.as_ref().map(|dir| {
+        let name = if game.id.is_empty() {
+            "default"
+        } else {
+            &game.id
+        };
+        dir.join(format!("{name}.log"))
+    });
     CommandPlan {
         env,
         argv,
         pre_launch,
         cwd,
         tracks_session: tool.is_none(),
+        log_path,
     }
 }
 
@@ -191,6 +275,23 @@ pub fn spawn(plan: &CommandPlan) -> Result<SpawnedProcess, String> {
     #[cfg(unix)]
     if plan.tracks_session {
         command.process_group(0);
+    }
+    if let Some(path) = &plan.log_path {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(mut file) = std::fs::File::create(path) {
+            use std::io::Write;
+            let _ = writeln!(file, "arcana {}", plan.argv.join(" "));
+            for (key, value) in &plan.env {
+                let _ = writeln!(file, "{key}={value}");
+            }
+            let _ = writeln!(file, "---");
+            if let Ok(err_file) = file.try_clone() {
+                command.stdout(file);
+                command.stderr(err_file);
+            }
+        }
     }
     let child = command.spawn().map_err(|error| {
         format!(
@@ -252,6 +353,10 @@ fn push_env(env: &mut Vec<(String, String)>, key: &str, value: &str) {
     } else {
         env.push((key.to_string(), value.to_string()));
     }
+}
+
+pub fn parse_env_lines(arguments: &str) -> Vec<(String, String)> {
+    env_assignments(arguments)
 }
 
 fn env_assignments(arguments: &str) -> Vec<(String, String)> {
@@ -356,8 +461,8 @@ mod tests {
             Some("/protons/Proton-CachyOS Latest")
         );
         assert_eq!(env_value(&plan, "GAMEID"), Some("umu-faugus9f8d4bb1"));
-        assert_eq!(env_value(&plan, "PROTON_ENABLE_WAYLAND"), Some("1"));
-        assert_eq!(env_value(&plan, "PROTON_USE_WOW64"), Some("1"));
+        assert_eq!(env_value(&plan, "PROTON_ENABLE_WAYLAND"), None);
+        assert_eq!(env_value(&plan, "PROTON_USE_WOW64"), None);
         assert_eq!(env_value(&plan, "UMU_USE_STEAM"), Some("1"));
         assert_eq!(env_value(&plan, "UMU_CONTAINER_NSENTER"), Some("1"));
         assert!(plan.tracks_session);
@@ -392,6 +497,24 @@ mod tests {
         paths.gamemoderun = None;
         let plan = plan_game(&game, Some(Path::new("/proton")), &paths).unwrap();
         assert_eq!(plan.argv[0], "/usr/bin/umu-run");
+    }
+
+    #[test]
+    fn launch_flags_follow_the_settings() {
+        let game = umu_game();
+        let defaults = LaunchDefaults {
+            wayland: true,
+            wow64: true,
+            umu_auto_update: false,
+            global_env: vec![("DXVK_HUD".into(), "fps".into())],
+            ..LaunchDefaults::default()
+        };
+        let plan = plan_game_with(&game, Some(Path::new("/proton")), &tools(), &defaults).unwrap();
+        assert_eq!(env_value(&plan, "PROTON_ENABLE_WAYLAND"), Some("1"));
+        assert_eq!(env_value(&plan, "PROTON_USE_WOW64"), Some("1"));
+        assert_eq!(env_value(&plan, "UMU_RUNTIME_UPDATE"), Some("0"));
+        assert_eq!(env_value(&plan, "DXVK_HUD"), Some("fps"));
+        assert!(plan.log_path.is_none());
     }
 
     #[test]
@@ -463,6 +586,7 @@ mod tests {
             argv: vec!["sh".into(), "-c".into(), "sleep 30 & wait".into()],
             pre_launch: None,
             cwd: None,
+            log_path: None,
             tracks_session: true,
         };
         let mut spawned = spawn(&plan).expect("spawn sh");

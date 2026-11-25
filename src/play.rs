@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -5,7 +6,7 @@ use slint::ComponentHandle;
 
 use arcana::import::save_library;
 use arcana::launch::{
-    is_umu_exe_running, kill_marked_processes, plan_game, spawn, steam_game_is_showing,
+    is_umu_exe_running, kill_marked_processes, plan_game_with, spawn, steam_game_is_showing,
     stop_process_group,
 };
 use arcana::model::GameKind;
@@ -15,6 +16,12 @@ use crate::resolved_proton;
 use crate::shelf::{publish, refresh_card_running, shift_filter, toggle_favorite};
 use crate::stage::sync_detail_meta;
 use crate::MainWindow;
+
+static GAMEPAD_ON: AtomicBool = AtomicBool::new(true);
+
+pub(crate) fn set_gamepad(on: bool) {
+    GAMEPAD_ON.store(on, Ordering::Relaxed);
+}
 
 pub(crate) fn spawn_gamepad(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
     std::thread::spawn(move || {
@@ -52,6 +59,9 @@ pub(crate) fn spawn_gamepad(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppSta
                     _ => None,
                 };
                 if let Some(action) = action {
+                    if !GAMEPAD_ON.load(Ordering::Relaxed) {
+                        continue;
+                    }
                     let ui = ui.clone();
                     let state = state.clone();
                     let _ = slint::invoke_from_event_loop(move || apply_pad(&ui, &state, action));
@@ -220,18 +230,22 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
         window.set_notice(NOTICE_UMU);
         return;
     }
-    let proton = match resolved_proton(&game) {
-        Ok(path) => path,
-        Err(_) => {
-            window.set_notice(NOTICE_PROTON);
-            return;
-        }
+    let (proton, defaults, tools) = {
+        let app = state.lock().expect("library");
+        let proton = match resolved_proton(&game, &app.settings) {
+            Ok(path) => path,
+            Err(_) => {
+                window.set_notice(NOTICE_PROTON);
+                return;
+            }
+        };
+        (
+            proton,
+            crate::launch_defaults(&app.settings),
+            app.tools.clone(),
+        )
     };
-    let plan = match plan_game(
-        &game,
-        proton.as_deref(),
-        &state.lock().expect("library").tools,
-    ) {
+    let plan = match plan_game_with(&game, proton.as_deref(), &tools, &defaults) {
         Ok(plan) => plan,
         Err(_) => {
             window.set_notice(NOTICE_START);
@@ -272,6 +286,9 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
             }
             window.set_launching_title(game.title.clone().into());
             window.set_mode(MODE_LAUNCHING);
+            if state.lock().expect("library").settings.auto_close_on_launch {
+                let _ = window.window().hide();
+            }
             {
                 let app = state.lock().expect("library");
                 refresh_card_running(&window, &app, &id);
@@ -450,6 +467,12 @@ fn watch_game(
                         game.last_played = now_stamp();
                     }
                     let _ = save_library(&app.library_path, &app.library);
+                }
+                let quit_after = app.settings.auto_close_on_launch
+                    && !app.settings.system_tray
+                    && app.live.is_empty();
+                if quit_after {
+                    let _ = slint::quit_event_loop();
                 }
             }
             if let Some(window) = ui.upgrade() {

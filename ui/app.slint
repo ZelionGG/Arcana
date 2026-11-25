@@ -1076,6 +1076,7 @@ export component MainWindow inherits Window {
     in-out property <image> preview-shot;
 
     in-out property <[string]> protons;
+    in-out property <bool> edit-proton-custom: false;
     in-out property <int> edit-proton-index: 0;
     in-out property <bool> edit-gamemode: false;
     in-out property <bool> edit-mangohud: false;
@@ -1106,6 +1107,37 @@ export component MainWindow inherits Window {
     changed add-source => { root.pick-add-source(root.add-source); }
     in-out property <string> edit-sgdb-key: "";
     in-out property <bool> edit-sgdb-nsfw: false;
+    in-out property <string> set-prefix: "";
+    in-out property <string> set-prefix-hint: "";
+    in-out property <int> set-proton-index: 0;
+    in-out property <bool> set-gamemode: false;
+    in-out property <bool> set-mangohud: false;
+    in-out property <bool> set-gamescope: false;
+    in-out property <bool> set-wayland: false;
+    in-out property <bool> set-wow64: false;
+    in-out property <bool> set-umu-update: true;
+    in-out property <[string]> set-gpus;
+    in-out property <int> set-gpu-index: 0;
+    in-out property <string> set-env: "";
+    in-out property <bool> set-verbose: false;
+    in-out property <int> set-language: 0;
+    in-out property <bool> set-gamepad: true;
+    in-out property <bool> set-close-launch: false;
+    in-out property <bool> set-tray: false;
+    in-out property <bool> set-minimized: false;
+    in-out property <bool> set-autostart: false;
+    in-out property <bool> set-shortcuts: false;
+    in-out property <string> set-logs-size: "0 B";
+    in-out property <bool> proton-open: false;
+    in-out property <int> proton-variant: 0;
+    in-out property <[string]> proton-names;
+    in-out property <string> proton-status: "";
+    in-out property <bool> proton-busy: false;
+    in-out property <int> proton-phase: 0;
+    in-out property <bool> proton-known: false;
+    in-out property <float> proton-progress: 0;
+    in-out property <string> proton-amount: "";
+    in-out property <[string]> language-names: [@tr("System"), "English", "Français"];
     in-out property <bool> draft-stage: false;
     in-out property <GameCard> draft-card;
     in-out property <string> art-query: "";
@@ -1147,6 +1179,18 @@ export component MainWindow inherits Window {
     callback confirm-remove(bool);
     callback winecfg();
     callback winetricks();
+    callback pick-prefix();
+    callback default-winecfg();
+    callback default-winetricks();
+    callback default-run();
+    callback open-proton-manager();
+    callback close-proton-manager();
+    callback pick-proton-variant(int);
+    callback install-proton(int);
+    callback remove-proton(int);
+    callback clear-logs();
+    callback backup-library();
+    callback restore-library();
     callback select(int);
     callback pick-filter(int);
     callback step-filter(int);
@@ -1540,6 +1584,9 @@ export component MainWindow inherits Window {
                 accept
             } else if event.text == Key.Escape && root.mode == 6 {
                 root.cancel-launch();
+                accept
+            } else if event.text == Key.Escape && root.proton-open {
+                root.close-proton-manager();
                 accept
             } else if event.text == Key.Escape && root.mode != 0 {
                 root.close-panel();
@@ -2594,7 +2641,7 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.mode == 1 || root.mode == 4: Rectangle {
+    if root.mode == 1: Rectangle {
         x: 0px;
         y: 0px;
         width: 100%;
@@ -2680,12 +2727,18 @@ export component MainWindow inherits Window {
                 font-size: 24px;
                 font-weight: 500;
             }
-            if !root.current-steam: Text {
-                text: @tr("Proton");
-                color: root.secondary;
-                font-size: 13px;
+            if !root.current-steam: HorizontalLayout {
+                alignment: start;
+                cross-axis-alignment: center;
+                spacing: 8px;
+                Switch { checked <=> root.edit-proton-custom; }
+                Text {
+                    text: @tr("Use a specific Proton");
+                    color: root.ink;
+                    vertical-alignment: center;
+                }
             }
-            if !root.current-steam: ComboBox {
+            if !root.current-steam && root.edit-proton-custom: ComboBox {
                 model: root.protons;
                 current-index <=> root.edit-proton-index;
             }
@@ -3109,50 +3162,193 @@ export component MainWindow inherits Window {
     }
 
     if root.mode == 4: Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: 520px;
-        height: settings-body.preferred-height;
-        background: #19191b;
-        border-radius: 16px;
-        border-width: 1px;
-        border-color: #ffffff14;
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #0f0f10;
         TouchArea {}
-        settings-body := VerticalLayout {
-            padding: 24px;
+        VerticalLayout {
+            padding: 28px;
             spacing: 16px;
             Text {
                 text: @tr("Settings");
                 color: root.ink;
-                font-size: 24px;
+                font-size: 28px;
                 font-weight: 500;
             }
-            Text {
-                text: @tr("SteamGridDB API key");
-                color: root.secondary;
-                font-size: 13px;
-            }
-            LineEdit {
-                input-type: InputType.password;
-                placeholder-text: "steamgriddb.com/profile/preferences/api";
-                text: root.edit-sgdb-key;
-                edited(text) => { root.edit-sgdb-key = text; }
-            }
-            Text {
-                text: @tr("Used when no official square icon is available.");
-                color: root.muted;
-                font-size: 12px;
-                wrap: word-wrap;
-            }
-            HorizontalLayout {
-                alignment: start;
-                cross-axis-alignment: center;
-                spacing: 8px;
-                Switch { checked <=> root.edit-sgdb-nsfw; }
-                Text {
-                    text: @tr("Allow NSFW icons (SteamGridDB)");
-                    color: root.ink;
-                    vertical-alignment: center;
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 28px;
+                    HorizontalLayout {
+                        spacing: 32px;
+                        VerticalLayout {
+                            spacing: 18px;
+                            horizontal-stretch: 1;
+                            Text { text: @tr("Prefixes and Proton"); color: root.ink; font-size: 16px; font-weight: 500; }
+                            Text { text: @tr("Prefix location"); color: root.secondary; font-size: 13px; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                LineEdit {
+                                    placeholder-text: root.set-prefix-hint;
+                                    text: root.set-prefix;
+                                    edited(text) => { root.set-prefix = text; }
+                                }
+                                DialogButton { label: @tr("Browse"); clicked => { root.pick-prefix(); } }
+                            }
+                            Text { text: @tr("Default Proton"); color: root.secondary; font-size: 13px; }
+                            ComboBox { model: root.protons; current-index <=> root.set-proton-index; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                DialogButton { label: @tr("Proton Manager"); clicked => { root.open-proton-manager(); } }
+                            }
+                            Text { text: @tr("Default tools"); color: root.secondary; font-size: 13px; }
+                            HorizontalLayout {
+                                spacing: 16px;
+                                VerticalLayout {
+                                    Text { text: "GameMode"; color: root.secondary; font-size: 13px; }
+                                    Switch { checked <=> root.set-gamemode; }
+                                }
+                                VerticalLayout {
+                                    Text { text: "MangoHud"; color: root.secondary; font-size: 13px; }
+                                    Switch { checked <=> root.set-mangohud; }
+                                }
+                                VerticalLayout {
+                                    Text { text: "Gamescope"; color: root.secondary; font-size: 13px; }
+                                    Switch { checked <=> root.set-gamescope; }
+                                }
+                            }
+                            Text { text: @tr("Default prefix"); color: root.secondary; font-size: 13px; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                DialogButton { label: "Winecfg"; clicked => { root.default-winecfg(); } }
+                                DialogButton { label: "Winetricks"; clicked => { root.default-winetricks(); } }
+                                DialogButton { label: @tr("Run…"); clicked => { root.default-run(); } }
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 18px;
+                            horizontal-stretch: 1;
+                            Text { text: @tr("Launch and GPU"); color: root.ink; font-size: 16px; font-weight: 500; }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 8px;
+                                Switch { checked <=> root.set-wayland; }
+                                Text { text: @tr("Wayland driver"); color: root.ink; vertical-alignment: center; }
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 8px;
+                                Switch { checked <=> root.set-wow64; }
+                                Text { text: @tr("WOW64"); color: root.ink; vertical-alignment: center; }
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 8px;
+                                Switch { checked <=> root.set-umu-update; }
+                                Text { text: @tr("Update the umu runtime"); color: root.ink; vertical-alignment: center; }
+                            }
+                            Text { text: @tr("GPU"); color: root.secondary; font-size: 13px; }
+                            ComboBox { model: root.set-gpus; current-index <=> root.set-gpu-index; }
+                            Text { text: @tr("Environment variables"); color: root.secondary; font-size: 13px; }
+                            LineEdit {
+                                placeholder-text: "KEY=VALUE";
+                                text: root.set-env;
+                                edited(text) => { root.set-env = text; }
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 8px;
+                                Switch { checked <=> root.set-verbose; }
+                                Text { text: @tr("Verbose logs"); color: root.ink; vertical-alignment: center; }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                DialogButton {
+                                    label: @tr("Clear logs ({})", root.set-logs-size);
+                                    enabled: root.set-logs-size != "0 B";
+                                    clicked => { root.clear-logs(); }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 32px;
+                        VerticalLayout {
+                            spacing: 18px;
+                            horizontal-stretch: 1;
+                            Text { text: @tr("Application and desktop"); color: root.ink; font-size: 16px; font-weight: 500; }
+                            Text { text: @tr("Language *"); color: root.secondary; font-size: 13px; }
+                            ComboBox { model: root.language-names; current-index <=> root.set-language; }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 8px;
+                                Switch { checked <=> root.set-gamepad; }
+                                Text { text: @tr("Gamepad navigation"); color: root.ink; vertical-alignment: center; }
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 8px;
+                                Switch { checked <=> root.set-close-launch; }
+                                Text { text: @tr("Hide when a game starts"); color: root.ink; vertical-alignment: center; }
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 8px;
+                                Switch { checked <=> root.set-tray; }
+                                Text { text: @tr("System tray"); color: root.ink; vertical-alignment: center; }
+                            }
+                            if root.set-tray: HorizontalLayout {
+                                alignment: start;
+                                spacing: 8px;
+                                Switch { checked <=> root.set-minimized; }
+                                Text { text: @tr("Start minimized"); color: root.ink; vertical-alignment: center; }
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 8px;
+                                Switch { checked <=> root.set-autostart; }
+                                Text { text: @tr("Start with the session"); color: root.ink; vertical-alignment: center; }
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 8px;
+                                Switch { checked <=> root.set-shortcuts; }
+                                Text { text: @tr("Create shortcuts automatically"); color: root.ink; vertical-alignment: center; }
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 18px;
+                            horizontal-stretch: 1;
+                            Text { text: @tr("Artwork and backup"); color: root.ink; font-size: 16px; font-weight: 500; }
+                            Text { text: @tr("SteamGridDB API key"); color: root.secondary; font-size: 13px; }
+                            LineEdit {
+                                input-type: InputType.password;
+                                placeholder-text: "steamgriddb.com/profile/preferences/api";
+                                text: root.edit-sgdb-key;
+                                edited(text) => { root.edit-sgdb-key = text; }
+                            }
+                            Text {
+                                text: @tr("Used when no official square icon is available.");
+                                color: root.muted;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 8px;
+                                Switch { checked <=> root.edit-sgdb-nsfw; }
+                                Text { text: @tr("Allow NSFW icons (SteamGridDB)"); color: root.ink; vertical-alignment: center; }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                DialogButton { label: @tr("Back up"); clicked => { root.backup-library(); } }
+                                DialogButton { label: @tr("Restore"); clicked => { root.restore-library(); } }
+                            }
+                        }
+                    }
                 }
             }
             HorizontalLayout {
@@ -3163,6 +3359,116 @@ export component MainWindow inherits Window {
                     label: @tr("Save");
                     primary: true;
                     clicked => { root.save-settings(); }
+                }
+            }
+        }
+        if root.proton-open: Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+            background: #0b0c0fe0;
+            TouchArea { clicked => { root.close-proton-manager(); } }
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 560px;
+                height: min(parent.height - 80px, 640px);
+                background: #19191b;
+                border-radius: 16px;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 12px;
+                    Text { text: @tr("Proton Manager"); color: root.ink; font-size: 22px; font-weight: 500; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        DialogButton {
+                            label: "CachyOS";
+                            primary: root.proton-variant == 0;
+                            clicked => { root.pick-proton-variant(0); }
+                        }
+                        DialogButton {
+                            label: "GE";
+                            primary: root.proton-variant == 1;
+                            clicked => { root.pick-proton-variant(1); }
+                        }
+                        DialogButton {
+                            label: "DW";
+                            primary: root.proton-variant == 2;
+                            clicked => { root.pick-proton-variant(2); }
+                        }
+                        DialogButton {
+                            label: "Wineland";
+                            primary: root.proton-variant == 3;
+                            clicked => { root.pick-proton-variant(3); }
+                        }
+                    }
+                    if root.proton-status != "": Text {
+                        text: root.proton-status;
+                        color: root.secondary;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    if root.proton-busy: HorizontalLayout {
+                        vertical-stretch: 0;
+                        spacing: 12px;
+                        alignment: center;
+                        if root.proton-known: Rectangle {
+                            horizontal-stretch: 1;
+                            vertical-stretch: 0;
+                            height: 4px;
+                            border-radius: 2px;
+                            background: #ffffff14;
+                            Rectangle {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width * max(0, min(root.proton-progress, 1));
+                                height: 4px;
+                                border-radius: 2px;
+                                background: #efe9de;
+                            }
+                        }
+                        Text {
+                            min-width: root.proton-phase == 2 ? 96px : 40px;
+                            horizontal-alignment: right;
+                            text: root.proton-phase == 2 ? @tr("Extracting…") : root.proton-amount;
+                            color: root.secondary;
+                            font-size: 12px;
+                        }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 8px;
+                            for entry[index] in root.proton-names: HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Text {
+                                    text: entry;
+                                    color: root.ink;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                DialogButton {
+                                    label: @tr("Install");
+                                    enabled: !root.proton-busy && !entry.ends-with("installed");
+                                    clicked => { root.install-proton(index); }
+                                }
+                                DialogButton {
+                                    label: @tr("Remove");
+                                    enabled: entry.ends-with("installed");
+                                    clicked => { root.remove-proton(index); }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle { horizontal-stretch: 1; }
+                        DialogButton { label: @tr("Close"); clicked => { root.close-proton-manager(); } }
+                    }
                 }
             }
         }
@@ -3191,6 +3497,9 @@ export component MainWindow inherits Window {
                 : root.notice == 12 ? @tr("Could not download the installer.")
                 : root.notice == 13 ? @tr("Stop the game before removing it.")
                 : root.notice == 14 ? @tr("Could not remove the prefix.")
+                : root.notice == 15 ? @tr("Could not write the backup.")
+                : root.notice == 16 ? @tr("Could not restore the backup.")
+                : root.notice == 17 ? @tr("This Proton is still in use.")
                 : "";
             color: #19191b;
             font-size: 13px;
