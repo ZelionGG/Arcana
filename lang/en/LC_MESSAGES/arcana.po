@@ -277,3 +277,27 @@ msgstr "Installing…"
 msgid "Windows executable"
 msgstr "Windows executable"
 
+msgid "Remove"
+msgstr "Remove"
+
+msgid "Remove {}?"
+msgstr "Remove {}?"
+
+msgid "Also remove the prefix"
+msgstr "Also remove the prefix"
+
+msgid "This prefix is used by another game."
+msgstr "This prefix is used by another game."
+
+msgid "No"
+msgstr "No"
+
+msgid "Yes"
+msgstr "Yes"
+
+msgid "Stop the game before removing it."
+msgstr "Stop the game before removing it."
+
+msgid "Could not remove the prefix."
+msgstr "Could not remove the prefix."
+

@@ -450,6 +450,53 @@ fn sibling_named(cover: &Path, folder: &str, id: &str) -> Option<PathBuf> {
     None
 }
 
+pub fn prefix_shared(games: &[Game], prefix: &str, except_id: &str) -> bool {
+    let needle = normalize_prefix(prefix);
+    if needle.is_empty() {
+        return false;
+    }
+    games
+        .iter()
+        .any(|game| game.id != except_id && normalize_prefix(&game.prefix) == needle)
+}
+
+fn normalize_prefix(prefix: &str) -> String {
+    prefix.trim().trim_end_matches(['/', '\\']).to_string()
+}
+
+pub fn forget_game_files(
+    id: &str,
+    artwork_dir: &Path,
+    applications_dir: &Path,
+    prefix: Option<&Path>,
+) -> bool {
+    if plain_id(id) {
+        for name in [
+            format!("{id}-tile.png"),
+            format!("{id}-logo.png"),
+            format!("{id}-background.jpg"),
+            format!("{id}-background.png"),
+            format!("{id}-background.webp"),
+        ] {
+            let _ = fs::remove_file(artwork_dir.join(name));
+        }
+        let shortcut = applications_dir.join(format!("arcana-{}.desktop", sanitize_file_name(id)));
+        let _ = fs::remove_file(shortcut);
+    }
+    let Some(prefix) = prefix else {
+        return true;
+    };
+    if prefix.components().count() < 3 {
+        return !prefix.exists();
+    }
+    crate::stores::discard_prefix(prefix);
+    !prefix.exists()
+}
+
+fn plain_id(id: &str) -> bool {
+    !id.is_empty() && !id.contains(['/', '\\']) && !id.contains("..")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -600,6 +647,70 @@ mod tests {
         };
         save_settings(&path, &saved).unwrap();
         assert_eq!(load_settings(&path), saved);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn sample(id: &str, prefix: &str) -> Game {
+        fresh_game(
+            id.into(),
+            id.into(),
+            GameKind::Umu,
+            format!("{id}.exe"),
+            prefix.into(),
+            "Proton".into(),
+            String::new(),
+        )
+    }
+
+    #[test]
+    fn prefix_shared_matches_another_game_and_ignores_itself() {
+        let games = [
+            sample("a", "/home/user/Games/Arcana/same/"),
+            sample("b", "/home/user/Games/Arcana/same"),
+            sample("c", "/home/user/Games/Arcana/other"),
+        ];
+        assert!(prefix_shared(&games, "/home/user/Games/Arcana/same", "a"));
+        assert!(!prefix_shared(&games, "/home/user/Games/Arcana/other", "c"));
+        assert!(!prefix_shared(&games, "", "a"));
+        assert!(!prefix_shared(&games, "   ", "b"));
+    }
+
+    #[test]
+    fn forget_game_files_drops_artwork_and_the_shortcut() {
+        let root = std::env::temp_dir().join(format!("arcana-forget-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let art = root.join("art");
+        let apps = root.join("apps");
+        fs::create_dir_all(&art).unwrap();
+        fs::create_dir_all(&apps).unwrap();
+        fs::write(art.join("dota-tile.png"), b"t").unwrap();
+        fs::write(art.join("dota-logo.png"), b"l").unwrap();
+        fs::write(art.join("dota-background.jpg"), b"b").unwrap();
+        fs::write(art.join("dota-background.png"), b"b").unwrap();
+        fs::write(art.join("keep-tile.png"), b"k").unwrap();
+        let game = sample("dota", "/tmp/unused");
+        write_shortcut(&game, &apps, &root.join("arcana")).unwrap();
+        let prefix = root.join("Games").join("Arcana").join("dota");
+        fs::create_dir_all(&prefix).unwrap();
+        fs::write(prefix.join("keep.txt"), b"p").unwrap();
+
+        assert!(forget_game_files("dota", &art, &apps, None));
+        assert!(!art.join("dota-tile.png").exists());
+        assert!(!art.join("dota-logo.png").exists());
+        assert!(!art.join("dota-background.jpg").exists());
+        assert!(!art.join("dota-background.png").exists());
+        assert!(art.join("keep-tile.png").exists());
+        assert!(!apps.join("arcana-dota.desktop").exists());
+        assert!(prefix.join("keep.txt").exists());
+
+        assert!(forget_game_files("dota", &art, &apps, Some(&prefix)));
+        assert!(!prefix.exists());
+
+        let short = Path::new("/");
+        assert!(short.exists());
+        assert!(short.components().count() < 3);
+        assert!(!forget_game_files("dota", &art, &apps, Some(short)));
+        assert!(short.exists());
         let _ = fs::remove_dir_all(&root);
     }
 }

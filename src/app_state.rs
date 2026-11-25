@@ -22,6 +22,8 @@ pub(crate) const NOTICE_DUPLICATE: i32 = 9;
 pub(crate) const NOTICE_NEED_STEAM: i32 = 10;
 pub(crate) const NOTICE_INSTALL: i32 = 11;
 pub(crate) const NOTICE_DOWNLOAD: i32 = 12;
+pub(crate) const NOTICE_RUNNING: i32 = 13;
+pub(crate) const NOTICE_PREFIX_LEFT: i32 = 14;
 
 pub(crate) const MODE_LAUNCHING: i32 = 6;
 pub(crate) const STOP_CONFIRM_WINDOW: Duration = Duration::from_secs(3);

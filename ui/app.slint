@@ -403,13 +403,18 @@ component DialogButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
     in property <bool> primary: false;
+    in property <bool> danger: false;
     callback clicked();
     height: 40px;
     border-radius: 10px;
-    border-width: primary ? 0px : 1px;
+    border-width: primary || danger ? 0px : 1px;
     border-color: #efe9de14;
     opacity: root.enabled ? 1 : 0.45;
-    background: root.primary ? (touch.has-hover ? #f7f4ee : #efe9de) : (touch.has-hover ? #2e2e31 : #232325);
+    background: root.danger
+        ? (touch.has-hover ? #a34444 : #8d3838)
+        : root.primary
+            ? (touch.has-hover ? #f7f4ee : #efe9de)
+            : (touch.has-hover ? #2e2e31 : #232325);
     animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     HorizontalLayout {
         padding-left: 16px;
@@ -1079,6 +1084,11 @@ export component MainWindow inherits Window {
     in-out property <string> edit-prelaunch: "";
     in-out property <string> edit-category: "";
     in-out property <bool> edit-hidden: false;
+    in-out property <bool> delete-ask: false;
+    in-out property <bool> delete-prefix: false;
+    in-out property <bool> delete-has-prefix: false;
+    in-out property <bool> delete-prefix-shared: false;
+    in-out property <string> delete-prefix-path: "";
     in-out property <string> new-title: "";
     in-out property <string> new-path: "";
     in-out property <int> add-source: 0;
@@ -1133,6 +1143,8 @@ export component MainWindow inherits Window {
     callback cancel-launch();
     callback cancel-confirm-stop();
     callback create-shortcut();
+    callback request-remove();
+    callback confirm-remove(bool);
     callback winecfg();
     callback winetricks();
     callback select(int);
@@ -2660,6 +2672,8 @@ export component MainWindow inherits Window {
         options-body := VerticalLayout {
             padding: 24px;
             spacing: 16px;
+            if !root.delete-ask: VerticalLayout {
+                spacing: 16px;
             Text {
                 text: @tr("Options");
                 color: root.ink;
@@ -2728,27 +2742,103 @@ export component MainWindow inherits Window {
                     vertical-alignment: center;
                 }
             }
-            if !root.current-steam: HorizontalLayout {
-                spacing: 8px;
-                DialogButton { label: "Winecfg"; clicked => { root.winecfg(); } }
-                DialogButton { label: "Winetricks"; clicked => { root.winetricks(); } }
+            Rectangle {
+                VerticalLayout {
+                    padding-top: 8px;
+                    spacing: 8px;
+                    if !root.current-steam: HorizontalLayout {
+                        spacing: 8px;
+                        DialogButton {
+                            horizontal-stretch: 1;
+                            label: "Winecfg";
+                            clicked => { root.winecfg(); }
+                        }
+                        DialogButton {
+                            horizontal-stretch: 1;
+                            label: "Winetricks";
+                            clicked => { root.winetricks(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        DialogButton {
+                            horizontal-stretch: 1;
+                            label: @tr("Artwork…");
+                            clicked => { root.request-visuals(); }
+                        }
+                        DialogButton {
+                            horizontal-stretch: 1;
+                            label: @tr("Create a shortcut");
+                            clicked => { root.create-shortcut(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        DialogButton {
+                            horizontal-stretch: 0;
+                            label: @tr("Remove");
+                            danger: true;
+                            clicked => { root.request-remove(); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        DialogButton {
+                            horizontal-stretch: 0;
+                            label: @tr("Close");
+                            clicked => { root.close-panel(); }
+                        }
+                        DialogButton {
+                            horizontal-stretch: 0;
+                            label: @tr("Save");
+                            primary: true;
+                            clicked => { root.save-options(); }
+                        }
+                    }
+                }
             }
-            HorizontalLayout {
-                spacing: 8px;
-                DialogButton {
-                    label: @tr("Artwork…");
-                    clicked => { root.request-visuals(); }
+            }
+            if root.delete-ask: VerticalLayout {
+                spacing: 16px;
+                Text {
+                    text: @tr("Remove {}?", root.current-title);
+                    color: root.ink;
+                    font-size: 24px;
+                    font-weight: 500;
+                    overflow: elide;
                 }
-                DialogButton {
-                    label: @tr("Create a shortcut");
-                    clicked => { root.create-shortcut(); }
+                if root.delete-has-prefix: HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    Switch { checked <=> root.delete-prefix; }
+                    Text {
+                        text: @tr("Also remove the prefix");
+                        color: root.ink;
+                        vertical-alignment: center;
+                    }
                 }
-                Rectangle { horizontal-stretch: 1; }
-                DialogButton { label: @tr("Close"); clicked => { root.close-panel(); } }
-                DialogButton {
-                    label: @tr("Save");
-                    primary: true;
-                    clicked => { root.save-options(); }
+                if root.delete-has-prefix: Text {
+                    text: root.delete-prefix-path;
+                    color: root.muted;
+                    font-size: 13px;
+                    overflow: elide;
+                }
+                if root.delete-prefix-shared: Text {
+                    text: @tr("This prefix is used by another game.");
+                    color: #e0b48a;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    DialogButton {
+                        label: @tr("No");
+                        clicked => { root.delete-ask = false; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    DialogButton {
+                        label: @tr("Yes");
+                        danger: true;
+                        clicked => { root.confirm-remove(root.delete-prefix); }
+                    }
                 }
             }
         }
@@ -3099,6 +3189,8 @@ export component MainWindow inherits Window {
                 : root.notice == 10 ? @tr("Choose a Steam game.")
                 : root.notice == 11 ? @tr("The client was not installed.")
                 : root.notice == 12 ? @tr("Could not download the installer.")
+                : root.notice == 13 ? @tr("Stop the game before removing it.")
+                : root.notice == 14 ? @tr("Could not remove the prefix.")
                 : "";
             color: #19191b;
             font-size: 13px;

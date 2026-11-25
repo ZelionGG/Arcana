@@ -34,6 +34,8 @@ fn open_options(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.set_edit_prelaunch(game.pre_launch.clone().into());
     ui.set_edit_category(game.categories.join(", ").into());
     ui.set_edit_hidden(game.hidden);
+    ui.set_delete_ask(false);
+    ui.set_delete_prefix(false);
     ui.set_mode(1);
     ui.set_notice(0);
 }
@@ -82,6 +84,71 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     }
     window.set_mode(0);
     publish(&window, state);
+}
+
+fn request_remove(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+    let Some(window) = ui.upgrade() else {
+        return;
+    };
+    let app = state.lock().expect("library");
+    let Some(id) = selected_id(&app) else {
+        return;
+    };
+    if app.live.contains_key(&id) {
+        window.set_notice(NOTICE_RUNNING);
+        return;
+    }
+    let Some(game) = app.library.games.iter().find(|game| game.id == id) else {
+        return;
+    };
+    let has_prefix = game.kind != GameKind::Steam && !game.prefix.trim().is_empty();
+    let shared = has_prefix && import::prefix_shared(&app.library.games, &game.prefix, &game.id);
+    let path = game.prefix.clone();
+    drop(app);
+    window.set_notice(0);
+    window.set_delete_prefix(false);
+    window.set_delete_has_prefix(has_prefix);
+    window.set_delete_prefix_shared(shared);
+    window.set_delete_prefix_path(path.into());
+    window.set_delete_ask(true);
+}
+
+fn confirm_remove(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, drop_prefix: bool) {
+    let Some(window) = ui.upgrade() else {
+        return;
+    };
+    let removed = {
+        let mut app = state.lock().expect("library");
+        let Some(id) = selected_id(&app) else {
+            return;
+        };
+        if app.live.contains_key(&id) {
+            window.set_notice(NOTICE_RUNNING);
+            return;
+        }
+        let Some(index) = app.library.games.iter().position(|game| game.id == id) else {
+            return;
+        };
+        let prefix = app.library.games[index].prefix.clone();
+        app.library.games.remove(index);
+        let _ = save_library(&app.library_path, &app.library);
+        (id, prefix)
+    };
+    let (id, prefix) = removed;
+    let prefix_path = std::path::PathBuf::from(&prefix);
+    let asked = drop_prefix && !prefix.trim().is_empty();
+    let cleared = import::forget_game_files(
+        &id,
+        &paths::artwork_dir(),
+        &paths::applications_dir(),
+        asked.then_some(prefix_path.as_path()),
+    );
+    window.set_delete_ask(false);
+    window.set_mode(0);
+    publish(&window, state);
+    if !cleared {
+        window.set_notice(NOTICE_PREFIX_LEFT);
+    }
 }
 
 fn open_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
@@ -213,6 +280,14 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_create_shortcut(move || create_shortcut(&ui_weak, &ui_state));
+
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    ui.on_request_remove(move || request_remove(&ui_weak, &ui_state));
+
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    ui.on_confirm_remove(move |drop_prefix| confirm_remove(&ui_weak, &ui_state, drop_prefix));
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
