@@ -3,6 +3,7 @@ use std::io::Cursor;
 
 use crate::model::{ArtMode, Game, GameKind, Library};
 
+use super::pixels::tile_dimensions;
 use super::ready::{banner_dimensions, banner_is_ready};
 use super::shape::art_is_usable;
 use super::sources::{
@@ -10,7 +11,6 @@ use super::sources::{
     extract_sgdb_heroes, extract_steam_meta, extract_steamcmd_clienticon,
     extract_steamcmd_logo_rels, find_product, sgdb_nsfw_param,
 };
-use super::pixels::tile_dimensions;
 use super::*;
 
 #[test]

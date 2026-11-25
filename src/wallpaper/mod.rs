@@ -138,8 +138,6 @@ pub use catalog::{
     save_prepared_art,
 };
 pub use fetch::{fetch_metadata, jobs, remember_metadata, upgrade_local_tiles};
-pub use ready::tile_art_is_ready;
-pub use shape::{is_square_tile, is_wallpaper, png_has_alpha, shot_thumb_path, titles_match};
 pub use pixels::{
     blur_hero_rgb, cap_hero_rgb, decode_best_icon_bytes, extract_icon_accent, image_size,
     inlay_screenshot_rgba, inlay_screenshot_rgba_scaled, load_cover_thumb_rgba,
@@ -148,6 +146,8 @@ pub use pixels::{
     prepare_stage_hero_rgb, prepare_stage_hero_rgb_for_viewport, scale_hero_raw_for_viewport,
     scale_logo_raw, square_cover_thumb, trim_logo_rgba,
 };
+pub use ready::tile_art_is_ready;
+pub use shape::{is_square_tile, is_wallpaper, png_has_alpha, shot_thumb_path, titles_match};
 
 #[cfg(test)]
 mod tests;

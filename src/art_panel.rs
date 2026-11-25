@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -21,12 +21,44 @@ use crate::stage::{
     apply_play_accent, cover_edge_for_scale, invalidate_game_caches, logo_bounds_for_scale,
     raw_to_slint_image, set_hero_smooth, spawn_wallpapers,
 };
-use crate::{ArtItem, GameCard, MainWindow};
+use crate::{ArtItem, GameCard, MainWindow, SteamOption};
 
 thread_local! {
     static VISUALS_THUMBS: RefCell<[Vec<LoadedCandUi>; 3]> =
         const { RefCell::new([Vec::new(), Vec::new(), Vec::new()]) };
+    static STEAM_ICONS: RefCell<Vec<(String, slint::Image)>> = RefCell::new(Vec::new());
 }
+
+#[derive(Clone)]
+struct SteamRow {
+    app_id: String,
+    name: String,
+    mark: String,
+    icon: Option<PathBuf>,
+}
+
+#[derive(Default)]
+struct SteamPicks {
+    games: Vec<SteamRow>,
+    shown: Vec<usize>,
+    chosen: Option<usize>,
+    filter: String,
+}
+
+struct InstallSlot {
+    cancel: Arc<AtomicBool>,
+    pgid: Arc<Mutex<Option<i32>>>,
+    source: i32,
+}
+
+static STEAM_PICKS: Mutex<SteamPicks> = Mutex::new(SteamPicks {
+    games: Vec::new(),
+    shown: Vec::new(),
+    chosen: None,
+    filter: String::new(),
+});
+
+static INSTALL: Mutex<Option<InstallSlot>> = Mutex::new(None);
 
 fn slot_from_tab(tab: usize) -> ArtSlot {
     match tab {
@@ -81,6 +113,7 @@ fn close_active_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.set_draft_stage(false);
     ui.set_notice(0);
     ui.set_mode(0);
+    cancel_add();
     if had_visuals {
         crate::stage::clear_shown_hero();
         publish(ui, state);
@@ -89,9 +122,10 @@ fn close_active_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
 
 fn open_add_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     purge_visuals_ram(ui, state);
-    let (has_key, placeholder) = {
+    let (has_key, placeholder, lang) = {
         let mut app = state.lock().expect("library");
         let has_key = !app.settings.steamgriddb_api_key.trim().is_empty();
+        let lang = app.lang;
         let placeholder = if app.lang == "fr" {
             "Nouveau jeu"
         } else {
@@ -113,11 +147,16 @@ fn open_add_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             manual_locked: [false; 3],
             settled_hd: [Option::None, Option::None, Option::None],
         });
-        (has_key, placeholder)
+        (has_key, placeholder, lang)
     };
 
     ui.set_new_title(SharedString::new());
     ui.set_new_path(SharedString::new());
+    ui.set_add_sources(string_model(&source_labels(lang)));
+    reset_steam_picker(ui);
+    ui.set_add_status(SharedString::new());
+    ui.set_add_busy(INSTALL.lock().expect("install").is_some());
+    ui.set_add_source(0);
     ui.set_art_query(SharedString::new());
     ui.set_art_tab(0);
     ui.set_art_source_filter(0);
@@ -1011,7 +1050,290 @@ fn save_visuals(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     spawn_wallpapers(ui.clone(), state.clone());
 }
 
+fn source_labels(lang: &str) -> Vec<String> {
+    let mut labels = vec![
+        if lang == "fr" {
+            "Exécutable Windows".to_string()
+        } else {
+            "Windows executable".to_string()
+        },
+        "Steam".to_string(),
+    ];
+    for client in arcana::stores::clients() {
+        labels.push(client.title.to_string());
+    }
+    labels
+}
+
+fn status_text(lang: &str, key: &str) -> String {
+    let fr = lang == "fr";
+    match key {
+        "download" => {
+            if fr {
+                "Téléchargement…"
+            } else {
+                "Downloading…"
+            }
+        }
+        _ => {
+            if fr {
+                "Installation…"
+            } else {
+                "Installing…"
+            }
+        }
+    }
+    .to_string()
+}
+
+fn set_art_hint(state: &Arc<Mutex<AppState>>, app_id: Option<String>, title: &str) {
+    let mut app = state.lock().expect("library");
+    if let Some(session) = app.visuals.as_mut() {
+        session.app_id_hint = app_id;
+        session.original_title = title.to_string();
+    }
+}
+
+fn pop_char(text: &mut String) {
+    let mut chars = text.chars();
+    chars.next_back();
+    let keep = chars.as_str().len();
+    text.truncate(keep);
+}
+
+fn typed_char(key: &str) -> Option<char> {
+    let mut chars = key.chars();
+    let ch = chars.next()?;
+    if chars.next().is_some() || ch.is_control() || ('\u{E000}'..='\u{F8FF}').contains(&ch) {
+        return None;
+    }
+    Some(ch)
+}
+
+fn steam_icon(path: Option<&std::path::Path>) -> (slint::Image, bool) {
+    let Some(path) = path else {
+        return (slint::Image::default(), false);
+    };
+    let key = path.to_string_lossy().into_owned();
+    let cached = STEAM_ICONS.with(|icons| {
+        icons
+            .borrow()
+            .iter()
+            .find(|(cached, _)| cached == &key)
+            .map(|(_, image)| image.clone())
+    });
+    if let Some(image) = cached {
+        return (image, true);
+    }
+    let Ok(image) = slint::Image::load_from_path(path) else {
+        return (slint::Image::default(), false);
+    };
+    STEAM_ICONS.with(|icons| icons.borrow_mut().push((key, image.clone())));
+    (image, true)
+}
+
+fn steam_options(picks: &SteamPicks) -> Vec<SteamOption> {
+    picks
+        .shown
+        .iter()
+        .map(|index| {
+            let row = &picks.games[*index];
+            let (icon, has_icon) = steam_icon(row.icon.as_deref());
+            SteamOption {
+                name: row.name.clone().into(),
+                mark: row.mark.clone().into(),
+                icon,
+                has_icon,
+            }
+        })
+        .collect()
+}
+
+fn steam_highlight(picks: &SteamPicks) -> i32 {
+    let Some(chosen) = picks.chosen else {
+        return 0;
+    };
+    picks
+        .shown
+        .iter()
+        .position(|slot| *slot == chosen)
+        .unwrap_or(0) as i32
+}
+
+fn publish_steam(ui: &MainWindow) {
+    let picks = STEAM_PICKS.lock().expect("steam");
+    let options = steam_options(&picks);
+    let highlight = steam_highlight(&picks);
+    let filter = picks.filter.clone();
+    let empty = picks.games.is_empty();
+    drop(picks);
+    ui.set_steam_filter(filter.into());
+    ui.set_steam_options(ModelRc::new(VecModel::from(options)));
+    ui.set_steam_highlight(highlight);
+    ui.set_steam_empty(empty);
+}
+
+fn clear_steam_choice(ui: &MainWindow) {
+    ui.set_steam_chosen_name(SharedString::new());
+    ui.set_steam_chosen_mark(SharedString::new());
+    ui.set_steam_chosen_icon(slint::Image::default());
+    ui.set_steam_chosen_has_icon(false);
+}
+
+fn reset_steam_picker(ui: &MainWindow) {
+    *STEAM_PICKS.lock().expect("steam") = SteamPicks::default();
+    STEAM_ICONS.with(|icons| icons.borrow_mut().clear());
+    publish_steam(ui);
+    clear_steam_choice(ui);
+}
+
+fn load_steam_games(ui: &MainWindow) {
+    let roots = arcana::steam_library::steam_roots();
+    let games = arcana::steam_library::installed_games(&roots);
+    let rows = games
+        .into_iter()
+        .map(|game| SteamRow {
+            mark: game_monogram(&game.name),
+            icon: arcana::steam_library::library_icon(&game.app_id, &roots),
+            app_id: game.app_id,
+            name: game.name,
+        })
+        .collect::<Vec<_>>();
+    let mut picks = STEAM_PICKS.lock().expect("steam");
+    picks.shown = (0..rows.len()).collect();
+    picks.games = rows;
+    picks.chosen = None;
+    picks.filter.clear();
+    drop(picks);
+    STEAM_ICONS.with(|icons| icons.borrow_mut().clear());
+    publish_steam(ui);
+    clear_steam_choice(ui);
+}
+
+fn apply_add_source(ui: &MainWindow, state: &Arc<Mutex<AppState>>, source: i32) {
+    if let Some(slot) = INSTALL.lock().expect("install").as_ref() {
+        if source != slot.source {
+            ui.set_add_source(slot.source);
+        }
+        return;
+    }
+    if source == 1 {
+        load_steam_games(ui);
+        return;
+    }
+    if source >= 2 {
+        let Some(client) = arcana::stores::client_at((source - 2) as usize) else {
+            return;
+        };
+        ui.set_new_path(SharedString::new());
+        ui.set_new_title(client.title.into());
+        handle_edit_new_title(ui, state, client.title);
+        ui.set_art_query(client.title.into());
+        set_art_hint(state, None, client.title);
+        start_art_search(ui, state, client.title.to_string());
+        return;
+    }
+    set_art_hint(state, None, "");
+}
+
+fn refill_steam(picks: &mut SteamPicks) {
+    let needle = picks.filter.trim().to_lowercase();
+    picks.shown = picks
+        .games
+        .iter()
+        .enumerate()
+        .filter(|(_, game)| needle.is_empty() || game.name.to_lowercase().contains(&needle))
+        .map(|(index, _)| index)
+        .collect();
+}
+
+fn type_steam_key(ui: &MainWindow, key: &str) {
+    let mut picks = STEAM_PICKS.lock().expect("steam");
+    if key == "\u{8}" {
+        pop_char(&mut picks.filter);
+    } else if let Some(ch) = typed_char(key) {
+        picks.filter.push(ch);
+    } else {
+        return;
+    }
+    refill_steam(&mut picks);
+    drop(picks);
+    publish_steam(ui);
+}
+
+fn open_steam_menu(ui: &MainWindow) {
+    let mut picks = STEAM_PICKS.lock().expect("steam");
+    picks.filter.clear();
+    picks.shown = (0..picks.games.len()).collect();
+    drop(picks);
+    publish_steam(ui);
+}
+
+fn pick_steam_game(ui: &MainWindow, state: &Arc<Mutex<AppState>>, index: i32) {
+    if index < 0 {
+        return;
+    }
+    let mut picks = STEAM_PICKS.lock().expect("steam");
+    let Some(slot) = picks.shown.get(index as usize).copied() else {
+        return;
+    };
+    picks.chosen = Some(slot);
+    let row = picks.games[slot].clone();
+    drop(picks);
+    let (icon, has_icon) = steam_icon(row.icon.as_deref());
+    ui.set_steam_chosen_name(row.name.clone().into());
+    ui.set_steam_chosen_mark(row.mark.into());
+    ui.set_steam_chosen_icon(icon);
+    ui.set_steam_chosen_has_icon(has_icon);
+    ui.set_new_title(row.name.clone().into());
+    handle_edit_new_title(ui, state, &row.name);
+    ui.set_art_query(row.name.clone().into());
+    set_art_hint(state, Some(row.app_id), &row.name);
+    start_art_search(ui, state, row.name);
+}
+
+fn cancel_add() {
+    let slot = INSTALL
+        .lock()
+        .expect("install")
+        .as_ref()
+        .map(|slot| (slot.cancel.clone(), slot.pgid.clone()));
+    let Some((cancel, pgid)) = slot else {
+        return;
+    };
+    cancel.store(true, Ordering::SeqCst);
+    let id = pgid.lock().expect("pgid").clone();
+    arcana::launch::stop_process_group(id, None);
+}
+
+fn clear_install(cancel: &Arc<AtomicBool>) {
+    let mut slot = INSTALL.lock().expect("install");
+    if slot
+        .as_ref()
+        .is_some_and(|slot| Arc::ptr_eq(&slot.cancel, cancel))
+    {
+        *slot = None;
+    }
+}
+
 fn confirm_add(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+    let Some(window) = ui.upgrade() else {
+        return;
+    };
+    if INSTALL.lock().expect("install").is_some() {
+        return;
+    }
+    let source = window.get_add_source();
+    if source <= 0 {
+        confirm_exe(ui, state);
+    } else if source == 1 {
+        confirm_steam(ui, state);
+    } else {
+        confirm_client(ui, state, source);
+    }
+}
+
+fn confirm_exe(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let Some(window) = ui.upgrade() else {
         return;
     };
@@ -1021,7 +1343,7 @@ fn confirm_add(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
         return;
     }
     let title = window.get_new_title().to_string();
-    let mut game = {
+    let game = {
         let app = state.lock().expect("library");
         import::new_game(
             &title,
@@ -1035,7 +1357,171 @@ fn confirm_add(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
         window.set_notice(NOTICE_PREFIX);
         return;
     }
+    commit_new_game(ui, state, game);
+}
 
+fn confirm_steam(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+    let Some(window) = ui.upgrade() else {
+        return;
+    };
+    let picks = STEAM_PICKS.lock().expect("steam");
+    let Some(row) = picks.chosen.and_then(|slot| picks.games.get(slot).cloned()) else {
+        drop(picks);
+        window.set_notice(NOTICE_NEED_STEAM);
+        return;
+    };
+    let app_id = row.app_id;
+    let name = row.name;
+    drop(picks);
+    let typed = window.get_new_title().to_string();
+    let title = if typed.trim().is_empty() { name } else { typed };
+    let game = {
+        let app = state.lock().expect("library");
+        if import::steam_taken(&app.library.games, &app_id) {
+            window.set_notice(NOTICE_DUPLICATE);
+            return;
+        }
+        import::new_steam_game(&title, &app_id, &app.library.ids())
+    };
+    commit_new_game(ui, state, game);
+}
+
+fn confirm_client(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, source: i32) {
+    let Some(window) = ui.upgrade() else {
+        return;
+    };
+    let Some(client) = arcana::stores::client_at((source - 2) as usize) else {
+        return;
+    };
+    let title = window.get_new_title().to_string();
+    let setup = {
+        let app = state.lock().expect("library");
+        if arcana::stores::client_taken(&app.library.games, client) {
+            window.set_notice(NOTICE_DUPLICATE);
+            return;
+        }
+        if !app.tools.umu.is_file() {
+            window.set_notice(NOTICE_UMU);
+            return;
+        }
+        let dirs = arcana::proton::compatibility_dirs();
+        let system = arcana::proton::system_proton();
+        let Some(proton) =
+            arcana::proton::resolve_proton(arcana::DEFAULT_PROTON, &dirs, system.as_deref())
+        else {
+            window.set_notice(NOTICE_PROTON);
+            return;
+        };
+        let id =
+            arcana::model::unique_id(&arcana::model::slugify(client.title), &app.library.ids());
+        (
+            paths::new_prefix_root().join(id),
+            proton,
+            app.tools.umu.clone(),
+            app.lang,
+        )
+    };
+    let (prefix, proton, umu, lang) = setup;
+    if prefix.exists() {
+        arcana::stores::discard_prefix(&prefix);
+    }
+    if let Err(error) = std::fs::create_dir_all(&prefix) {
+        eprintln!("{error}");
+        window.set_notice(NOTICE_PREFIX);
+        return;
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    let pgid = Arc::new(Mutex::new(None));
+    {
+        let mut slot = INSTALL.lock().expect("install");
+        *slot = Some(InstallSlot {
+            cancel: cancel.clone(),
+            pgid: pgid.clone(),
+            source,
+        });
+    }
+    window.set_add_busy(true);
+    window.set_notice(0);
+    window.set_add_status(status_text(lang, "download").into());
+
+    let ui_worker = ui.clone();
+    let state_worker = state.clone();
+    std::thread::spawn(move || {
+        let status_ui = ui_worker.clone();
+        let status = move |key: &str| {
+            let text = status_text(lang, key);
+            let ui_status = status_ui.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(window) = ui_status.upgrade() {
+                    window.set_add_status(text.into());
+                }
+            });
+        };
+        let result = arcana::stores::run_install(
+            client,
+            &prefix,
+            &proton,
+            &umu,
+            &cancel,
+            pgid.as_ref(),
+            &status,
+        );
+        let outcome = if cancel.load(Ordering::SeqCst) {
+            ClientFinish::Cancelled
+        } else {
+            match result {
+                Err(arcana::stores::InstallStop::Cancelled) => ClientFinish::Cancelled,
+                Err(arcana::stores::InstallStop::Download) => ClientFinish::Download,
+                Err(arcana::stores::InstallStop::Failed) => ClientFinish::Failed,
+                Ok(()) => {
+                    let game = {
+                        let app = state_worker.lock().expect("library");
+                        arcana::stores::adopt_client(client, &title, &prefix, &app.library.ids())
+                    };
+                    match game {
+                        Some(game) => ClientFinish::Ready(game),
+                        None => ClientFinish::Failed,
+                    }
+                }
+            }
+        };
+        if !matches!(outcome, ClientFinish::Ready(_)) || cancel.load(Ordering::SeqCst) {
+            arcana::stores::discard_prefix(&prefix);
+        }
+        clear_install(&cancel);
+        let still_cancelled = cancel.load(Ordering::SeqCst);
+        let ui_done = ui_worker.clone();
+        let state_done = state_worker.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(window) = ui_done.upgrade() else {
+                return;
+            };
+            window.set_add_busy(false);
+            window.set_add_status(SharedString::new());
+            if still_cancelled {
+                return;
+            }
+            match outcome {
+                ClientFinish::Ready(game) => commit_new_game(&ui_done, &state_done, game),
+                ClientFinish::Cancelled => {}
+                ClientFinish::Download => window.set_notice(NOTICE_DOWNLOAD),
+                ClientFinish::Failed => window.set_notice(NOTICE_INSTALL),
+            }
+        });
+    });
+}
+
+enum ClientFinish {
+    Ready(arcana::model::Game),
+    Cancelled,
+    Download,
+    Failed,
+}
+
+fn commit_new_game(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, mut game: Game) {
+    let Some(window) = ui.upgrade() else {
+        return;
+    };
     let session_opt = state.lock().expect("library").visuals.take();
     let artwork = paths::artwork_dir();
     let deferred = if let Some(session) = session_opt {
@@ -1058,6 +1544,8 @@ fn confirm_add(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     window.set_filter_index(0);
     window.set_mode(0);
     window.set_notice(0);
+    window.set_add_busy(false);
+    window.set_add_status(SharedString::new());
     publish(&window, state);
     spawn_deferred_saves(ui.clone(), state.clone(), new_id, deferred);
     spawn_wallpapers(ui.clone(), state.clone());
@@ -1093,6 +1581,44 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_confirm_add(move || confirm_add(&ui_weak, &ui_state));
+
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    ui.on_pick_add_source(move |source| {
+        if let Some(ui) = ui_weak.upgrade() {
+            apply_add_source(&ui, &ui_state, source);
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_type_steam(move |key| {
+        if let Some(ui) = ui_weak.upgrade() {
+            type_steam_key(&ui, key.as_str());
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_open_steam_menu(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            open_steam_menu(&ui);
+        }
+    });
+
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    ui.on_pick_steam(move |index| {
+        if let Some(ui) = ui_weak.upgrade() {
+            pick_steam_game(&ui, &ui_state, index);
+        }
+    });
+
+    let ui_weak = ui.as_weak();
+    ui.on_cancel_add(move || {
+        cancel_add();
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_add_status(SharedString::new());
+        }
+    });
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();

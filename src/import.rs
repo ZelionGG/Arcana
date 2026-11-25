@@ -186,15 +186,99 @@ pub fn new_game(
     };
     let id = crate::model::unique_id(&slugify(&title), existing);
     let prefix = prefix_root.join(&id);
-    Game {
-        umu_game_id: umu_game_id(&id),
+    fresh_game(
         id,
         title,
-        kind: GameKind::Umu,
-        path: exe.to_string_lossy().into_owned(),
-        prefix: prefix.to_string_lossy().into_owned(),
-        proton: DEFAULT_PROTON.to_string(),
-        launch_arguments: String::new(),
+        GameKind::Umu,
+        exe.to_string_lossy().into_owned(),
+        prefix.to_string_lossy().into_owned(),
+        DEFAULT_PROTON.to_string(),
+        String::new(),
+    )
+}
+
+pub fn new_steam_game(
+    title: &str,
+    app_id: &str,
+    existing: &std::collections::HashSet<String>,
+) -> Game {
+    let title = {
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            app_id.to_string()
+        } else {
+            trimmed.to_string()
+        }
+    };
+    let id = crate::model::unique_id(&slugify(&title), existing);
+    fresh_game(
+        id,
+        title,
+        GameKind::Steam,
+        app_id.to_string(),
+        String::new(),
+        String::new(),
+        String::new(),
+    )
+}
+
+pub fn steam_taken(games: &[Game], app_id: &str) -> bool {
+    games
+        .iter()
+        .any(|game| game.kind == GameKind::Steam && game.path == app_id)
+}
+
+pub fn new_client_game(
+    id_title: &str,
+    title: &str,
+    exe: &Path,
+    prefix: &Path,
+    launch_arguments: &str,
+    existing: &std::collections::HashSet<String>,
+) -> Game {
+    let title = {
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            id_title.to_string()
+        } else {
+            trimmed.to_string()
+        }
+    };
+    let id = crate::model::unique_id(&slugify(id_title), existing);
+    fresh_game(
+        id,
+        title,
+        GameKind::Umu,
+        exe.to_string_lossy().into_owned(),
+        prefix.to_string_lossy().into_owned(),
+        DEFAULT_PROTON.to_string(),
+        launch_arguments.to_string(),
+    )
+}
+
+fn fresh_game(
+    id: String,
+    title: String,
+    kind: GameKind,
+    path: String,
+    prefix: String,
+    proton: String,
+    launch_arguments: String,
+) -> Game {
+    let umu = if kind == GameKind::Steam {
+        String::new()
+    } else {
+        umu_game_id(&id)
+    };
+    Game {
+        umu_game_id: umu,
+        id,
+        title,
+        kind,
+        path,
+        prefix,
+        proton,
+        launch_arguments,
         game_arguments: String::new(),
         pre_launch: String::new(),
         gamemode: false,

@@ -6,6 +6,10 @@ use serde_json::Value;
 use crate::model::AppSettings;
 
 use super::fetch::write_banner_bytes;
+use super::pixels::{
+    decode_best_icon_bytes, prepare_stage_hero_rgb, resize_dynamic_smooth, scale_logo_raw,
+    square_cover_thumb, tile_dimensions, trim_logo_rgba,
+};
 use super::shape::{
     art_is_usable, is_square_aspect, is_square_tile, png_has_alpha, raster_file_extension,
     titles_match,
@@ -15,10 +19,6 @@ use super::sources::{
     extract_steamcmd_group_rels, extract_steamcmd_logo_rels, fetch_steam_appdetails,
     fetch_steamcmd_info, fetch_steamgriddb_candidates, fetch_xbox_product, get_bytes_capped,
     json_id, read_cached_steam_file, storesearch_items, xbox_product_id,
-};
-use super::pixels::{
-    decode_best_icon_bytes, prepare_stage_hero_rgb, resize_dynamic_smooth, scale_logo_raw,
-    square_cover_thumb, tile_dimensions, trim_logo_rgba,
 };
 use super::{
     ArtCandidate, ArtCatalog, ArtSlot, ArtSource, CurrentArtPaths, PreparedArt, RawPixels,
@@ -248,7 +248,8 @@ fn collect_tiles(out: &mut Vec<ArtCandidate>, sources: &CatalogSources<'_>) {
             );
         }
     }
-    if !sources.current.local_icon.is_empty() && sources.current.local_icon != sources.current.tile {
+    if !sources.current.local_icon.is_empty() && sources.current.local_icon != sources.current.tile
+    {
         if let Ok(bytes) = fs::read(&sources.current.local_icon) {
             if tile_dimensions(&bytes).is_some_and(|(w, h)| is_square_tile(w, h)) {
                 if let Some(c) = candidate_from_local_file(
@@ -331,7 +332,6 @@ fn collect_tiles(out: &mut Vec<ArtCandidate>, sources: &CatalogSources<'_>) {
             },
         );
     }
-
 }
 fn collect_banners(out: &mut Vec<ArtCandidate>, sources: &CatalogSources<'_>) {
     // --- BANNERS (Xbox SuperHeroArt 16:9 4K -> Steam library_hero_2x -> Steam background_raw -> SGDB heroes -> 16:9 captures) ---
@@ -534,7 +534,6 @@ fn collect_banners(out: &mut Vec<ArtCandidate>, sources: &CatalogSources<'_>) {
             },
         );
     }
-
 }
 fn collect_logos(out: &mut Vec<ArtCandidate>, sources: &CatalogSources<'_>) {
     // --- LOGOS (Steam official -> SteamGridDB logos) ---
@@ -624,7 +623,6 @@ fn collect_logos(out: &mut Vec<ArtCandidate>, sources: &CatalogSources<'_>) {
             },
         );
     }
-
 }
 fn read_candidate_bytes(url_or_path: &str, is_local: bool, max_bytes: u64) -> Option<Vec<u8>> {
     if is_local {
@@ -815,4 +813,3 @@ pub fn save_prepared_art(id: &str, prepared: &PreparedArt, artwork_dir: &Path) -
         }
     }
 }
-

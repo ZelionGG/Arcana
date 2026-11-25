@@ -125,9 +125,9 @@ pub fn steam_game_is_showing(app_id: &str) -> bool {
         if pids.is_empty() {
             return false;
         }
-        visible_windows().iter().any(|window| {
-            window.width >= 640 && window.height >= 360 && pids.contains(&window.pid)
-        })
+        visible_windows()
+            .iter()
+            .any(|window| window.width >= 640 && window.height >= 360 && pids.contains(&window.pid))
     }
     #[cfg(not(unix))]
     {
@@ -224,11 +224,7 @@ fn parse_kdotool_dump(text: &str) -> Vec<VisibleWindow> {
         let Some((width, height)) = parse_geometry_line(line) else {
             continue;
         };
-        windows.push(VisibleWindow {
-            pid,
-            width,
-            height,
-        });
+        windows.push(VisibleWindow { pid, width, height });
     }
     windows
 }
@@ -271,11 +267,7 @@ fn x11_windows() -> Vec<VisibleWindow> {
         let Some((width, height)) = geometry.lines().find_map(parse_geometry_line) else {
             continue;
         };
-        windows.push(VisibleWindow {
-            pid,
-            width,
-            height,
-        });
+        windows.push(VisibleWindow { pid, width, height });
     }
     windows
 }
@@ -336,8 +328,7 @@ fn is_steam_bootstrap(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     matches!(
         name.as_str(),
-        "sh"
-            | "bash"
+        "sh" | "bash"
             | "dash"
             | "steam"
             | "steamwebhelper"
@@ -783,14 +774,12 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
     fn spawn_steam_launch(app_id: &str) -> std::process::Child {
         let script = "import os, subprocess, time\nsubprocess.Popen(['/bin/sleep', '40'], env={**os.environ, 'SteamGameId': os.environ['GAME_ID']})\ntime.sleep(40)\n";
         let mut cmd = Command::new("bash");
-        cmd.process_group(0)
-            .env("GAME_ID", app_id)
-            .args([
-                "-c",
-                "exec -a reaper python3 -c \"$1\" SteamLaunch \"AppId=$GAME_ID\"",
-                "bash",
-                script,
-            ]);
+        cmd.process_group(0).env("GAME_ID", app_id).args([
+            "-c",
+            "exec -a reaper python3 -c \"$1\" SteamLaunch \"AppId=$GAME_ID\"",
+            "bash",
+            script,
+        ]);
         cmd.spawn().expect("spawn steam launch")
     }
 

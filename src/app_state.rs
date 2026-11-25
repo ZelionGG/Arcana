@@ -18,6 +18,10 @@ pub(crate) const NOTICE_MISSING: i32 = 5;
 pub(crate) const NOTICE_SHORTCUT_FAIL: i32 = 6;
 pub(crate) const NOTICE_NEED_FILE: i32 = 7;
 pub(crate) const NOTICE_PREFIX: i32 = 8;
+pub(crate) const NOTICE_DUPLICATE: i32 = 9;
+pub(crate) const NOTICE_NEED_STEAM: i32 = 10;
+pub(crate) const NOTICE_INSTALL: i32 = 11;
+pub(crate) const NOTICE_DOWNLOAD: i32 = 12;
 
 pub(crate) const MODE_LAUNCHING: i32 = 6;
 pub(crate) const STOP_CONFIRM_WINDOW: Duration = Duration::from_secs(3);

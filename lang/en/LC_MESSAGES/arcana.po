@@ -238,3 +238,42 @@ msgstr "Paste"
 msgid "Select All"
 msgstr "Select All"
 
+msgid "Source"
+msgstr "Source"
+
+msgid "Installed games"
+msgstr "Installed games"
+
+msgid "No Steam game installed."
+msgstr "No Steam game installed."
+
+msgid "Install"
+msgstr "Install"
+
+msgid "Cancel"
+msgstr "Cancel"
+
+msgid "This game is already in the library."
+msgstr "This game is already in the library."
+
+msgid "Choose a Steam game."
+msgstr "Choose a Steam game."
+
+msgid "Choose a game"
+msgstr "Choose a game"
+
+msgid "The client was not installed."
+msgstr "The client was not installed."
+
+msgid "Could not download the installer."
+msgstr "Could not download the installer."
+
+msgid "Downloading…"
+msgstr "Downloading…"
+
+msgid "Installing…"
+msgstr "Installing…"
+
+msgid "Windows executable"
+msgstr "Windows executable"
+

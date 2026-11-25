@@ -238,3 +238,42 @@ msgstr "Coller"
 msgid "Select All"
 msgstr "Tout sélectionner"
 
+msgid "Source"
+msgstr "Source"
+
+msgid "Installed games"
+msgstr "Jeux installés"
+
+msgid "No Steam game installed."
+msgstr "Aucun jeu Steam installé."
+
+msgid "Install"
+msgstr "Installer"
+
+msgid "Cancel"
+msgstr "Annuler"
+
+msgid "This game is already in the library."
+msgstr "Ce jeu est déjà dans la bibliothèque."
+
+msgid "Choose a Steam game."
+msgstr "Choisis un jeu Steam."
+
+msgid "Choose a game"
+msgstr "Choisir un jeu"
+
+msgid "The client was not installed."
+msgstr "Le client n'a pas été installé."
+
+msgid "Could not download the installer."
+msgstr "Impossible de télécharger l'installeur."
+
+msgid "Downloading…"
+msgstr "Téléchargement…"
+
+msgid "Installing…"
+msgstr "Installation…"
+
+msgid "Windows executable"
+msgstr "Exécutable Windows"
+

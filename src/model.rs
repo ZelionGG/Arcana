@@ -178,9 +178,8 @@ pub fn visible_games<'a>(
             LibraryFilter::Favorites => game.favorite && !game.hidden,
             LibraryFilter::RecentlyPlayed => {
                 !game.hidden
-                    && played_stamp(&game.last_played).is_some_and(|stamp| {
-                        now_unix.saturating_sub(stamp) < RECENT_SECS
-                    })
+                    && played_stamp(&game.last_played)
+                        .is_some_and(|stamp| now_unix.saturating_sub(stamp) < RECENT_SECS)
             }
             LibraryFilter::All => !game.hidden,
             LibraryFilter::Uncategorized => !game.hidden && game.categories.is_empty(),
@@ -638,7 +637,10 @@ mod tests {
 
         let favorites = visible_games(&games, &LibraryFilter::Favorites, 0);
         assert_eq!(
-            favorites.iter().map(|game| game.id.as_str()).collect::<Vec<_>>(),
+            favorites
+                .iter()
+                .map(|game| game.id.as_str())
+                .collect::<Vec<_>>(),
             vec!["a", "d"]
         );
 
@@ -687,7 +689,10 @@ mod tests {
 
         let recent = visible_games(&games, &LibraryFilter::RecentlyPlayed, now);
         assert_eq!(
-            recent.iter().map(|game| game.id.as_str()).collect::<Vec<_>>(),
+            recent
+                .iter()
+                .map(|game| game.id.as_str())
+                .collect::<Vec<_>>(),
             vec!["newest", "same", "older"]
         );
     }
