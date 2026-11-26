@@ -288,6 +288,7 @@ fn save_settings_panel(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>
     if art_changed {
         spawn_wallpapers(ui.clone(), state.clone());
     }
+    window.set_mode(0);
 }
 
 fn create_shortcut(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
