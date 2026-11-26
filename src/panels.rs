@@ -224,10 +224,7 @@ fn open_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.set_notice(0);
 }
 
-fn save_settings_panel(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
-    let Some(window) = ui.upgrade() else {
-        return;
-    };
+fn draft_settings(window: &MainWindow, state: &Arc<Mutex<AppState>>) -> AppSettings {
     let gpu_index = window.get_set_gpu_index().max(0) as usize;
     let gpu = gpu_slots()
         .lock()
@@ -241,35 +238,40 @@ fn save_settings_panel(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>
         2 => "fr",
         _ => "",
     };
-    let next = {
-        let app = state.lock().expect("library");
-        AppSettings {
-            steamgriddb_api_key: window.get_edit_sgdb_key().trim().to_string(),
-            steamgriddb_nsfw: window.get_edit_sgdb_nsfw(),
-            default_prefix: window.get_set_prefix().trim().to_string(),
-            default_proton: app
-                .protons
-                .get(proton_index)
-                .cloned()
-                .unwrap_or_else(|| arcana::DEFAULT_PROTON.to_string()),
-            default_gamemode: window.get_set_gamemode(),
-            default_mangohud: window.get_set_mangohud(),
-            default_gamescope: window.get_set_gamescope(),
-            wayland_driver: window.get_set_wayland(),
-            wow64: window.get_set_wow64(),
-            umu_auto_update: window.get_set_umu_update(),
-            gpu,
-            global_env: window.get_set_env().to_string(),
-            verbose_logs: window.get_set_verbose(),
-            language: language.to_string(),
-            gamepad_navigation: window.get_set_gamepad(),
-            auto_close_on_launch: window.get_set_close_launch(),
-            system_tray: window.get_set_tray(),
-            start_minimized: window.get_set_minimized() && window.get_set_tray(),
-            autostart: window.get_set_autostart(),
-            auto_create_shortcuts: window.get_set_shortcuts(),
-        }
+    let app = state.lock().expect("library");
+    AppSettings {
+        steamgriddb_api_key: window.get_edit_sgdb_key().trim().to_string(),
+        steamgriddb_nsfw: window.get_edit_sgdb_nsfw(),
+        default_prefix: window.get_set_prefix().trim().to_string(),
+        default_proton: app
+            .protons
+            .get(proton_index)
+            .cloned()
+            .unwrap_or_else(|| arcana::DEFAULT_PROTON.to_string()),
+        default_gamemode: window.get_set_gamemode(),
+        default_mangohud: window.get_set_mangohud(),
+        default_gamescope: window.get_set_gamescope(),
+        wayland_driver: window.get_set_wayland(),
+        wow64: window.get_set_wow64(),
+        umu_auto_update: window.get_set_umu_update(),
+        gpu,
+        global_env: window.get_set_env().to_string(),
+        verbose_logs: window.get_set_verbose(),
+        language: language.to_string(),
+        gamepad_navigation: window.get_set_gamepad(),
+        auto_close_on_launch: window.get_set_close_launch(),
+        system_tray: window.get_set_tray(),
+        start_minimized: window.get_set_minimized() && window.get_set_tray(),
+        autostart: window.get_set_autostart(),
+        auto_create_shortcuts: window.get_set_shortcuts(),
+    }
+}
+
+fn save_settings_panel(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+    let Some(window) = ui.upgrade() else {
+        return;
     };
+    let next = draft_settings(&window, state);
     let (art_changed, has_key) = {
         let mut app = state.lock().expect("library");
         let art_changed = app.settings.steamgriddb_api_key != next.steamgriddb_api_key
@@ -413,10 +415,6 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
-fn settings_from(state: &Arc<Mutex<AppState>>) -> AppSettings {
-    state.lock().expect("library").settings.clone()
-}
-
 fn default_game(settings: &AppSettings, path: &str, arguments: &str) -> arcana::model::Game {
     let prefix = paths::effective_prefix_root(&settings.default_prefix).join("default");
     arcana::model::Game {
@@ -454,10 +452,10 @@ fn default_game(settings: &AppSettings, path: &str, arguments: &str) -> arcana::
 }
 
 fn run_default_tool(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, tool: PrefixTool) {
-    if ui.upgrade().is_none() {
+    let Some(window) = ui.upgrade() else {
         return;
-    }
-    let settings = settings_from(state);
+    };
+    let settings = draft_settings(&window, state);
     let game = default_game(&settings, "", "");
     let _ = std::fs::create_dir_all(&game.prefix);
     let name = arcana::proton::proton_name("", &settings.default_proton);
@@ -591,7 +589,7 @@ fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppSta
     else {
         return;
     };
-    let settings = settings_from(state);
+    let settings = draft_settings(&window, state);
     let name = arcana::proton::proton_name("", &settings.default_proton);
     let title = file
         .file_name()
@@ -618,7 +616,6 @@ fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppSta
                 }
             };
             window.set_mode(outcome.previous_mode);
-            let settings = settings_from(&state_done);
             let mut tools = state_done.lock().expect("library").tools.clone();
             tools.umu = ready.umu;
             let proton = ready.proton;

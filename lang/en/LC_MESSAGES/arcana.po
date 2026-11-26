@@ -328,8 +328,8 @@ msgstr "Proton Manager"
 msgid "Default tools"
 msgstr "Default tools"
 
-msgid "Default prefix"
-msgstr "Default prefix"
+msgid "Prefix tools"
+msgstr "Prefix tools"
 
 msgid "Run…"
 msgstr "Run…"
@@ -352,6 +352,9 @@ msgstr "GPU"
 msgid "Environment variables"
 msgstr "Environment variables"
 
+msgid "Logs"
+msgstr "Logs"
+
 msgid "Verbose logs"
 msgstr "Verbose logs"
 
@@ -361,8 +364,11 @@ msgstr "Clear logs ({})"
 msgid "Application and desktop"
 msgstr "Application and desktop"
 
-msgid "Language *"
-msgstr "Language *"
+msgid "Language"
+msgstr "Language"
+
+msgid "Applied on the next launch."
+msgstr "Applied on the next launch."
 
 msgid "System"
 msgstr "System"
@@ -385,8 +391,8 @@ msgstr "Start with the session"
 msgid "Create shortcuts automatically"
 msgstr "Create shortcuts automatically"
 
-msgid "Artwork and backup"
-msgstr "Artwork and backup"
+msgid "Library"
+msgstr "Library"
 
 msgid "Back up"
 msgstr "Back up"

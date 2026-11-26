@@ -328,8 +328,8 @@ msgstr "Gestionnaire Proton"
 msgid "Default tools"
 msgstr "Outils par défaut"
 
-msgid "Default prefix"
-msgstr "Préfixe par défaut"
+msgid "Prefix tools"
+msgstr "Outils du préfixe"
 
 msgid "Run…"
 msgstr "Lancer…"
@@ -352,6 +352,9 @@ msgstr "GPU"
 msgid "Environment variables"
 msgstr "Variables d'environnement"
 
+msgid "Logs"
+msgstr "Journaux"
+
 msgid "Verbose logs"
 msgstr "Journaux détaillés"
 
@@ -361,8 +364,11 @@ msgstr "Nettoyer les journaux ({})"
 msgid "Application and desktop"
 msgstr "Application et bureau"
 
-msgid "Language *"
-msgstr "Langue *"
+msgid "Language"
+msgstr "Langue"
+
+msgid "Applied on the next launch."
+msgstr "Appliquée au prochain lancement."
 
 msgid "System"
 msgstr "Système"
@@ -385,8 +391,8 @@ msgstr "Démarrer avec la session"
 msgid "Create shortcuts automatically"
 msgstr "Créer les raccourcis automatiquement"
 
-msgid "Artwork and backup"
-msgstr "Visuels et sauvegarde"
+msgid "Library"
+msgstr "Bibliothèque"
 
 msgid "Back up"
 msgstr "Sauvegarder"
