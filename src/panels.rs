@@ -8,7 +8,6 @@ use arcana::model::{AppSettings, GameKind};
 use arcana::paths;
 
 use crate::app_state::*;
-use crate::resolved_proton;
 use crate::shelf::publish;
 use crate::stage::spawn_wallpapers;
 use crate::MainWindow;
@@ -314,9 +313,9 @@ fn create_shortcut(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
 }
 
 fn run_tool(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, tool: PrefixTool) {
-    let Some(window) = ui.upgrade() else {
+    if ui.upgrade().is_none() {
         return;
-    };
+    }
     let id = {
         let app = state.lock().expect("library");
         let Some(id) = selected_id(&app) else {
@@ -334,32 +333,50 @@ fn run_tool(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, tool: Pr
     if game.kind == GameKind::Steam {
         return;
     }
-    if !state.lock().expect("library").tools.umu.is_file() {
-        window.set_notice(NOTICE_UMU);
-        return;
-    }
-    let (proton, defaults, tools) = {
+    let (name, refresh) = {
         let app = state.lock().expect("library");
-        let Ok(Some(proton)) = resolved_proton(&game, &app.settings) else {
-            window.set_notice(NOTICE_PROTON);
-            return;
-        };
         (
-            proton,
-            crate::launch_defaults(&app.settings),
-            app.tools.clone(),
+            arcana::proton::proton_name(&game.proton, &app.settings.default_proton),
+            app.settings.umu_auto_update,
         )
     };
-    let plan = plan_tool_with(&game, &proton, &tools, tool, &defaults);
-    match spawn(&plan) {
-        Ok(mut spawned) => {
-            window.set_notice(0);
-            std::thread::spawn(move || {
-                let _ = spawned.child.wait();
-            });
-        }
-        Err(_) => window.set_notice(NOTICE_START),
-    }
+    let ui_done = ui.clone();
+    let state_done = state.clone();
+    crate::fetch::start(
+        ui.clone(),
+        game.title.clone(),
+        name,
+        refresh,
+        move |outcome| {
+            let Some(window) = ui_done.upgrade() else {
+                return;
+            };
+            let ready = match outcome.result {
+                Ok(ready) => ready,
+                Err(fail) => {
+                    window.set_mode(outcome.previous_mode);
+                    show_fetch_fail(&window, fail);
+                    return;
+                }
+            };
+            window.set_mode(outcome.previous_mode);
+            let (defaults, mut tools) = {
+                let app = state_done.lock().expect("library");
+                (crate::launch_defaults(&app.settings), app.tools.clone())
+            };
+            tools.umu = ready.umu;
+            let plan = plan_tool_with(&game, &ready.proton, &tools, tool, &defaults);
+            match spawn(&plan) {
+                Ok(mut spawned) => {
+                    window.set_notice(0);
+                    std::thread::spawn(move || {
+                        let _ = spawned.child.wait();
+                    });
+                }
+                Err(_) => window.set_notice(NOTICE_START),
+            }
+        },
+    );
 }
 
 fn gpu_slots() -> &'static Mutex<Vec<String>> {
@@ -429,44 +446,72 @@ fn default_game(settings: &AppSettings, path: &str, arguments: &str) -> arcana::
 }
 
 fn run_default_tool(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, tool: PrefixTool) {
-    let Some(window) = ui.upgrade() else {
+    if ui.upgrade().is_none() {
         return;
-    };
+    }
     let settings = settings_from(state);
     let game = default_game(&settings, "", "");
     let _ = std::fs::create_dir_all(&game.prefix);
-    let app = state.lock().expect("library");
-    if !app.tools.umu.is_file() {
-        window.set_notice(NOTICE_UMU);
-        return;
-    }
-    let Ok(Some(proton)) = resolved_proton(&game, &app.settings) else {
-        window.set_notice(NOTICE_PROTON);
-        return;
-    };
-    let plan = plan_tool_with(
-        &game,
-        &proton,
-        &app.tools,
-        tool,
-        &crate::launch_defaults(&settings),
+    let name = arcana::proton::proton_name("", &settings.default_proton);
+    let ui_done = ui.clone();
+    let state_done = state.clone();
+    crate::fetch::start(
+        ui.clone(),
+        game.title.clone(),
+        name,
+        settings.umu_auto_update,
+        move |outcome| {
+            let Some(window) = ui_done.upgrade() else {
+                return;
+            };
+            let ready = match outcome.result {
+                Ok(ready) => ready,
+                Err(fail) => {
+                    window.set_mode(outcome.previous_mode);
+                    show_fetch_fail(&window, fail);
+                    return;
+                }
+            };
+            window.set_mode(outcome.previous_mode);
+            let mut tools = state_done.lock().expect("library").tools.clone();
+            tools.umu = ready.umu;
+            let plan = plan_tool_with(
+                &game,
+                &ready.proton,
+                &tools,
+                tool,
+                &crate::launch_defaults(&settings),
+            );
+            match spawn(&plan) {
+                Ok(mut spawned) => {
+                    std::thread::spawn(move || {
+                        let _ = spawned.child.wait();
+                    });
+                }
+                Err(_) => window.set_notice(NOTICE_START),
+            }
+        },
     );
-    drop(app);
-    match spawn(&plan) {
-        Ok(mut spawned) => {
-            std::thread::spawn(move || {
-                let _ = spawned.child.wait();
-            });
-        }
-        Err(_) => window.set_notice(NOTICE_START),
-    }
 }
 
 pub(crate) fn launch_windows_file(path: &std::path::Path) -> Result<(), String> {
     let settings = import::load_settings(&paths::settings_path());
     let (library_path, mut library) = crate::open_library()?;
-    let tools = crate::discover_tools();
-    run_default_file(&settings, &tools, &mut library, path)?;
+    let name = arcana::proton::proton_name("", &settings.default_proton);
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let prepared = arcana::runtime::prepare(
+        &name,
+        arcana::runtime::Prepare {
+            refresh: settings.umu_auto_update,
+            runtimes: true,
+        },
+        &cancel,
+        crate::report_fetch,
+    )
+        .map_err(|stop| crate::prepare_error(stop, &name))?;
+    let mut tools = crate::discover_tools();
+    tools.umu = prepared.umu;
+    run_default_file(&settings, &tools, &mut library, path, &prepared.proton)?;
     import::save_library(&library_path, &library)
 }
 
@@ -475,6 +520,7 @@ fn run_default_file(
     tools: &arcana::launch::ToolPaths,
     library: &mut arcana::model::Library,
     path: &std::path::Path,
+    proton: &std::path::Path,
 ) -> Result<(), String> {
     let ext = path
         .extension()
@@ -488,10 +534,8 @@ fn run_default_file(
     };
     let game = default_game(settings, &exe, &args);
     let _ = std::fs::create_dir_all(&game.prefix);
-    let proton =
-        resolved_proton(&game, settings)?.ok_or_else(|| "Proton introuvable".to_string())?;
     let defaults = crate::launch_defaults(settings);
-    let plan = plan_game_with(&game, Some(proton.as_path()), tools, &defaults)?;
+    let plan = plan_game_with(&game, Some(proton), tools, &defaults)?;
     let prefix = std::path::PathBuf::from(&game.prefix);
     let before = if settings.auto_create_shortcuts && ext != "reg" {
         arcana::lnk::list_prefix_shortcuts(&prefix)
@@ -539,28 +583,118 @@ fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppSta
         return;
     };
     let settings = settings_from(state);
-    let tools = state.lock().expect("library").tools.clone();
-    let ui = ui.clone();
-    let state = state.clone();
+    let name = arcana::proton::proton_name("", &settings.default_proton);
+    let title = file
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Windows".into());
     window.set_notice(0);
-    std::thread::spawn(move || {
-        let mut library = state.lock().expect("library").library.clone();
-        let result = run_default_file(&settings, &tools, &mut library, &file);
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(window) = ui.upgrade() else {
+    let ui_done = ui.clone();
+    let state_done = state.clone();
+    crate::fetch::start(
+        ui.clone(),
+        title,
+        name,
+        settings.umu_auto_update,
+        move |outcome| {
+            let Some(window) = ui_done.upgrade() else {
                 return;
             };
-            match result {
-                Ok(()) => {
-                    let mut app = state.lock().expect("library");
-                    app.library = library;
-                    let _ = import::save_library(&app.library_path, &app.library);
-                    drop(app);
-                    publish(&window, &state);
+            let ready = match outcome.result {
+                Ok(ready) => ready,
+                Err(fail) => {
+                    window.set_mode(outcome.previous_mode);
+                    show_fetch_fail(&window, fail);
+                    return;
                 }
-                Err(_) => window.set_notice(NOTICE_START),
+            };
+            window.set_mode(outcome.previous_mode);
+            let settings = settings_from(&state_done);
+            let mut tools = state_done.lock().expect("library").tools.clone();
+            tools.umu = ready.umu;
+            let proton = ready.proton;
+            let ui_worker = ui_done.clone();
+            let state_worker = state_done.clone();
+            std::thread::spawn(move || {
+                let mut library = state_worker.lock().expect("library").library.clone();
+                let result = run_default_file(&settings, &tools, &mut library, &file, &proton);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(window) = ui_worker.upgrade() else {
+                        return;
+                    };
+                    match result {
+                        Ok(()) => {
+                            let mut app = state_worker.lock().expect("library");
+                            app.library = library;
+                            let _ = import::save_library(&app.library_path, &app.library);
+                            drop(app);
+                            publish(&window, &state_worker);
+                        }
+                        Err(_) => window.set_notice(NOTICE_START),
+                    }
+                });
+            });
+        },
+    );
+}
+
+fn show_fetch_fail(window: &MainWindow, fail: crate::fetch::FetchFail) {
+    match fail {
+        crate::fetch::FetchFail::Proton => window.set_notice(NOTICE_PROTON),
+        crate::fetch::FetchFail::Umu => window.set_notice(NOTICE_UMU),
+        crate::fetch::FetchFail::Cancelled => {}
+    }
+}
+
+fn latest_row(variant: usize) -> Option<arcana::proton_manager::ReleaseRow> {
+    let variant = arcana::proton_manager::variants().get(variant)?;
+    let alias = arcana::proton::alias_by_id(variant.id)?;
+    Some(arcana::proton_manager::ReleaseRow {
+        name: alias.name.to_string(),
+        tag: alias.name.to_string(),
+        url: String::new(),
+        installed: arcana::proton_manager::find_installed_alias(alias.name).is_some(),
+        prerelease: false,
+    })
+}
+
+fn proton_labels(rows: &[arcana::proton_manager::ReleaseRow]) -> Vec<String> {
+    rows.iter()
+        .map(|row| {
+            if row.installed {
+                format!("{}  ·  installed", row.name)
+            } else {
+                row.name.clone()
             }
-        });
+        })
+        .collect()
+}
+
+fn show_proton_progress(ui: &slint::Weak<MainWindow>, event: arcana::proton_manager::InstallEvent) {
+    let ui = ui.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(window) = ui.upgrade() else {
+            return;
+        };
+        match event {
+            arcana::proton_manager::InstallEvent::Download { received, total } => {
+                window.set_proton_phase(1);
+                if let Some(total) = total.filter(|total| *total > 0) {
+                    let fraction = (received as f32 / total as f32).clamp(0.0, 1.0);
+                    window.set_proton_known(true);
+                    window.set_proton_progress(fraction);
+                    window.set_proton_amount(format!("{}%", (fraction * 100.0) as u32).into());
+                } else {
+                    window.set_proton_known(false);
+                    window.set_proton_amount(format_bytes(received).into());
+                }
+            }
+            arcana::proton_manager::InstallEvent::Extract => {
+                window.set_proton_phase(2);
+                window.set_proton_known(true);
+                window.set_proton_progress(1.0);
+            }
+        }
     });
 }
 
@@ -574,24 +708,22 @@ fn request_proton_list(ui: slint::Weak<MainWindow>, variant: usize) {
             let Some(ui) = ui.upgrade() else {
                 return;
             };
-            match result {
+            let mut rows = match result {
                 Ok(rows) => {
-                    let labels: Vec<String> = rows
-                        .iter()
-                        .map(|row| {
-                            if row.installed {
-                                format!("{}  ·  installed", row.name)
-                            } else {
-                                row.name.clone()
-                            }
-                        })
-                        .collect();
-                    *proton_rows().lock().expect("rows") = rows;
-                    ui.set_proton_names(string_model(&labels));
                     ui.set_proton_status(slint::SharedString::new());
+                    rows
                 }
-                Err(error) => ui.set_proton_status(error.into()),
+                Err(error) => {
+                    ui.set_proton_status(error.into());
+                    Vec::new()
+                }
+            };
+            if let Some(latest) = latest_row(variant) {
+                rows.insert(0, latest);
             }
+            let labels = proton_labels(&rows);
+            *proton_rows().lock().expect("rows") = rows;
+            ui.set_proton_names(string_model(&labels));
         });
     });
 }
@@ -746,36 +878,20 @@ fn install_proton(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, in
     let ui_progress = ui.clone();
     let state = state.clone();
     std::thread::spawn(move || {
-        let result =
+        let result = if row.url.is_empty() {
+            arcana::proton_manager::ensure_alias(&row.name, true, &cancel, |event| {
+                show_proton_progress(&ui_progress, event);
+            })
+            .map(|_| ())
+            .map_err(|stop| match stop {
+                arcana::proton_manager::AliasStop::Cancelled => "annulé".into(),
+                arcana::proton_manager::AliasStop::Missing => "Proton introuvable".into(),
+            })
+        } else {
             arcana::proton_manager::install_release(&row.url, &row.name, &cancel, |event| {
-                let ui_progress = ui_progress.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    let Some(window) = ui_progress.upgrade() else {
-                        return;
-                    };
-                    match event {
-                        arcana::proton_manager::InstallEvent::Download { received, total } => {
-                            window.set_proton_phase(1);
-                            if let Some(total) = total.filter(|total| *total > 0) {
-                                let fraction = (received as f32 / total as f32).clamp(0.0, 1.0);
-                                window.set_proton_known(true);
-                                window.set_proton_progress(fraction);
-                                window.set_proton_amount(
-                                    format!("{}%", (fraction * 100.0) as u32).into(),
-                                );
-                            } else {
-                                window.set_proton_known(false);
-                                window.set_proton_amount(format_bytes(received).into());
-                            }
-                        }
-                        arcana::proton_manager::InstallEvent::Extract => {
-                            window.set_proton_phase(2);
-                            window.set_proton_known(true);
-                            window.set_proton_progress(1.0);
-                        }
-                    }
-                });
-            });
+                show_proton_progress(&ui_progress, event);
+            })
+        };
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = ui_done.upgrade() else {
                 return;

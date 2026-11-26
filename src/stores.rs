@@ -8,10 +8,12 @@ use std::time::Duration;
 use crate::import::new_client_game;
 use crate::launch::{spawn, stop_process_group, CommandPlan};
 use crate::model::{slugify, Game};
+use crate::paths;
 
 // Copié de Faugus launcher.py : LAUNCHER_EXE_PATHS et download_launcher.
 // Faugus ne pose pas de GAMEID sur l'installeur ; l'entrée garde umu_game_id habituel.
 
+#[derive(Clone, Copy)]
 pub struct StoreClient {
     pub id: &'static str,
     pub title: &'static str,
@@ -19,11 +21,13 @@ pub struct StoreClient {
     pub file_name: &'static str,
     pub exe: &'static str,
     pub launch_arguments: &'static str,
+    pub opens_window: bool,
     wayland_off: bool,
     writecopy: bool,
     kind: InstallKind,
 }
 
+#[derive(Clone, Copy)]
 enum InstallKind {
     Exe(&'static [&'static str]),
     Msi,
@@ -38,6 +42,7 @@ const CLIENTS: &[StoreClient] = &[
         file_name: "AmazonGamesSetup.exe",
         exe: "drive_c/users/steamuser/AppData/Local/Amazon Games/App/Amazon Games.exe",
         launch_arguments: "PROTON_ENABLE_WAYLAND=0",
+        opens_window: true,
         wayland_off: true,
         writecopy: false,
         kind: InstallKind::Exe(&[]),
@@ -49,6 +54,7 @@ const CLIENTS: &[StoreClient] = &[
         file_name: "Battle.net-Setup.exe",
         exe: "drive_c/Program Files (x86)/Battle.net/Battle.net.exe",
         launch_arguments: "WINE_SIMULATE_WRITECOPY=1\nPROTON_ENABLE_WAYLAND=0",
+        opens_window: true,
         wayland_off: true,
         writecopy: true,
         kind: InstallKind::Exe(&[
@@ -63,6 +69,7 @@ const CLIENTS: &[StoreClient] = &[
         file_name: "EAappInstaller.exe",
         exe: "drive_c/Program Files/Electronic Arts/EA Desktop/EA Desktop/EALauncher.exe",
         launch_arguments: "PROTON_ENABLE_WAYLAND=0",
+        opens_window: false,
         wayland_off: true,
         writecopy: false,
         kind: InstallKind::Exe(&["/S"]),
@@ -74,6 +81,7 @@ const CLIENTS: &[StoreClient] = &[
         file_name: "EpicGamesLauncherInstaller.msi",
         exe: "drive_c/Program Files/Epic Games/Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe",
         launch_arguments: "PROTON_ENABLE_WAYLAND=0",
+        opens_window: true,
         wayland_off: true,
         writecopy: false,
         kind: InstallKind::Msi,
@@ -85,6 +93,7 @@ const CLIENTS: &[StoreClient] = &[
         file_name: "gog.tar.gz",
         exe: "drive_c/Program Files/GOG Galaxy/GalaxyClient.exe",
         launch_arguments: "",
+        opens_window: false,
         wayland_off: false,
         writecopy: false,
         kind: InstallKind::Gog,
@@ -96,6 +105,7 @@ const CLIENTS: &[StoreClient] = &[
         file_name: "UbisoftConnectInstaller.exe",
         exe: "drive_c/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/UbisoftConnect.exe",
         launch_arguments: "PROTON_ENABLE_WAYLAND=0",
+        opens_window: false,
         wayland_off: true,
         writecopy: false,
         kind: InstallKind::Exe(&["/S"]),
@@ -163,24 +173,19 @@ pub enum InstallStop {
     Failed,
 }
 
-pub fn run_install(
+pub fn fetch_installer(
     client: &StoreClient,
-    prefix: &Path,
-    proton: &Path,
-    umu: &Path,
     cancel: &AtomicBool,
-    pgid: &Mutex<Option<i32>>,
-    status: &dyn Fn(&str),
-) -> Result<(), InstallStop> {
+    mut progress: impl FnMut(u64, Option<u64>),
+) -> Result<PathBuf, InstallStop> {
     if cancel.load(Ordering::SeqCst) {
         return Err(InstallStop::Cancelled);
     }
-    status("download");
-    let temp = std::env::temp_dir().join(format!("arcana-{}", client.id));
+    let temp = installer_dir(client);
     let _ = std::fs::remove_dir_all(&temp);
     std::fs::create_dir_all(&temp).map_err(|_| InstallStop::Download)?;
     let archive = temp.join(client.file_name);
-    if let Err(stop) = download(client.url, &archive, cancel) {
+    if let Err(stop) = download(client.url, &archive, cancel, &mut progress) {
         let _ = std::fs::remove_dir_all(&temp);
         return Err(stop);
     }
@@ -188,22 +193,41 @@ pub fn run_install(
         let _ = std::fs::remove_dir_all(&temp);
         return Err(InstallStop::Cancelled);
     }
-    let installer = match client.kind {
+    match client.kind {
         InstallKind::Gog => match extract_gog(&archive, &temp) {
-            Some(path) => path,
+            Some(path) => Ok(path),
             None => {
                 let _ = std::fs::remove_dir_all(&temp);
-                return Err(InstallStop::Failed);
+                Err(InstallStop::Failed)
             }
         },
-        _ => archive,
-    };
-    status("install");
-    let plan = install_plan(client, prefix, proton, umu, &installer);
+        _ => Ok(archive),
+    }
+}
+
+pub fn discard_installer(client: &StoreClient) {
+    let _ = std::fs::remove_dir_all(installer_dir(client));
+}
+
+pub fn launch_installer(
+    client: &StoreClient,
+    prefix: &Path,
+    proton: &Path,
+    umu: &Path,
+    installer: &Path,
+    refresh: bool,
+    cancel: &AtomicBool,
+    pgid: &Mutex<Option<i32>>,
+) -> Result<(), InstallStop> {
+    if cancel.load(Ordering::SeqCst) {
+        discard_installer(client);
+        return Err(InstallStop::Cancelled);
+    }
+    let plan = install_plan(client, prefix, proton, umu, installer, refresh);
     let spawned = match spawn(&plan) {
         Ok(spawned) => spawned,
         Err(_) => {
-            let _ = std::fs::remove_dir_all(&temp);
+            discard_installer(client);
             return Err(InstallStop::Failed);
         }
     };
@@ -215,12 +239,16 @@ pub fn run_install(
     }
     let mut child = spawned.child;
     let _ = child.wait();
-    let _ = std::fs::remove_dir_all(&temp);
+    discard_installer(client);
     if cancel.load(Ordering::SeqCst) {
         Err(InstallStop::Cancelled)
     } else {
         Ok(())
     }
+}
+
+fn installer_dir(client: &StoreClient) -> PathBuf {
+    paths::installers_dir().join(client.id)
 }
 
 fn install_plan(
@@ -229,13 +257,25 @@ fn install_plan(
     proton: &Path,
     umu: &Path,
     installer: &Path,
+    refresh: bool,
 ) -> CommandPlan {
     let mut env = vec![
         ("WINEPREFIX".into(), prefix.to_string_lossy().into_owned()),
         ("PROTONPATH".into(), proton.to_string_lossy().into_owned()),
+        (
+            "PROTON_EAC_RUNTIME".into(),
+            paths::eac_dir().to_string_lossy().into_owned(),
+        ),
+        (
+            "PROTON_BATTLEYE_RUNTIME".into(),
+            paths::be_dir().to_string_lossy().into_owned(),
+        ),
         ("UMU_USE_STEAM".into(), "1".into()),
         ("UMU_CONTAINER_NSENTER".into(), "1".into()),
     ];
+    if !refresh {
+        env.push(("UMU_RUNTIME_UPDATE".into(), "0".into()));
+    }
     if client.wayland_off {
         env.push(("PROTON_ENABLE_WAYLAND".into(), "0".into()));
     }
@@ -271,15 +311,24 @@ fn install_plan(
     }
 }
 
-fn download(url: &str, dest: &Path, cancel: &AtomicBool) -> Result<(), InstallStop> {
+fn download(
+    url: &str,
+    dest: &Path,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(u64, Option<u64>),
+) -> Result<(), InstallStop> {
     let response = ureq::get(url)
         .timeout(Duration::from_secs(180))
         .set("User-Agent", "arcana")
         .call()
         .map_err(|_| InstallStop::Download)?;
+    let total = response
+        .header("Content-Length")
+        .and_then(|value| value.parse().ok());
     let mut reader = response.into_reader();
     let mut file = std::fs::File::create(dest).map_err(|_| InstallStop::Download)?;
     let mut buf = [0u8; 64 * 1024];
+    let mut received = 0u64;
     loop {
         if cancel.load(Ordering::SeqCst) {
             return Err(InstallStop::Cancelled);
@@ -290,6 +339,8 @@ fn download(url: &str, dest: &Path, cancel: &AtomicBool) -> Result<(), InstallSt
         }
         file.write_all(&buf[..read])
             .map_err(|_| InstallStop::Download)?;
+        received += read as u64;
+        progress(received, total);
     }
     Ok(())
 }
@@ -385,6 +436,16 @@ mod tests {
         );
         assert!(client_taken(&[game], client));
         assert!(!client_taken(&[], client));
+        assert!(client_id("battle").unwrap().opens_window);
+        assert!(client_id("amazon").unwrap().opens_window);
+        assert!(client_id("epic").unwrap().opens_window);
+        assert!(!client_id("ea").unwrap().opens_window);
+        assert!(!client_id("gog").unwrap().opens_window);
+        assert!(!client_id("ubisoft").unwrap().opens_window);
+        assert_eq!(
+            installer_dir(client),
+            paths::data_dir().join("installers").join("battle")
+        );
     }
 
     #[test]

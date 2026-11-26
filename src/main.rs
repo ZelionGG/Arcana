@@ -7,9 +7,10 @@ use slint::ComponentHandle;
 
 use arcana::import::{self, load_or_import, save_library};
 use arcana::launch::{plan_game_with, spawn, LaunchDefaults, ToolPaths};
-use arcana::model::{category_names, AppSettings, Game, GameKind, LibraryFilter};
+use arcana::model::{category_names, AppSettings, GameKind, LibraryFilter};
 use arcana::paths::{self, which};
-use arcana::proton::{compatibility_dirs, list_proton_names, resolve_proton, system_proton};
+use arcana::proton::{compatibility_dirs, list_proton_names, proton_name, system_proton};
+use arcana::runtime::{self, FetchEvent, PrepareStop};
 
 use app_state::{
     local_clock, now_stamp, string_model, touch_last_played, AppState, DetailLoader, VisualsAsync,
@@ -17,6 +18,7 @@ use app_state::{
 
 mod app_state;
 mod art_panel;
+mod fetch;
 mod panels;
 mod play;
 mod shelf;
@@ -89,7 +91,7 @@ fn language_code() -> &'static str {
 
 pub(crate) fn discover_tools() -> ToolPaths {
     ToolPaths {
-        umu: which("umu-run").unwrap_or_else(|| PathBuf::from("/usr/bin/umu-run")),
+        umu: paths::choose_umu(&paths::umu_bin(), which("umu-run")),
         steam: which("steam").unwrap_or_else(|| PathBuf::from("steam")),
         gamemoderun: which("gamemoderun"),
         mangohud: which("mangohud"),
@@ -121,9 +123,26 @@ fn headless_launch(id: &str) -> Result<i32, String> {
     if game.is_locked() {
         return Err("le fichier du jeu est introuvable".into());
     }
-    let tools = discover_tools();
     let settings = import::load_settings(&paths::settings_path());
-    let proton = resolved_proton(&game, &settings)?;
+    let (proton, tools) = if game.kind == GameKind::Steam {
+        (None, discover_tools())
+    } else {
+        let name = proton_name(&game.proton, &settings.default_proton);
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let prepared = runtime::prepare(
+            &name,
+            runtime::Prepare {
+                refresh: settings.umu_auto_update,
+                runtimes: true,
+            },
+            &cancel,
+            report_fetch,
+        )
+            .map_err(|stop| prepare_error(stop, &name))?;
+        let mut tools = discover_tools();
+        tools.umu = prepared.umu;
+        (Some(prepared.proton), tools)
+    };
     let plan = plan_game_with(
         &game,
         proton.as_deref(),
@@ -149,25 +168,29 @@ fn headless_launch(id: &str) -> Result<i32, String> {
     Ok(status.code().unwrap_or(1))
 }
 
-fn resolved_proton(game: &Game, settings: &AppSettings) -> Result<Option<PathBuf>, String> {
-    if game.kind == GameKind::Steam {
-        return Ok(None);
+fn prepare_error(stop: PrepareStop, name: &str) -> String {
+    match stop {
+        PrepareStop::ProtonMissing => format!("Proton introuvable : {name}"),
+        PrepareStop::UmuMissing => "umu-run introuvable".into(),
+        PrepareStop::Cancelled => "annulé".into(),
     }
-    let name = if game.proton.trim().is_empty() {
-        settings.default_proton.as_str()
-    } else {
-        game.proton.as_str()
-    };
-    let name = if name.trim().is_empty() {
-        arcana::DEFAULT_PROTON
-    } else {
-        name
-    };
-    let system = system_proton();
-    let dirs = compatibility_dirs();
-    resolve_proton(name, &dirs, system.as_deref())
-        .map(Some)
-        .ok_or_else(|| format!("Proton introuvable : {name}"))
+}
+
+fn report_fetch(event: FetchEvent) {
+    match event {
+        FetchEvent::Download {
+            label,
+            received,
+            total,
+        } => {
+            if let Some(total) = total.filter(|total| *total > 0) {
+                eprintln!("{label} {}%", received.saturating_mul(100) / total);
+            } else {
+                eprintln!("{label} {received} B");
+            }
+        }
+        FetchEvent::Extract { label } => eprintln!("{label} : extraction"),
+    }
 }
 
 pub(crate) fn launch_defaults(settings: &AppSettings) -> LaunchDefaults {

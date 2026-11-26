@@ -18,6 +18,7 @@ pub struct ReleaseRow {
     pub tag: String,
     pub url: String,
     pub installed: bool,
+    pub prerelease: bool,
 }
 
 pub fn variants() -> &'static [Variant] {
@@ -74,11 +75,20 @@ pub fn list_releases(variant: &Variant) -> Result<Vec<ReleaseRow>, String> {
         let installed_here = installed
             .iter()
             .any(|item| release_installed(item, &name, &tag));
+        let prerelease = release
+            .get("prerelease")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false)
+            || release
+                .get("draft")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false);
         rows.push(ReleaseRow {
             installed: installed_here,
             name,
             tag,
             url,
+            prerelease,
         });
     }
     Ok(rows)
@@ -238,7 +248,7 @@ pub fn install_release(
     Ok(())
 }
 
-fn download(
+pub(crate) fn download(
     url: &str,
     dest: &Path,
     cancel: &AtomicBool,
@@ -327,6 +337,251 @@ pub fn delete_installed(name: &str, tag: &str) -> Result<(), String> {
 
 pub fn cancel_flag() -> Arc<AtomicBool> {
     Arc::new(AtomicBool::new(false))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AliasPlan {
+    UseExisting,
+    Download,
+    Missing,
+}
+
+pub enum AliasStop {
+    Missing,
+    Cancelled,
+}
+
+pub fn find_installed_alias(name: &str) -> Option<PathBuf> {
+    if let Ok(root) = install_dir() {
+        let primary = root.join(name);
+        if primary.is_dir() {
+            return Some(primary);
+        }
+    }
+    for dir in compatibility_dirs() {
+        let candidate = dir.join(name);
+        if candidate.is_dir() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+pub fn normalize_version(raw: &str) -> String {
+    let mut text = raw.trim();
+    if let Some(rest) = text.strip_prefix('v') {
+        text = rest;
+    }
+    text.replace("GE-Proton", "")
+        .replace("cachyos-wineland-", "")
+        .replace("wineland-", "")
+        .replace("cachyos-", "")
+        .replace("dwproton-", "")
+        .replace("DW-Proton-", "")
+        .trim_end_matches('+')
+        .trim_matches('-')
+        .to_string()
+}
+
+pub fn same_version(installed: &str, tag: &str) -> bool {
+    normalize_version(installed) == normalize_version(tag)
+}
+
+pub fn read_proton_version(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join("version")).ok()?;
+    let (_, version) = text.trim().split_once(char::is_whitespace)?;
+    let version = version.trim();
+    if version.is_empty() {
+        None
+    } else {
+        Some(version.to_string())
+    }
+}
+
+pub fn compatibilitytool_vdf(display_name: &str) -> String {
+    format!(
+        "\"compatibilitytools\"\n{{\n  \"compat_tools\"\n  {{\n    \"{display_name}\"\n    {{\n      \"install_path\" \".\"\n      \"display_name\" \"{display_name}\"\n      \"from_oslist\"  \"windows\"\n      \"to_oslist\"    \"linux\"\n    }}\n  }}\n}}\n"
+    )
+}
+
+pub(crate) fn alias_plan(
+    refresh: bool,
+    primary_exists: bool,
+    installed: Option<&str>,
+    latest: Option<&str>,
+    found: bool,
+) -> AliasPlan {
+    let present = primary_exists || found;
+    if !refresh && present {
+        return AliasPlan::UseExisting;
+    }
+    if latest.is_none() {
+        return if present {
+            AliasPlan::UseExisting
+        } else {
+            AliasPlan::Missing
+        };
+    }
+    if refresh && primary_exists {
+        if let (Some(installed), Some(latest)) = (installed, latest) {
+            if same_version(installed, latest) {
+                return AliasPlan::UseExisting;
+            }
+        }
+    }
+    AliasPlan::Download
+}
+
+pub fn ensure_alias(
+    name: &str,
+    refresh: bool,
+    cancel: &AtomicBool,
+    report: impl FnMut(InstallEvent),
+) -> Result<PathBuf, AliasStop> {
+    let Some(alias) = crate::proton::alias_by_name(name) else {
+        return Err(AliasStop::Missing);
+    };
+    if cancel.load(Ordering::Relaxed) {
+        return Err(AliasStop::Cancelled);
+    }
+    let found = find_installed_alias(alias.name);
+    if !refresh && found.is_some() {
+        return found.ok_or(AliasStop::Missing);
+    }
+    let root = install_dir().map_err(|_| AliasStop::Missing)?;
+    let primary = root.join(alias.name);
+    let primary_exists = primary.is_dir();
+    let installed = if primary_exists {
+        read_proton_version(&primary)
+    } else {
+        None
+    };
+    let latest = latest_alias_release(alias.id);
+    let latest_tag = latest.as_ref().map(|row| row.tag.as_str());
+    match alias_plan(
+        refresh,
+        primary_exists,
+        installed.as_deref(),
+        latest_tag,
+        found.is_some(),
+    ) {
+        AliasPlan::UseExisting => found.ok_or(AliasStop::Missing),
+        AliasPlan::Missing => Err(AliasStop::Missing),
+        AliasPlan::Download => {
+            let Some(row) = latest else {
+                return found.ok_or(AliasStop::Missing);
+            };
+            match install_alias(&row.url, alias.id, alias.name, cancel, report) {
+                Ok(()) => Ok(primary),
+                Err(error) if error == "annulé" => Err(AliasStop::Cancelled),
+                Err(_) => found.ok_or(AliasStop::Missing),
+            }
+        }
+    }
+}
+
+pub(crate) fn first_stable(rows: &[ReleaseRow]) -> Option<&ReleaseRow> {
+    rows.iter().find(|row| !row.prerelease)
+}
+
+fn latest_alias_release(id: &str) -> Option<ReleaseRow> {
+    let variant = variants().iter().find(|variant| variant.id == id)?;
+    let rows = list_releases(variant).ok()?;
+    let tag = first_stable(&rows)?.tag.clone();
+    rows.into_iter().find(|row| row.tag == tag)
+}
+
+fn install_alias(
+    url: &str,
+    id: &str,
+    name: &str,
+    cancel: &AtomicBool,
+    mut report: impl FnMut(InstallEvent),
+) -> Result<(), String> {
+    let root = install_dir()?;
+    std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    let staging = root.join(format!("__arcana_tmp_{id}"));
+    if staging.exists() {
+        std::fs::remove_dir_all(&staging).map_err(|error| error.to_string())?;
+    }
+    std::fs::create_dir_all(&staging).map_err(|error| error.to_string())?;
+    let archive = std::env::temp_dir().join(format!("arcana-alias-{id}.tar"));
+    let downloaded = download(url, &archive, cancel, |received, total| {
+        report(InstallEvent::Download { received, total });
+    });
+    if let Err(error) = downloaded {
+        let _ = std::fs::remove_dir_all(&staging);
+        let _ = std::fs::remove_file(&archive);
+        return Err(error);
+    }
+    if cancel.load(Ordering::Relaxed) {
+        let _ = std::fs::remove_dir_all(&staging);
+        let _ = std::fs::remove_file(&archive);
+        return Err("annulé".into());
+    }
+    report(InstallEvent::Extract);
+    let extracted = extract_alias(&archive, &staging);
+    let _ = std::fs::remove_file(&archive);
+    let extracted = match extracted {
+        Ok(path) => path,
+        Err(error) => {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(error);
+        }
+    };
+    if let Err(error) = std::fs::write(
+        extracted.join("compatibilitytool.vdf"),
+        compatibilitytool_vdf(name),
+    ) {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(error.to_string());
+    }
+    let dest = root.join(name);
+    let backup = root.join(format!("__arcana_old_{id}"));
+    if dest.exists() {
+        let _ = std::fs::remove_dir_all(&backup);
+        if let Err(error) = std::fs::rename(&dest, &backup) {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(error.to_string());
+        }
+    }
+    if let Err(error) = std::fs::rename(&extracted, &dest) {
+        let _ = std::fs::rename(&backup, &dest);
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(error.to_string());
+    }
+    let _ = std::fs::remove_dir_all(&backup);
+    let _ = std::fs::remove_dir_all(&staging);
+    Ok(())
+}
+
+fn extract_alias(archive: &Path, staging: &Path) -> Result<PathBuf, String> {
+    let status = std::process::Command::new("tar")
+        .args([
+            "-xf",
+            &archive.to_string_lossy(),
+            "-C",
+            &staging.to_string_lossy(),
+        ])
+        .status()
+        .map_err(|error| format!("tar : {error}"))?;
+    if !status.success() {
+        return Err("extraction impossible".into());
+    }
+    let mut dirs = Vec::new();
+    for entry in std::fs::read_dir(staging).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        if entry.path().is_dir() {
+            dirs.push(entry.path());
+        }
+    }
+    if let Some(found) = dirs.iter().find(|dir| dir.join("proton").is_file()) {
+        return Ok(found.clone());
+    }
+    if dirs.len() == 1 {
+        return Ok(dirs.remove(0));
+    }
+    Err("archive inattendue".into())
 }
 
 #[cfg(test)]
@@ -425,5 +680,60 @@ mod tests {
             Some("game")
         );
         assert_eq!(refuse_delete(crate::SYSTEM_PROTON, "", &[]), Some("system"));
+    }
+
+    #[test]
+    fn latest_alias_keeps_an_existing_copy_when_the_check_fails() {
+        assert_eq!(normalize_version("cachyos-10.0-1"), "10.0-1");
+        assert_eq!(normalize_version("GE-Proton10-1"), "10-1");
+        assert_eq!(normalize_version("cachyos-wineland-9"), "9");
+        assert_eq!(normalize_version("dwproton-10"), "10");
+        assert_eq!(normalize_version("vGE-Proton10-1+"), "10-1");
+        let root = std::env::temp_dir().join(format!("arcana-ver-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("version"), "1700000000 GE-Proton10-1\n").unwrap();
+        let installed = read_proton_version(&root).unwrap();
+        assert!(same_version(&installed, "GE-Proton10-1"));
+        assert_eq!(
+            alias_plan(true, true, Some(&installed), Some("GE-Proton10-1"), true),
+            AliasPlan::UseExisting
+        );
+        assert_eq!(
+            alias_plan(true, true, Some(&installed), None, true),
+            AliasPlan::UseExisting
+        );
+        assert_eq!(
+            alias_plan(false, false, None, None, false),
+            AliasPlan::Missing
+        );
+        assert_eq!(
+            alias_plan(true, true, Some("10-1"), Some("GE-Proton10-2"), true),
+            AliasPlan::Download
+        );
+        let vdf = compatibilitytool_vdf("Proton-CachyOS Latest");
+        assert!(vdf.contains("\"display_name\" \"Proton-CachyOS Latest\""));
+        assert!(vdf.contains("\"install_path\" \".\""));
+        let rows = vec![
+            ReleaseRow {
+                name: "Proton-CachyOS-11.0-nightly".into(),
+                tag: "cachyos-11.0-nightly".into(),
+                url: "https://example/nightly".into(),
+                installed: false,
+                prerelease: true,
+            },
+            ReleaseRow {
+                name: "Proton-CachyOS-11.0-20261015-slr".into(),
+                tag: "cachyos-11.0-20261015-slr".into(),
+                url: "https://example/stable".into(),
+                installed: false,
+                prerelease: false,
+            },
+        ];
+        assert_eq!(
+            first_stable(&rows).unwrap().tag,
+            "cachyos-11.0-20261015-slr"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -1128,6 +1128,13 @@ export component MainWindow inherits Window {
     in-out property <bool> set-autostart: false;
     in-out property <bool> set-shortcuts: false;
     in-out property <string> set-logs-size: "0 B";
+    in-out property <bool> launch-fetch: false;
+    in-out property <int> launch-phase: 0;
+    in-out property <bool> launch-known: false;
+    in-out property <float> launch-progress: 0;
+    in-out property <string> launch-amount: "";
+    in-out property <bool> launch-install: false;
+    in-out property <string> launch-note: "";
     in-out property <bool> proton-open: false;
     in-out property <int> proton-variant: 0;
     in-out property <[string]> proton-names;
@@ -2574,12 +2581,49 @@ export component MainWindow inherits Window {
         }
 
         Text {
-            text: @tr("Launching {}…", root.launching-title);
+            text: root.launch-install ? @tr("Installing…") : @tr("Launching {}…", root.launching-title);
             color: root.secondary;
             font-size: 16px;
             font-weight: 500;
             horizontal-alignment: center;
             wrap: word-wrap;
+        }
+
+        if root.launch-note != "": Text {
+            text: @tr("{} will open", root.launch-note);
+            color: root.secondary;
+            font-size: 13px;
+            font-italic: true;
+            horizontal-alignment: center;
+        }
+
+        if root.launch-fetch: VerticalLayout {
+            width: parent.width;
+            spacing: 8px;
+            alignment: center;
+            if root.launch-known: HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: min(280px, parent.width);
+                    height: 4px;
+                    border-radius: 2px;
+                    background: #ffffff14;
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width * max(0, min(root.launch-progress, 1));
+                        height: 4px;
+                        border-radius: 2px;
+                        background: #efe9de;
+                    }
+                }
+            }
+            Text {
+                text: root.launch-phase == 2 ? @tr("Extracting…") : root.launch-amount;
+                color: root.secondary;
+                font-size: 12px;
+                horizontal-alignment: center;
+            }
         }
 
         HorizontalLayout {
@@ -3247,7 +3291,7 @@ export component MainWindow inherits Window {
                                 alignment: start;
                                 spacing: 8px;
                                 Switch { checked <=> root.set-umu-update; }
-                                Text { text: @tr("Update the umu runtime"); color: root.ink; vertical-alignment: center; }
+                                Text { text: @tr("Automatic updates"); color: root.ink; vertical-alignment: center; }
                             }
                             Text { text: @tr("GPU"); color: root.secondary; font-size: 13px; }
                             ComboBox { model: root.set-gpus; current-index <=> root.set-gpu-index; }

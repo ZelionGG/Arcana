@@ -1,4 +1,5 @@
 pub mod backup;
+pub mod components;
 pub mod gpu;
 pub mod import;
 pub mod launch;
@@ -7,6 +8,7 @@ pub mod model;
 pub mod paths;
 pub mod proton;
 pub mod proton_manager;
+pub mod runtime;
 pub mod steam_library;
 pub mod stores;
 pub mod wallpaper;

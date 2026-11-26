@@ -187,6 +187,12 @@ msgstr "Confirm?"
 msgid "Launching {}…"
 msgstr "Launching {}…"
 
+msgid "Installing…"
+msgstr "Installing…"
+
+msgid "{} will open"
+msgstr "{} will open"
+
 msgid "Cancel launch"
 msgstr "Cancel launch"
 
@@ -337,8 +343,8 @@ msgstr "Wayland driver"
 msgid "WOW64"
 msgstr "WOW64"
 
-msgid "Update the umu runtime"
-msgstr "Update the umu runtime"
+msgid "Automatic updates"
+msgstr "Automatic updates"
 
 msgid "GPU"
 msgstr "GPU"

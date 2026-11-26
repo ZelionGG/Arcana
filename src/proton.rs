@@ -1,6 +1,53 @@
 use std::path::{Path, PathBuf};
 
-use crate::{DEFAULT_PROTON, SYSTEM_PROTON};
+use crate::SYSTEM_PROTON;
+
+pub struct ProtonAlias {
+    pub id: &'static str,
+    pub name: &'static str,
+}
+
+pub fn proton_aliases() -> &'static [ProtonAlias] {
+    &[
+        ProtonAlias {
+            id: "cachyos",
+            name: "Proton-CachyOS Latest",
+        },
+        ProtonAlias {
+            id: "ge",
+            name: "Proton-GE Latest",
+        },
+        ProtonAlias {
+            id: "dw",
+            name: "DW-Proton Latest",
+        },
+        ProtonAlias {
+            id: "wineland",
+            name: "Proton-Wineland Latest",
+        },
+    ]
+}
+
+pub fn alias_by_name(name: &str) -> Option<&'static ProtonAlias> {
+    proton_aliases().iter().find(|alias| alias.name == name)
+}
+
+pub fn alias_by_id(id: &str) -> Option<&'static ProtonAlias> {
+    proton_aliases().iter().find(|alias| alias.id == id)
+}
+
+pub fn proton_name(game_proton: &str, default_proton: &str) -> String {
+    let name = if game_proton.trim().is_empty() {
+        default_proton
+    } else {
+        game_proton
+    };
+    if name.trim().is_empty() {
+        proton_aliases()[0].name.to_string()
+    } else {
+        name.to_string()
+    }
+}
 
 pub fn compatibility_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
@@ -48,8 +95,10 @@ pub fn list_proton_names(dirs: &[PathBuf], system: Option<&Path>) -> Vec<String>
         }
     }
     names.sort();
-    if !names.iter().any(|name| name == DEFAULT_PROTON) {
-        names.insert(0, DEFAULT_PROTON.to_string());
+    for alias in proton_aliases().iter().rev() {
+        if !names.iter().any(|name| name == alias.name) {
+            names.insert(0, alias.name.to_string());
+        }
     }
     names
 }
@@ -89,7 +138,12 @@ mod tests {
 
         let names = list_proton_names(&[tools], Some(&system));
         assert!(names.contains(&SYSTEM_PROTON.to_string()));
-        assert!(names.contains(&"Proton-CachyOS Latest".to_string()));
+        for alias in proton_aliases() {
+            assert!(names.contains(&alias.name.to_string()));
+        }
+        assert!(alias_by_name("GE-Proton10-1").is_none());
+        assert_eq!(proton_name("", ""), proton_aliases()[0].name);
+        assert_eq!(proton_name("GE-Proton10-1", "Proton-GE Latest"), "GE-Proton10-1");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -12,7 +12,6 @@ use arcana::launch::{
 use arcana::model::GameKind;
 
 use crate::app_state::*;
-use crate::resolved_proton;
 use crate::shelf::{publish, refresh_card_running, shift_filter, toggle_favorite};
 use crate::stage::sync_detail_meta;
 use crate::MainWindow;
@@ -226,32 +225,73 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
         publish(&window, state);
         return;
     }
-    if game.kind == GameKind::Umu && !state.lock().expect("library").tools.umu.is_file() {
-        window.set_notice(NOTICE_UMU);
+    if game.kind == GameKind::Umu {
+        let (name, refresh) = {
+            let app = state.lock().expect("library");
+            (
+                arcana::proton::proton_name(&game.proton, &app.settings.default_proton),
+                app.settings.umu_auto_update,
+            )
+        };
+        let ui_done = ui.clone();
+        let state_done = state.clone();
+        let id_done = id.clone();
+        let game_done = game.clone();
+        crate::fetch::start(ui.clone(), game.title.clone(), name, refresh, move |outcome| {
+            let Some(window) = ui_done.upgrade() else {
+                return;
+            };
+            let ready = match outcome.result {
+                Ok(ready) => ready,
+                Err(fail) => {
+                    window.set_mode(outcome.previous_mode);
+                    match fail {
+                        crate::fetch::FetchFail::Proton => window.set_notice(NOTICE_PROTON),
+                        crate::fetch::FetchFail::Umu => window.set_notice(NOTICE_UMU),
+                        crate::fetch::FetchFail::Cancelled => {}
+                    }
+                    return;
+                }
+            };
+            let (defaults, mut tools) = {
+                let app = state_done.lock().expect("library");
+                (crate::launch_defaults(&app.settings), app.tools.clone())
+            };
+            tools.umu = ready.umu;
+            let plan = match plan_game_with(&game_done, Some(&ready.proton), &tools, &defaults) {
+                Ok(plan) => plan,
+                Err(_) => {
+                    window.set_mode(outcome.previous_mode);
+                    window.set_notice(NOTICE_START);
+                    return;
+                }
+            };
+            begin_launch(&ui_done, &state_done, &window, id_done, &game_done, plan);
+        });
         return;
     }
-    let (proton, defaults, tools) = {
+    let (defaults, tools) = {
         let app = state.lock().expect("library");
-        let proton = match resolved_proton(&game, &app.settings) {
-            Ok(path) => path,
-            Err(_) => {
-                window.set_notice(NOTICE_PROTON);
-                return;
-            }
-        };
-        (
-            proton,
-            crate::launch_defaults(&app.settings),
-            app.tools.clone(),
-        )
+        (crate::launch_defaults(&app.settings), app.tools.clone())
     };
-    let plan = match plan_game_with(&game, proton.as_deref(), &tools, &defaults) {
+    let plan = match plan_game_with(&game, None, &tools, &defaults) {
         Ok(plan) => plan,
         Err(_) => {
             window.set_notice(NOTICE_START);
             return;
         }
     };
+    begin_launch(ui, state, &window, id, &game, plan);
+}
+
+fn begin_launch(
+    ui: &slint::Weak<MainWindow>,
+    state: &Arc<Mutex<AppState>>,
+    window: &MainWindow,
+    id: String,
+    game: &arcana::model::Game,
+    plan: arcana::launch::CommandPlan,
+) {
     let tracks = plan.tracks_session;
     let is_steam = game.kind == GameKind::Steam;
     match spawn(&plan) {
@@ -308,9 +348,20 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
 }
 
 fn cancel_launch(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+    let fetch_mode = crate::fetch::cancel_fetch();
+    let install_mode = crate::art_panel::cancel_install();
     let taken = {
         let mut app = state.lock().expect("library");
         let Some(overlay) = app.launching.take() else {
+            drop(app);
+            if let Some(window) = ui.upgrade() {
+                window.set_launch_fetch(false);
+                window.set_launch_install(false);
+                window.set_launch_note(slint::SharedString::new());
+                if let Some(mode) = fetch_mode.or(install_mode) {
+                    window.set_mode(mode);
+                }
+            }
             return;
         };
         let mut kill_targets = None;

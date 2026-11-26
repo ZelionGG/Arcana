@@ -187,6 +187,12 @@ msgstr "Confirmer ?"
 msgid "Launching {}…"
 msgstr "Lancement en cours de {}…"
 
+msgid "Installing…"
+msgstr "Installation en cours"
+
+msgid "{} will open"
+msgstr "{} va s'ouvrir"
+
 msgid "Cancel launch"
 msgstr "Annuler le lancement"
 
@@ -337,8 +343,8 @@ msgstr "Pilote Wayland"
 msgid "WOW64"
 msgstr "WOW64"
 
-msgid "Update the umu runtime"
-msgstr "Mettre à jour le runtime umu"
+msgid "Automatic updates"
+msgstr "Mises à jour automatiques"
 
 msgid "GPU"
 msgstr "GPU"

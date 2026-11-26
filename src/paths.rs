@@ -43,6 +43,42 @@ pub fn logs_dir() -> PathBuf {
     data_dir().join("logs")
 }
 
+pub fn umu_bin() -> PathBuf {
+    data_dir().join("umu-run")
+}
+
+pub fn umu_version_file() -> PathBuf {
+    data_dir().join("umu-version.txt")
+}
+
+pub fn components_dir() -> PathBuf {
+    data_dir().join("components")
+}
+
+pub fn installers_dir() -> PathBuf {
+    data_dir().join("installers")
+}
+
+pub fn eac_dir() -> PathBuf {
+    components_dir().join("eac")
+}
+
+pub fn be_dir() -> PathBuf {
+    components_dir().join("be")
+}
+
+pub fn components_version_file() -> PathBuf {
+    components_dir().join("version.txt")
+}
+
+pub fn choose_umu(bundled: &Path, system: Option<PathBuf>) -> PathBuf {
+    if bundled.is_file() {
+        bundled.to_path_buf()
+    } else {
+        system.unwrap_or_else(|| PathBuf::from("/usr/bin/umu-run"))
+    }
+}
+
 pub fn autostart_desktop_path() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -92,4 +128,23 @@ pub fn which(name: &str) -> Option<PathBuf> {
 
 pub fn exe_parent_exists(path: &Path) -> bool {
     path.is_file()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn downloaded_umu_wins_over_the_system_binary() {
+        let root = std::env::temp_dir().join(format!("arcana-umu-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let bundled = root.join("umu-run");
+        let system = root.join("system-umu");
+        std::fs::write(&system, b"system").unwrap();
+        assert_eq!(choose_umu(&bundled, Some(system.clone())), system);
+        std::fs::write(&bundled, b"#!/bin/sh\n").unwrap();
+        assert_eq!(choose_umu(&bundled, Some(system)), bundled);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

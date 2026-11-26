@@ -129,6 +129,16 @@ fn umu_plan(
     let mut env = Vec::new();
     push_env(&mut env, "WINEPREFIX", &game.prefix);
     push_env(&mut env, "PROTONPATH", &proton_path.to_string_lossy());
+    push_env(
+        &mut env,
+        "PROTON_EAC_RUNTIME",
+        &crate::paths::eac_dir().to_string_lossy(),
+    );
+    push_env(
+        &mut env,
+        "PROTON_BATTLEYE_RUNTIME",
+        &crate::paths::be_dir().to_string_lossy(),
+    );
     match tool {
         Some(PrefixTool::Winetricks) => {
             push_env(&mut env, "GAMEID", "winetricks-gui");
