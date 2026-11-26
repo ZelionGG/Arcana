@@ -1,6 +1,5 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -31,7 +30,6 @@ pub struct StoreClient {
 enum InstallKind {
     Exe(&'static [&'static str]),
     Msi,
-    Gog,
 }
 
 const CLIENTS: &[StoreClient] = &[
@@ -89,14 +87,26 @@ const CLIENTS: &[StoreClient] = &[
     StoreClient {
         id: "gog",
         title: "GOG Galaxy",
-        url: "https://github.com/Faugus/components/releases/download/v1.0.1/gog.tar.gz",
-        file_name: "gog.tar.gz",
+        url: "https://content-system.gog.com/open_link/download?path=/open/galaxy/client/setup_galaxy_2.0.94.27.exe",
+        file_name: "setup_galaxy_2.0.94.27.exe",
         exe: "drive_c/Program Files/GOG Galaxy/GalaxyClient.exe",
         launch_arguments: "",
         opens_window: false,
         wayland_off: false,
         writecopy: false,
-        kind: InstallKind::Gog,
+        kind: InstallKind::Exe(&["/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES"]),
+    },
+    StoreClient {
+        id: "rockstar",
+        title: "Rockstar Launcher",
+        url: "https://gamedownloads.rockstargames.com/public/installer/Rockstar-Games-Launcher.exe",
+        file_name: "Rockstar-Games-Launcher.exe",
+        exe: "drive_c/Program Files/Rockstar Games/Launcher/Launcher.exe",
+        launch_arguments: "PROTON_ENABLE_WAYLAND=0",
+        opens_window: true,
+        wayland_off: true,
+        writecopy: false,
+        kind: InstallKind::Exe(&[]),
     },
     StoreClient {
         id: "ubisoft",
@@ -109,6 +119,18 @@ const CLIENTS: &[StoreClient] = &[
         wayland_off: true,
         writecopy: false,
         kind: InstallKind::Exe(&["/S"]),
+    },
+    StoreClient {
+        id: "wargaming",
+        title: "Wargaming Game Center",
+        url: "https://redirect.wargaming.net/WGC/Wargaming_Game_Center_Install_NA.exe",
+        file_name: "wargaming_game_center_install_na_dgp3m1ci2u7l.exe",
+        exe: "drive_c/ProgramData/Wargaming.net/GameCenter/wgc.exe",
+        launch_arguments: "",
+        opens_window: true,
+        wayland_off: false,
+        writecopy: false,
+        kind: InstallKind::Exe(&["/SILENT"]),
     },
 ];
 
@@ -193,16 +215,7 @@ pub fn fetch_installer(
         let _ = std::fs::remove_dir_all(&temp);
         return Err(InstallStop::Cancelled);
     }
-    match client.kind {
-        InstallKind::Gog => match extract_gog(&archive, &temp) {
-            Some(path) => Ok(path),
-            None => {
-                let _ = std::fs::remove_dir_all(&temp);
-                Err(InstallStop::Failed)
-            }
-        },
-        _ => Ok(archive),
-    }
+    Ok(archive)
 }
 
 pub fn discard_installer(client: &StoreClient) {
@@ -290,12 +303,6 @@ fn install_plan(
             argv.push(installer.to_string_lossy().into_owned());
             argv.push("/passive".into());
         }
-        InstallKind::Gog => {
-            argv.push(installer.to_string_lossy().into_owned());
-            argv.push("/VERYSILENT".into());
-            argv.push("/NORESTART".into());
-            argv.push("/SUPPRESSMSGBOXES".into());
-        }
         InstallKind::Exe(args) => {
             argv.push(installer.to_string_lossy().into_owned());
             argv.extend(args.iter().map(|arg| (*arg).to_string()));
@@ -343,21 +350,6 @@ fn download(
         progress(received, total);
     }
     Ok(())
-}
-
-fn extract_gog(archive: &Path, dest: &Path) -> Option<PathBuf> {
-    let status = Command::new("tar")
-        .arg("-xzf")
-        .arg(archive)
-        .arg("-C")
-        .arg(dest)
-        .status()
-        .ok()?;
-    if !status.success() {
-        return None;
-    }
-    let installer = dest.join("gog").join("GalaxySetup.exe");
-    installer.is_file().then_some(installer)
 }
 
 fn version_key(name: &str) -> Vec<u32> {
@@ -442,6 +434,32 @@ mod tests {
         assert!(!client_id("ea").unwrap().opens_window);
         assert!(!client_id("gog").unwrap().opens_window);
         assert!(!client_id("ubisoft").unwrap().opens_window);
+        let rockstar = client_id("rockstar").unwrap();
+        assert!(rockstar.opens_window);
+        assert_eq!(
+            rockstar.exe,
+            "drive_c/Program Files/Rockstar Games/Launcher/Launcher.exe"
+        );
+        let wargaming = client_id("wargaming").unwrap();
+        assert!(wargaming.opens_window);
+        assert_eq!(
+            wargaming.exe,
+            "drive_c/ProgramData/Wargaming.net/GameCenter/wgc.exe"
+        );
+        let ids: Vec<_> = clients().iter().map(|client| client.id).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "amazon",
+                "battle",
+                "ea",
+                "epic",
+                "gog",
+                "rockstar",
+                "ubisoft",
+                "wargaming",
+            ]
+        );
         assert_eq!(
             installer_dir(client),
             paths::data_dir().join("installers").join("battle")

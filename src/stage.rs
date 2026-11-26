@@ -451,6 +451,7 @@ pub(crate) fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game
         ui.set_current_title(SharedString::new());
         ui.set_current_locked(false);
         ui.set_current_steam(false);
+        ui.set_current_native(false);
         ui.set_current_running(false);
         ui.set_current_favorite(false);
         ui.set_confirm_stop(false);
@@ -489,6 +490,7 @@ pub(crate) fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game
     ui.set_current_title(game.title.clone().into());
     ui.set_current_locked(game.is_locked());
     ui.set_current_steam(game.kind == GameKind::Steam);
+    ui.set_current_native(game.kind == GameKind::Native);
     ui.set_current_running(live.is_some());
     ui.set_current_favorite(game.favorite);
     ui.set_confirm_stop(live.is_some() && confirming);

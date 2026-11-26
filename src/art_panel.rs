@@ -158,6 +158,8 @@ fn open_add_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.set_add_status(SharedString::new());
     ui.set_add_busy(INSTALL.lock().expect("install").is_some());
     ui.set_add_source(0);
+    ui.set_add_runtime_index(0);
+    ui.set_runtime_names(string_model(&runtime_labels(lang)));
     ui.set_art_query(SharedString::new());
     ui.set_art_tab(0);
     ui.set_art_source_filter(0);
@@ -1058,6 +1060,11 @@ fn source_labels(lang: &str) -> Vec<String> {
         } else {
             "Windows executable".to_string()
         },
+        if lang == "fr" {
+            "Jeu Linux".to_string()
+        } else {
+            "Linux game".to_string()
+        },
         "Steam".to_string(),
     ];
     for client in arcana::stores::clients() {
@@ -1197,12 +1204,12 @@ fn apply_add_source(ui: &MainWindow, state: &Arc<Mutex<AppState>>, source: i32) 
         }
         return;
     }
-    if source == 1 {
+    if source == 2 {
         load_steam_games(ui);
         return;
     }
-    if source >= 2 {
-        let Some(client) = arcana::stores::client_at((source - 2) as usize) else {
+    if source >= 3 {
+        let Some(client) = arcana::stores::client_at((source - 3) as usize) else {
             return;
         };
         ui.set_new_path(SharedString::new());
@@ -1312,10 +1319,64 @@ fn confirm_add(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     if source <= 0 {
         confirm_exe(ui, state);
     } else if source == 1 {
+        confirm_linux(ui, state);
+    } else if source == 2 {
         confirm_steam(ui, state);
     } else {
         confirm_client(ui, state, source);
     }
+}
+
+fn confirm_linux(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+    let Some(window) = ui.upgrade() else {
+        return;
+    };
+    let path = window.get_new_path().to_string();
+    if path.is_empty() {
+        window.set_notice(NOTICE_NEED_FILE);
+        return;
+    }
+    let title = window.get_new_title().to_string();
+    let runtime = runtime_at(window.get_add_runtime_index());
+    let game = {
+        let app = state.lock().expect("library");
+        import::new_linux_game(
+            &title,
+            std::path::Path::new(&path),
+            runtime,
+            &app.library.ids(),
+        )
+    };
+    commit_new_game(ui, state, game);
+}
+
+pub(crate) fn runtime_labels(lang: &str) -> Vec<String> {
+    let disabled = if lang == "fr" {
+        "Désactivé"
+    } else {
+        "Disabled"
+    };
+    vec![
+        "SteamRT4".to_string(),
+        "Sniper".to_string(),
+        "Soldier".to_string(),
+        "Scout".to_string(),
+        disabled.to_string(),
+    ]
+}
+
+pub(crate) fn runtime_at(index: i32) -> &'static str {
+    arcana::model::linux_runtimes()
+        .get(index.max(0) as usize)
+        .copied()
+        .unwrap_or("umu-steamrt4")
+}
+
+pub(crate) fn runtime_index(value: &str) -> i32 {
+    arcana::model::linux_runtimes()
+        .iter()
+        .position(|item| *item == value)
+        .unwrap_or(0) as i32
 }
 
 fn confirm_exe(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
@@ -1375,7 +1436,7 @@ fn confirm_client(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, so
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let Some(client) = arcana::stores::client_at((source - 2) as usize) else {
+    let Some(client) = arcana::stores::client_at((source - 3) as usize) else {
         return;
     };
     let title = window.get_new_title().to_string();
@@ -1471,6 +1532,7 @@ fn confirm_client(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, so
             arcana::runtime::Prepare {
                 refresh,
                 runtimes: false,
+                proton: true,
             },
             &cancel,
             |event| {
@@ -1663,12 +1725,17 @@ fn commit_new_game(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, m
 
     {
         let mut app = state.lock().expect("library");
-        if game.kind == arcana::model::GameKind::Umu {
+        if game.kind == arcana::model::GameKind::Umu
+            || game.kind == arcana::model::GameKind::Native
+        {
             game.gamemode = app.settings.default_gamemode;
             game.mangohud = app.settings.default_mangohud;
             game.gamescope = app.settings.default_gamescope;
         }
-        if app.settings.auto_create_shortcuts && game.kind == arcana::model::GameKind::Umu {
+        if app.settings.auto_create_shortcuts
+            && (game.kind == arcana::model::GameKind::Umu
+                || game.kind == arcana::model::GameKind::Native)
+        {
             if let Ok(exe) = std::env::current_exe() {
                 let _ = import::write_shortcut(&game, &paths::applications_dir(), &exe);
             }
@@ -1817,10 +1884,16 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_pick_exe(move || {
-        let file = rfd::FileDialog::new()
-            .add_filter("Windows", &["exe"])
-            .add_filter("Tous les fichiers", &["*"])
-            .pick_file();
+        let linux = ui_weak
+            .upgrade()
+            .is_some_and(|ui| ui.get_add_source() == 1);
+        let mut dialog = rfd::FileDialog::new();
+        if !linux {
+            dialog = dialog
+                .add_filter("Windows", &["exe"])
+                .add_filter("Tous les fichiers", &["*"]);
+        }
+        let file = dialog.pick_file();
         let Some(ui) = ui_weak.upgrade() else {
             return;
         };

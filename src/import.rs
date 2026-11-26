@@ -74,6 +74,20 @@ pub fn import_faugus(games_json: &Path, artwork_dir: &Path) -> Result<Library, S
     Ok(Library { version: 1, games })
 }
 
+fn linux_runtime_from(kind: GameKind, entry: &Value) -> String {
+    if kind != GameKind::Native {
+        return String::new();
+    }
+    let value = text_field(entry, "runtime");
+    if value == "disable-runtime" || truthy(entry.get("disable_umu")) {
+        "disable-runtime".to_string()
+    } else if value.is_empty() {
+        "umu-steamrt4".to_string()
+    } else {
+        value
+    }
+}
+
 fn game_from_faugus(entry: &Value, artwork_dir: &Path) -> Option<Game> {
     let id = entry.get("gameid")?.as_str()?.trim();
     if id.is_empty() {
@@ -91,6 +105,8 @@ fn game_from_faugus(entry: &Value, artwork_dir: &Path) -> Option<Game> {
         .unwrap_or("");
     let kind = if runner == "Steam" {
         GameKind::Steam
+    } else if runner == "Linux-Native" {
+        GameKind::Native
     } else {
         GameKind::Umu
     };
@@ -105,7 +121,7 @@ fn game_from_faugus(entry: &Value, artwork_dir: &Path) -> Option<Game> {
         .unwrap_or("")
         .to_string();
     let launch_arguments = text_field(entry, "launch_arguments");
-    let proton = if kind == GameKind::Steam {
+    let proton = if kind == GameKind::Steam || kind == GameKind::Native {
         String::new()
     } else if runner.is_empty() || runner == "Default" {
         DEFAULT_PROTON.to_string()
@@ -164,6 +180,7 @@ fn game_from_faugus(entry: &Value, artwork_dir: &Path) -> Option<Game> {
         playtime_seconds: entry.get("playtime").and_then(json_u64).unwrap_or(0),
         last_session_seconds: 0,
         last_played: text_field(entry, "last_played"),
+        runtime: linux_runtime_from(kind, entry),
     })
 }
 
@@ -220,6 +237,41 @@ pub fn new_steam_game(
         String::new(),
         String::new(),
     )
+}
+
+pub fn new_linux_game(
+    title: &str,
+    path: &Path,
+    runtime: &str,
+    existing: &std::collections::HashSet<String>,
+) -> Game {
+    let title = {
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            path.file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or("Game")
+                .to_string()
+        } else {
+            trimmed.to_string()
+        }
+    };
+    let id = crate::model::unique_id(&slugify(&title), existing);
+    let mut game = fresh_game(
+        id,
+        title,
+        GameKind::Native,
+        path.to_string_lossy().into_owned(),
+        String::new(),
+        String::new(),
+        String::new(),
+    );
+    game.runtime = if runtime.is_empty() {
+        "umu-steamrt4".to_string()
+    } else {
+        runtime.to_string()
+    };
+    game
 }
 
 pub fn steam_taken(games: &[Game], app_id: &str) -> bool {
@@ -300,6 +352,11 @@ fn fresh_game(
         playtime_seconds: 0,
         last_session_seconds: 0,
         last_played: String::new(),
+        runtime: if kind == GameKind::Native {
+            "umu-steamrt4".to_string()
+        } else {
+            String::new()
+        },
     }
 }
 

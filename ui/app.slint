@@ -1049,6 +1049,7 @@ export component MainWindow inherits Window {
     in-out property <string> current-title: "";
     in-out property <bool> current-locked: false;
     in-out property <bool> current-steam: false;
+    in-out property <bool> current-native: false;
     in-out property <bool> current-running: false;
     in-out property <bool> current-favorite: false;
     in-out property <bool> library-empty: true;
@@ -1093,6 +1094,9 @@ export component MainWindow inherits Window {
     in-out property <string> new-title: "";
     in-out property <string> new-path: "";
     in-out property <int> add-source: 0;
+    in-out property <[string]> runtime-names;
+    in-out property <int> add-runtime-index: 0;
+    in-out property <int> edit-runtime-index: 0;
     in-out property <[string]> add-sources;
     in-out property <[SteamOption]> steam-options;
     in-out property <int> steam-highlight: 0;
@@ -2771,7 +2775,7 @@ export component MainWindow inherits Window {
                 font-size: 24px;
                 font-weight: 500;
             }
-            if !root.current-steam: HorizontalLayout {
+            if !root.current-steam && !root.current-native: HorizontalLayout {
                 alignment: start;
                 cross-axis-alignment: center;
                 spacing: 8px;
@@ -2782,7 +2786,11 @@ export component MainWindow inherits Window {
                     vertical-alignment: center;
                 }
             }
-            if !root.current-steam && root.edit-proton-custom: ComboBox {
+            if root.current-native: ComboBox {
+                model: root.runtime-names;
+                current-index <=> root.edit-runtime-index;
+            }
+            if !root.current-steam && !root.current-native && root.edit-proton-custom: ComboBox {
                 model: root.protons;
                 current-index <=> root.edit-proton-index;
             }
@@ -2843,7 +2851,7 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     padding-top: 8px;
                     spacing: 8px;
-                    if !root.current-steam: HorizontalLayout {
+                    if !root.current-steam && !root.current-native: HorizontalLayout {
                         spacing: 8px;
                         DialogButton {
                             horizontal-stretch: 1;
@@ -2976,7 +2984,7 @@ export component MainWindow inherits Window {
                     model: root.add-sources;
                     current-index <=> root.add-source;
                 }
-                if root.add-source == 0: VerticalLayout {
+                if root.add-source == 0 || root.add-source == 1: VerticalLayout {
                     spacing: 8px;
                     Text { text: @tr("Game file"); color: root.secondary; font-size: 12px; font-weight: 500; }
                     HorizontalLayout {
@@ -3004,8 +3012,12 @@ export component MainWindow inherits Window {
                             clicked => { root.pick-exe(); }
                         }
                     }
+                    if root.add-source == 1: ComboBox {
+                        model: root.runtime-names;
+                        current-index <=> root.add-runtime-index;
+                    }
                 }
-                if root.add-source == 1: VerticalLayout {
+                if root.add-source == 2: VerticalLayout {
                     spacing: 8px;
                     Text { text: @tr("Installed games"); color: root.secondary; font-size: 12px; font-weight: 500; }
                     SteamSelect {
@@ -3189,7 +3201,7 @@ export component MainWindow inherits Window {
                 }
                 DialogButton {
                     label: !root.panel-is-add ? @tr("Save")
-                        : root.add-source >= 2 ? @tr("Install")
+                        : root.add-source >= 3 ? @tr("Install")
                         : @tr("Add");
                     primary: true;
                     enabled: !root.add-busy;

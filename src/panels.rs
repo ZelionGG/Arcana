@@ -33,6 +33,8 @@ fn open_options(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         .unwrap_or(0) as i32;
     ui.set_edit_proton_custom(custom);
     ui.set_edit_proton_index(index);
+    ui.set_runtime_names(string_model(&crate::art_panel::runtime_labels(&app.lang)));
+    ui.set_edit_runtime_index(crate::art_panel::runtime_index(&game.runtime));
     ui.set_edit_gamemode(game.gamemode);
     ui.set_edit_mangohud(game.mangohud);
     ui.set_edit_gamescope(game.gamescope);
@@ -69,12 +71,17 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
         let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) else {
             return;
         };
-        if !steam {
+        if !steam && game.kind != GameKind::Native {
             game.proton = if window.get_edit_proton_custom() {
                 proton.unwrap_or_default()
             } else {
                 String::new()
             };
+        }
+        if game.kind == GameKind::Native {
+            game.runtime = crate::art_panel::runtime_at(window.get_edit_runtime_index()).to_string();
+        }
+        if !steam {
             game.gamemode = window.get_edit_gamemode();
             game.mangohud = window.get_edit_mangohud();
             game.gamescope = window.get_edit_gamescope();
@@ -330,7 +337,7 @@ fn run_tool(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, tool: Pr
         };
         game
     };
-    if game.kind == GameKind::Steam {
+    if game.kind == GameKind::Steam || game.kind == GameKind::Native {
         return;
     }
     let (name, refresh) = {
@@ -442,6 +449,7 @@ fn default_game(settings: &AppSettings, path: &str, arguments: &str) -> arcana::
         playtime_seconds: 0,
         last_session_seconds: 0,
         last_played: String::new(),
+        runtime: String::new(),
     }
 }
 
@@ -504,6 +512,7 @@ pub(crate) fn launch_windows_file(path: &std::path::Path) -> Result<(), String> 
         arcana::runtime::Prepare {
             refresh: settings.umu_auto_update,
             runtimes: true,
+            proton: true,
         },
         &cancel,
         crate::report_fetch,

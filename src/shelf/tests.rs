@@ -1106,6 +1106,7 @@ fn row_game(id: &str, title: &str, favorite: bool, category: &str) -> arcana::mo
         playtime_seconds: 0,
         last_session_seconds: 0,
         last_played: String::new(),
+        runtime: String::new(),
     }
 }
 

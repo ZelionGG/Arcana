@@ -73,6 +73,9 @@ pub fn plan_game_with(
     if game.kind == GameKind::Steam {
         return Ok(steam_plan(game, tools));
     }
+    if game.kind == GameKind::Native {
+        return Ok(native_plan(game, tools, defaults));
+    }
     let proton_path = proton_path.ok_or_else(|| format!("Proton introuvable : {}", game.proton))?;
     Ok(umu_plan(game, proton_path, tools, None, defaults))
 }
@@ -114,6 +117,71 @@ fn steam_plan(game: &Game, tools: &ToolPaths) -> CommandPlan {
         ],
         pre_launch: None,
         cwd: None,
+        tracks_session: true,
+        log_path: None,
+    }
+}
+
+fn push_wrappers(argv: &mut Vec<String>, game: &Game, tools: &ToolPaths) {
+    if game.gamemode {
+        if let Some(path) = &tools.gamemoderun {
+            argv.push(path.to_string_lossy().into_owned());
+        }
+    }
+    if game.gamescope {
+        if let Some(path) = &tools.gamescope {
+            argv.push(path.to_string_lossy().into_owned());
+            argv.push("--".into());
+        }
+    }
+    if game.mangohud {
+        if let Some(path) = &tools.mangohud {
+            argv.push(path.to_string_lossy().into_owned());
+        }
+    }
+}
+
+fn native_plan(game: &Game, tools: &ToolPaths, defaults: &LaunchDefaults) -> CommandPlan {
+    let direct = game.linux_direct();
+    let mut env = Vec::new();
+    if !game.id.is_empty() && !game.id.contains('\0') {
+        push_env(&mut env, "ARCANAID", &game.id);
+    }
+    for (key, value) in &defaults.gpu_env {
+        push_env(&mut env, key, value);
+    }
+    for (key, value) in &defaults.global_env {
+        push_env(&mut env, key, value);
+    }
+    for (key, value) in env_assignments(&game.launch_arguments) {
+        push_env(&mut env, &key, &value);
+    }
+    if !direct {
+        let runtime = game.linux_runtime().unwrap_or("umu-steamrt4");
+        push_env(&mut env, "PROTONPATH", runtime);
+        if !defaults.umu_auto_update {
+            push_env(&mut env, "UMU_RUNTIME_UPDATE", "0");
+        }
+        push_env(&mut env, "UMU_USE_STEAM", "1");
+        push_env(&mut env, "UMU_CONTAINER_NSENTER", "1");
+    }
+    let mut argv = Vec::new();
+    push_wrappers(&mut argv, game, tools);
+    if !direct {
+        argv.push(tools.umu.to_string_lossy().into_owned());
+    }
+    argv.push(game.path.clone());
+    argv.extend(split_words(&game.game_arguments));
+    let pre_launch = if game.pre_launch.trim().is_empty() {
+        None
+    } else {
+        Some(game.pre_launch.trim().to_string())
+    };
+    CommandPlan {
+        env,
+        argv,
+        pre_launch,
+        cwd: Path::new(&game.path).parent().map(Path::to_path_buf),
         tracks_session: true,
         log_path: None,
     }
@@ -187,21 +255,8 @@ fn umu_plan(
     }
 
     let mut argv = Vec::new();
-    if tool.is_none() && game.gamemode {
-        if let Some(path) = &tools.gamemoderun {
-            argv.push(path.to_string_lossy().into_owned());
-        }
-    }
-    if tool.is_none() && game.gamescope {
-        if let Some(path) = &tools.gamescope {
-            argv.push(path.to_string_lossy().into_owned());
-            argv.push("--".into());
-        }
-    }
-    if tool.is_none() && game.mangohud {
-        if let Some(path) = &tools.mangohud {
-            argv.push(path.to_string_lossy().into_owned());
-        }
+    if tool.is_none() {
+        push_wrappers(&mut argv, game, tools);
     }
     argv.push(tools.umu.to_string_lossy().into_owned());
     match tool {
@@ -424,6 +479,7 @@ mod tests {
             path: "/games/Example/Example.exe".into(),
             prefix: "/home/player/Faugus/example-game".into(),
             proton: "Proton-CachyOS Latest".into(),
+            runtime: String::new(),
             umu_game_id: umu_game_id("example-game"),
             launch_arguments: String::new(),
             game_arguments: String::new(),
@@ -586,6 +642,38 @@ mod tests {
         assert_eq!(env_value(&winetricks, "GAMEID"), Some("winetricks-gui"));
         assert_eq!(env_value(&winetricks, "STORE"), Some("none"));
         assert_eq!(env_value(&winetricks, "PROTONPATH"), Some("/protons/GE"));
+    }
+
+    #[test]
+    fn linux_game_runs_directly_or_inside_a_steam_runtime() {
+        let mut game = umu_game();
+        game.kind = GameKind::Native;
+        game.runtime = "disable-runtime".into();
+        game.gamemode = true;
+        game.gamescope = true;
+        let direct = plan_game(&game, None, &tools()).unwrap();
+        assert_eq!(
+            direct.argv,
+            vec![
+                "/usr/bin/gamemoderun",
+                "/usr/bin/gamescope",
+                "--",
+                "/games/Example/Example.exe",
+            ]
+        );
+        assert!(env_value(&direct, "PROTONPATH").is_none());
+        assert!(env_value(&direct, "WINEPREFIX").is_none());
+
+        game.runtime = "umu-steamrt4".into();
+        game.gamemode = false;
+        game.gamescope = false;
+        let runtime = plan_game(&game, None, &tools()).unwrap();
+        assert_eq!(
+            runtime.argv,
+            vec!["/usr/bin/umu-run", "/games/Example/Example.exe"]
+        );
+        assert_eq!(env_value(&runtime, "PROTONPATH"), Some("umu-steamrt4"));
+        assert!(env_value(&runtime, "WINEPREFIX").is_none());
     }
 
     #[cfg(unix)]

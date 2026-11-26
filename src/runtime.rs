@@ -8,6 +8,7 @@ use crate::proton_manager::{self, AliasStop, InstallEvent};
 pub struct Prepare {
     pub refresh: bool,
     pub runtimes: bool,
+    pub proton: bool,
 }
 
 pub struct Prepared {
@@ -58,7 +59,9 @@ pub fn prepare(
         Ok(None) => return Err(PrepareStop::UmuMissing),
         Err(ComponentStop::Cancelled) => return Err(PrepareStop::Cancelled),
     };
-    let proton = if alias_by_name(proton_name).is_some() {
+    let proton = if !options.proton {
+        PathBuf::new()
+    } else if alias_by_name(proton_name).is_some() {
         let label = proton_name.to_string();
         match proton_manager::ensure_alias(proton_name, options.refresh, cancel, |event| {
             report(match event {

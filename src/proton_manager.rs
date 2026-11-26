@@ -674,6 +674,7 @@ mod tests {
             playtime_seconds: 0,
             last_session_seconds: 0,
             last_played: String::new(),
+            runtime: String::new(),
         };
         assert_eq!(
             refuse_delete("GE-Proton9-20", "Proton-CachyOS Latest", &[game]),

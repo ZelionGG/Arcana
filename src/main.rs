@@ -124,8 +124,24 @@ fn headless_launch(id: &str) -> Result<i32, String> {
         return Err("le fichier du jeu est introuvable".into());
     }
     let settings = import::load_settings(&paths::settings_path());
-    let (proton, tools) = if game.kind == GameKind::Steam {
+    let (proton, tools) = if game.kind == GameKind::Steam || game.linux_direct() {
         (None, discover_tools())
+    } else if game.kind == GameKind::Native {
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let prepared = runtime::prepare(
+            "",
+            runtime::Prepare {
+                refresh: settings.umu_auto_update,
+                runtimes: false,
+                proton: false,
+            },
+            &cancel,
+            report_fetch,
+        )
+        .map_err(|stop| prepare_error(stop, ""))?;
+        let mut tools = discover_tools();
+        tools.umu = prepared.umu;
+        (None, tools)
     } else {
         let name = proton_name(&game.proton, &settings.default_proton);
         let cancel = std::sync::atomic::AtomicBool::new(false);
@@ -134,6 +150,7 @@ fn headless_launch(id: &str) -> Result<i32, String> {
             runtime::Prepare {
                 refresh: settings.umu_auto_update,
                 runtimes: true,
+                proton: true,
             },
             &cancel,
             report_fetch,

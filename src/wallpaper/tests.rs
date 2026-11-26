@@ -427,6 +427,7 @@ fn candidate_thumbs_stay_strictly_within_ram_caps_and_art_modes_gate_jobs() {
             playtime_seconds: 0,
             last_session_seconds: 0,
             last_played: String::new(),
+            runtime: String::new(),
         }],
     };
     let pending = jobs(&lib);
@@ -563,6 +564,7 @@ fn high_res_heroes_keep_native_pixels_upscale_1x_stage_and_upgrade_auto_banners(
                 playtime_seconds: 0,
                 last_session_seconds: 0,
                 last_played: String::new(),
+                runtime: String::new(),
             },
             Game {
                 id: "custom-1x".into(),
@@ -594,6 +596,7 @@ fn high_res_heroes_keep_native_pixels_upscale_1x_stage_and_upgrade_auto_banners(
                 playtime_seconds: 0,
                 last_session_seconds: 0,
                 last_played: String::new(),
+                runtime: String::new(),
             },
         ],
     };

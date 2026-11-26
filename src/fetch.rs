@@ -58,6 +58,45 @@ pub(crate) fn start(
     refresh: bool,
     done: impl FnOnce(FetchOutcome) + Send + 'static,
 ) {
+    begin(
+        ui,
+        title,
+        proton_name,
+        runtime::Prepare {
+            refresh,
+            runtimes: true,
+            proton: true,
+        },
+        done,
+    );
+}
+
+pub(crate) fn start_linux(
+    ui: slint::Weak<MainWindow>,
+    title: String,
+    refresh: bool,
+    done: impl FnOnce(FetchOutcome) + Send + 'static,
+) {
+    begin(
+        ui,
+        title,
+        String::new(),
+        runtime::Prepare {
+            refresh,
+            runtimes: false,
+            proton: false,
+        },
+        done,
+    );
+}
+
+fn begin(
+    ui: slint::Weak<MainWindow>,
+    title: String,
+    proton_name: String,
+    options: runtime::Prepare,
+    done: impl FnOnce(FetchOutcome) + Send + 'static,
+) {
     let Some(window) = ui.upgrade() else {
         return;
     };
@@ -78,14 +117,7 @@ pub(crate) fn start(
     std::thread::spawn(move || {
         let ui_progress = ui.clone();
         let title_progress = title;
-        let result = runtime::prepare(
-            &proton_name,
-            runtime::Prepare {
-                refresh,
-                runtimes: true,
-            },
-            &cancel,
-            |event| {
+        let result = runtime::prepare(&proton_name, options, &cancel, |event| {
             if !fetch_live(gen) {
                 return;
             }

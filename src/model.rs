@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 pub enum GameKind {
     Umu,
     Steam,
+    Native,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +61,8 @@ pub struct Game {
     pub last_session_seconds: u64,
     #[serde(default)]
     pub last_played: String,
+    #[serde(default = "default_linux_runtime")]
+    pub runtime: String,
 }
 
 fn default_true() -> bool {
@@ -175,7 +178,37 @@ pub enum LibraryFilter {
     Category(String),
 }
 
+fn default_linux_runtime() -> String {
+    "umu-steamrt4".to_string()
+}
+
+pub fn linux_runtimes() -> &'static [&'static str] {
+    &[
+        "umu-steamrt4",
+        "umu-sniper",
+        "umu-soldier",
+        "umu-scout",
+        "disable-runtime",
+    ]
+}
+
 impl Game {
+    pub fn linux_direct(&self) -> bool {
+        self.kind == GameKind::Native && self.runtime == "disable-runtime"
+    }
+
+    pub fn linux_runtime(&self) -> Option<&str> {
+        if self.kind != GameKind::Native || self.linux_direct() {
+            return None;
+        }
+        let runtime = if self.runtime.is_empty() {
+            "umu-steamrt4"
+        } else {
+            self.runtime.as_str()
+        };
+        Some(runtime)
+    }
+
     pub fn is_locked(&self) -> bool {
         if self.kind == GameKind::Steam {
             return false;
@@ -866,6 +899,7 @@ mod tests {
             playtime_seconds: 0,
             last_session_seconds: 0,
             last_played: String::new(),
+            runtime: String::new(),
         }
     }
 }

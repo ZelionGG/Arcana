@@ -225,6 +225,60 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
         publish(&window, state);
         return;
     }
+    if game.kind == GameKind::Native {
+        if game.linux_direct() {
+            let (defaults, tools) = {
+                let app = state.lock().expect("library");
+                (crate::launch_defaults(&app.settings), app.tools.clone())
+            };
+            let plan = match plan_game_with(&game, None, &tools, &defaults) {
+                Ok(plan) => plan,
+                Err(_) => {
+                    window.set_notice(NOTICE_START);
+                    return;
+                }
+            };
+            begin_launch(ui, state, &window, id, &game, plan);
+            return;
+        }
+        let refresh = state.lock().expect("library").settings.umu_auto_update;
+        let ui_done = ui.clone();
+        let state_done = state.clone();
+        let id_done = id.clone();
+        let game_done = game.clone();
+        crate::fetch::start_linux(ui.clone(), game.title.clone(), refresh, move |outcome| {
+            let Some(window) = ui_done.upgrade() else {
+                return;
+            };
+            let ready = match outcome.result {
+                Ok(ready) => ready,
+                Err(fail) => {
+                    window.set_mode(outcome.previous_mode);
+                    match fail {
+                        crate::fetch::FetchFail::Proton => window.set_notice(NOTICE_PROTON),
+                        crate::fetch::FetchFail::Umu => window.set_notice(NOTICE_UMU),
+                        crate::fetch::FetchFail::Cancelled => {}
+                    }
+                    return;
+                }
+            };
+            let (defaults, mut tools) = {
+                let app = state_done.lock().expect("library");
+                (crate::launch_defaults(&app.settings), app.tools.clone())
+            };
+            tools.umu = ready.umu;
+            let plan = match plan_game_with(&game_done, None, &tools, &defaults) {
+                Ok(plan) => plan,
+                Err(_) => {
+                    window.set_mode(outcome.previous_mode);
+                    window.set_notice(NOTICE_START);
+                    return;
+                }
+            };
+            begin_launch(&ui_done, &state_done, &window, id_done, &game_done, plan);
+        });
+        return;
+    }
     if game.kind == GameKind::Umu {
         let (name, refresh) = {
             let app = state.lock().expect("library");
