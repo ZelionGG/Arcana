@@ -1378,6 +1378,7 @@ export component MainWindow inherits Window {
     out property <float> launch-t: root.mode == 6 ? 1.0 : 0.0;
     out property <float> shot-t: root.mode == 3 ? 1.0 : 0.0;
     property <float> panel-t: (root.mode == 2 || root.mode == 5) ? 1.0 : 0.0;
+    property <float> settings-t: root.mode == 4 ? 1.0 : 0.0;
     property <bool> panel-is-add: false;
     property <bool> show-library-ui: root.launch-t < 0.995;
     property <float> ui-alpha: clamp(1.0 - root.launch-t * 1.45, 0.0, 1.0);
@@ -1427,6 +1428,10 @@ export component MainWindow inherits Window {
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
     animate panel-t {
+        duration: 280ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    animate settings-t {
         duration: 280ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
@@ -3282,11 +3287,12 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.mode == 4: Rectangle {
+    if root.settings-t > 0.001: Rectangle {
         x: 0px;
         y: 0px;
         width: 100%;
         height: 100%;
+        opacity: root.settings-t;
         background: #0f0f10;
         TouchArea {}
         VerticalLayout {
@@ -3587,6 +3593,13 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+        }
+        // Stay mounted for the fade. This layer only exists once the page is closing.
+        if root.mode != 4: TouchArea {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
         }
     }
 
