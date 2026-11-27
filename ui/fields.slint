@@ -169,6 +169,104 @@ export component LineEdit inherits Rectangle {
     }
 }
 
+export component TextArea inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <string> placeholder-text;
+    in-out property <string> text <=> input.text;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(text: string);
+
+    min-width: 32px;
+    height: 96px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    forward-focus: input;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.has-focus ? #efe9de : @linear-gradient(180deg, #ffffff14 99.98%, #ffffff8a 100%, #ffffff8a 100%);
+    background: root.has-focus ? #1e1e1eb3 : #ffffff0f;
+    accessible-role: text-input;
+    accessible-enabled: root.enabled;
+    accessible-value <=> root.text;
+    accessible-placeholder-text: root.placeholder-text;
+    accessible-read-only: false;
+
+    scroll := ScrollView {
+        x: 12px;
+        y: 12px;
+        width: parent.width - 24px;
+        height: parent.height - 24px;
+        mouse-drag-pan-enabled: false;
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+        content-width: self.visible-width - 14px;
+        content-height: max(self.visible-height, input.preferred-height);
+
+        Text {
+            x: 0px;
+            width: scroll.visible-width - 14px;
+            text: (root.text == "" && input.preedit-text == "") ? root.placeholder-text : "";
+            color: #ffffffc9;
+            wrap: word-wrap;
+            accessible-role: none;
+        }
+
+        ContextMenuArea {
+            x: 0px;
+            width: scroll.visible-width - 14px;
+            height: max(scroll.visible-height, input.preferred-height);
+            enabled: root.enabled;
+
+            Menu {
+                MenuItem {
+                    title: @tr("Undo");
+                    activated => { input.undo(); }
+                }
+                MenuItem {
+                    title: @tr("Redo");
+                    activated => { input.redo(); }
+                }
+                MenuSeparator {}
+                MenuItem {
+                    title: @tr("Cut");
+                    enabled: input.has-selection;
+                    activated => { input.cut(); }
+                }
+                MenuItem {
+                    title: @tr("Copy");
+                    enabled: input.has-selection;
+                    activated => { input.copy(); }
+                }
+                MenuItem {
+                    title: @tr("Paste");
+                    activated => { input.paste(); }
+                }
+                MenuItem {
+                    title: @tr("Select All");
+                    enabled: !root.text.is-empty;
+                    activated => { input.select-all(); }
+                }
+            }
+
+            input := TextInput {
+                width: parent.width;
+                height: max(scroll.visible-height, self.preferred-height);
+                vertical-alignment: top;
+                color: #ffffff;
+                selection-background-color: #efe9de;
+                selection-foreground-color: #000000;
+                single-line: false;
+                wrap: word-wrap;
+                enabled: root.enabled;
+                page-height: scroll.visible-height;
+                accessible-role: none;
+
+                edited => { root.edited(self.text); }
+            }
+        }
+    }
+}
+
 export component Switch inherits Rectangle {
     in-out property <bool> checked;
     out property <bool> has-focus: keys.has-focus;

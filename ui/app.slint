@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { IconDisplay, IconSet } from "@lucide";
-import { ComboBox, LineEdit, Switch } from "fields.slint";
+import { ComboBox, LineEdit, Switch, TextArea } from "fields.slint";
 
 export struct GameCard {
     id: string,
@@ -3033,7 +3033,9 @@ export component MainWindow inherits Window {
                     content-width: self.visible-width;
                     content-height: options-form.preferred-height;
                 options-form := VerticalLayout {
+                    x: 0px;
                     width: parent.width;
+                    padding-right: 16px;
                     spacing: 16px;
                     if !root.current-steam && !root.current-native: FieldBlock {
                         label: @tr("Windows executable");
@@ -3098,7 +3100,7 @@ export component MainWindow inherits Window {
                     }
                     if !root.current-steam: FieldBlock {
                         label: @tr("Launch arguments");
-                        LineEdit {
+                        TextArea {
                             text: root.edit-arguments;
                             edited(text) => { root.edit-arguments = text; }
                         }
