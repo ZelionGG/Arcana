@@ -330,11 +330,13 @@ component StageButton inherits Rectangle {
     height: 40px;
     min-width: 112px;
     border-radius: 20px;
-    border-width: 1px;
-    border-color: touch.has-hover && root.enabled ? #efe9de40 : #efe9de22;
+    border-width: 0px;
+    drop-shadow-blur: 8px;
+    drop-shadow-color: #00000055;
+    drop-shadow-offset-y: 2px;
     opacity: root.enabled ? 1 : 0.45;
     background: touch.has-hover && root.enabled ? #282623db : #161619cc;
-    animate background, border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     HorizontalLayout {
         padding-left: 24px;
         padding-right: 24px;
@@ -393,10 +395,12 @@ component HeartButton inherits Rectangle {
     width: 40px;
     height: 40px;
     border-radius: 20px;
-    border-width: 1px;
-    border-color: touch.has-hover ? #efe9de40 : #efe9de22;
+    border-width: 0px;
+    drop-shadow-blur: 8px;
+    drop-shadow-color: #00000055;
+    drop-shadow-offset-y: 2px;
     background: touch.has-hover ? #282623db : #161619cc;
-    animate background, border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     Path {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
