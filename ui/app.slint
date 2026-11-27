@@ -76,17 +76,36 @@ component CardFace inherits Rectangle {
         y: 8px;
         width: 22px;
         height: 22px;
-        border-radius: 11px;
-        background: #0f0f10bf;
-        border-width: 1px;
-        border-color: #ffffff26;
+        property <float> pulse: 0.5 - 0.5 * cos(360deg * animation-tick() / 1.6s);
+
         Rectangle {
+            property <length> span: 22px + parent.pulse * 8px;
+            width: self.span;
+            height: self.span;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 8px;
-            height: 8px;
-            border-radius: 4px;
-            background: #4ade80;
+            border-radius: self.span / 2;
+            border-width: 1.5px;
+            border-color: #4ade80;
+            opacity: 0.65 * (1 - parent.pulse);
+            background: #00000000;
+        }
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            border-radius: 11px;
+            background: #0f0f10bf;
+            border-width: 1px;
+            border-color: #ffffff26;
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: #4ade80;
+            }
         }
     }
     if root.card.favorite: Rectangle {

@@ -1466,6 +1466,23 @@ fn tile_marks_split_the_corners() {
         })
     });
     assert!(heart, "the heart stays in the top-right disc");
+
+    // The ring leaves the 22px disc (left edge 182) and is greenest a little way out.
+    let rest = fb[93 * 1360 + 181];
+    advance_ms(270);
+    sw.draw_if_needed(|renderer| {
+        renderer.render(&mut fb, 1360);
+    });
+    let pulsed = fb[93 * 1360 + 181];
+    let dot = fb[93 * 1360 + 193];
+    assert!(
+        pulsed.g > rest.g + 25 && pulsed.g > rest.b,
+        "the outer ring pulses outward, rest {rest:?} pulsed {pulsed:?}"
+    );
+    assert!(
+        dot.g > 180 && dot.r < 120,
+        "the running dot stays put while the ring pulses, got {dot:?}"
+    );
 }
 
 fn selected_card_id(ui: &MainWindow) -> String {
