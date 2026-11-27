@@ -105,6 +105,17 @@ fn purge_visuals_ram(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     });
 }
 
+fn back_to_options(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+    if ui.get_mode() != 5 {
+        return;
+    }
+    purge_visuals_ram(ui, state);
+    ui.set_notice(0);
+    crate::stage::clear_shown_hero();
+    publish(ui, state);
+    ui.set_mode(1);
+}
+
 fn close_active_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let mode = ui.get_mode();
     let had_visuals = matches!(mode, 2 | 5);
@@ -1772,6 +1783,13 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.on_request_visuals(move || {
         if let Some(ui) = ui_weak.upgrade() {
             open_visuals_panel(&ui, &ui_state);
+        }
+    });
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    ui.on_back_to_options(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            back_to_options(&ui, &ui_state);
         }
     });
     let ui_state = state.clone();

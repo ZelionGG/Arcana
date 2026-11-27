@@ -503,6 +503,7 @@ component DialogButton inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> primary: false;
     in property <bool> danger: false;
+    in property <bool> quiet: false;
     callback clicked();
     height: 40px;
     border-radius: 10px;
@@ -513,7 +514,9 @@ component DialogButton inherits Rectangle {
         ? (touch.pressed ? #6e2e2e : touch.has-hover ? #a34444 : #8d3838)
         : root.primary
             ? (touch.pressed ? #d9d3c8 : touch.has-hover ? #f7f4ee : #efe9de)
-            : (touch.pressed ? #1a1a1c : touch.has-hover ? #2e2e31 : #232325);
+            : root.quiet
+                ? (touch.pressed ? #ffffff12 : touch.has-hover ? #ffffff0a : #00000000)
+                : (touch.pressed ? #1a1a1c : touch.has-hover ? #2e2e31 : #232325);
     animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     HorizontalLayout {
         padding-left: 16px;
@@ -1334,6 +1337,7 @@ export component MainWindow inherits Window {
     callback request-add();
     callback request-settings();
     callback request-visuals();
+    callback back-to-options();
     callback close-panel();
     callback save-options();
     callback save-settings();
@@ -1485,9 +1489,13 @@ export component MainWindow inherits Window {
         : root.height;
     out property <float> launch-t: root.mode == 6 ? 1.0 : 0.0;
     out property <float> shot-t: root.mode == 3 ? 1.0 : 0.0;
-    property <float> panel-t: (root.mode == 2 || root.mode == 5) ? 1.0 : 0.0;
+    property <float> panel-t: (root.mode == 1 || root.mode == 2 || root.mode == 5) ? 1.0 : 0.0;
+    // 0 keeps the options page in the sheet. 1 parks the artwork page there.
+    property <float> sheet-page: root.panel-is-options ? 0.0 : 1.0;
     property <float> settings-t: root.mode == 4 ? 1.0 : 0.0;
     property <bool> panel-is-add: false;
+    property <bool> panel-is-options: false;
+    property <bool> art-from-options: false;
     property <bool> show-library-ui: root.launch-t < 0.995;
     property <float> ui-alpha: clamp(1.0 - root.launch-t * 1.45, 0.0, 1.0);
     property <length> top-drift: -20px * root.launch-t;
@@ -1538,6 +1546,11 @@ export component MainWindow inherits Window {
     animate panel-t {
         duration: 280ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    animate sheet-page {
+        duration: 280ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+        enabled: root.panel-t > 0.999;
     }
     animate settings-t {
         duration: 280ms;
@@ -1746,13 +1759,20 @@ export component MainWindow inherits Window {
     }
 
     changed mode => {
+        if (root.mode == 1) {
+            root.panel-is-options = true;
+        }
         if (root.mode == 2) {
             root.panel-is-add = true;
+            root.panel-is-options = false;
+            root.art-from-options = false;
         }
         if (root.mode == 5) {
             root.panel-is-add = false;
+            root.panel-is-options = false;
         }
         if (root.mode == 0 || root.mode == 6) {
+            root.art-from-options = false;
             keys.focus();
         }
     }
@@ -1833,6 +1853,7 @@ export component MainWindow inherits Window {
                 root.toggle-favorite();
                 accept
             } else if event.text == "v" || event.text == "V" {
+                root.art-from-options = false;
                 root.request-visuals();
                 accept
             } else if event.text == "q" || event.text == "Q" {
@@ -2565,10 +2586,9 @@ export component MainWindow inherits Window {
                 clicked => { if (root.mode == 0) { root.toggle-favorite(); } }
             }
             if root.current-locked && !root.current-running: Rectangle {
-                width: 40px;
+                width: 20px;
                 height: 40px;
                 WarnMark {
-                    x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                     width: 20px;
                     height: 20px;
@@ -2911,16 +2931,7 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.mode == 1: Rectangle {
-        x: 0px;
-        y: 0px;
-        width: 100%;
-        height: 100%;
-        background: #0b0c0fe0;
-        TouchArea { clicked => { root.close-panel(); } }
-    }
-
-    if root.mode == 2 || root.mode == 5: TouchArea {
+    if root.mode == 1 || root.mode == 2 || root.mode == 5: TouchArea {
         x: 0px;
         y: 0px;
         width: max(0px, parent.width - 472px);
@@ -2976,161 +2987,142 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.mode == 1: Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: 560px;
-        height: min(options-body.preferred-height, parent.height - 48px);
-        background: #19191b;
-        border-radius: 16px;
+
+    if root.panel-t > 0.001: side-panel := Rectangle {
+        property <int> cols: root.art-tab == 0 ? 3 : 2;
+        property <length> cell-gap: 10px;
+        property <length> cell-w: root.art-tab == 0 ? 132px : 203px;
+        property <length> cell-h: root.art-tab == 0 ? 152px : (root.art-tab == 1 ? 140px : 120px);
+        property <int> row-count: floor((root.art-items.length + self.cols - 1) / self.cols);
+
+        x: parent.width - self.width * root.panel-t;
+        y: 0px;
+        width: 472px;
+        height: 100%;
+        background: #151517bd;
+        backdrop-blur: 18px;
         border-width: 1px;
-        border-color: #ffffff14;
+        border-color: #ffffff1a;
         TouchArea {}
-        options-body := VerticalLayout {
+
+        sheet-clip := Rectangle {
             width: 100%;
             height: 100%;
-            padding: 24px;
-            spacing: 16px;
+            clip: true;
+
+            VerticalLayout {
+                x: -parent.width * root.sheet-page;
+                y: 0px;
+                width: parent.width;
+                height: 100%;
+                visible: root.sheet-page < 0.999;
+            padding: 20px;
+            spacing: 12px;
             if !root.delete-ask: VerticalLayout {
-                spacing: 16px;
+                spacing: 12px;
                 vertical-stretch: 1;
-            options-title := Text {
-                text: @tr("Options");
-                color: root.ink;
-                font-size: 24px;
-                font-weight: 500;
-            }
-            ScrollView {
-                vertical-stretch: 1;
-                min-height: 120px;
-                preferred-height: options-form.preferred-height;
-                horizontal-scrollbar-policy: always-off;
-                content-width: self.visible-width;
-                content-height: options-form.preferred-height;
+                Text {
+                    text: @tr("Options");
+                    color: root.ink;
+                    font-size: 22px;
+                    font-weight: 500;
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    horizontal-scrollbar-policy: always-off;
+                    content-width: self.visible-width;
+                    content-height: options-form.preferred-height;
                 options-form := VerticalLayout {
                     width: parent.width;
                     spacing: 16px;
-            if !root.current-steam && !root.current-native: VerticalLayout {
-                spacing: 16px;
-                Text {
-                    text: @tr("Windows executable");
-                    color: root.secondary;
-                    font-size: 13px;
-                }
-                VerticalLayout {
-                    spacing: 6px;
-                    HorizontalLayout {
-                        spacing: 8px;
+                    if !root.current-steam && !root.current-native: FieldBlock {
+                        label: @tr("Windows executable");
+                        VerticalLayout {
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                LineEdit {
+                                    text: root.edit-path;
+                                    warn: root.edit-path-missing;
+                                    edited(text) => { root.edit-path = text; }
+                                    blurred => { root.refresh-exe-warning(); }
+                                }
+                                DialogButton {
+                                    label: @tr("Browse");
+                                    clicked => { root.pick-game-exe(); }
+                                }
+                            }
+                            if root.edit-path-missing: Text {
+                                text: @tr("The file cannot be found. The game will not launch.");
+                                color: #f0a04a;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    if !root.current-steam && !root.current-native: FieldBlock {
+                        label: @tr("Prefix");
+                        HorizontalLayout {
+                            spacing: 8px;
+                            LineEdit {
+                                text: root.edit-prefix;
+                                warn: root.edit-prefix == "";
+                                edited(text) => { root.edit-prefix = text; }
+                            }
+                            DialogButton {
+                                label: @tr("Browse");
+                                clicked => { root.pick-game-prefix(); }
+                            }
+                        }
+                    }
+                    if !root.current-steam && !root.current-native: VerticalLayout {
+                        spacing: 6px;
+                        ToggleRow {
+                            label: @tr("Use a specific Proton");
+                            checked <=> root.edit-proton-custom;
+                        }
+                        if root.edit-proton-custom: ComboBox {
+                            model: root.protons;
+                            current-index <=> root.edit-proton-index;
+                        }
+                    }
+                    if root.current-native: ComboBox {
+                        model: root.runtime-names;
+                        current-index <=> root.edit-runtime-index;
+                    }
+                    if !root.current-steam: VerticalLayout {
+                        spacing: 0px;
+                        ToggleRow { label: "GameMode"; checked <=> root.edit-gamemode; }
+                        ToggleRow { label: "MangoHud"; checked <=> root.edit-mangohud; }
+                        ToggleRow { label: "Gamescope"; checked <=> root.edit-gamescope; }
+                    }
+                    if !root.current-steam: FieldBlock {
+                        label: @tr("Launch arguments");
                         LineEdit {
-                            text: root.edit-path;
-                            warn: root.edit-path-missing;
-                            edited(text) => { root.edit-path = text; }
-                            blurred => { root.refresh-exe-warning(); }
-                        }
-                        DialogButton {
-                            label: @tr("Browse");
-                            clicked => { root.pick-game-exe(); }
+                            text: root.edit-arguments;
+                            edited(text) => { root.edit-arguments = text; }
                         }
                     }
-                    if root.edit-path-missing: Text {
-                        text: @tr("The file cannot be found. The game will not launch.");
-                        color: #f0a04a;
-                        font-size: 13px;
-                        wrap: word-wrap;
+                    if !root.current-steam: FieldBlock {
+                        label: @tr("Command before launch");
+                        LineEdit {
+                            text: root.edit-prelaunch;
+                            edited(text) => { root.edit-prelaunch = text; }
+                        }
+                    }
+                    FieldBlock {
+                        label: @tr("Category");
+                        LineEdit {
+                            text: root.edit-category;
+                            edited(text) => { root.edit-category = text; }
+                        }
+                    }
+                    ToggleRow {
+                        label: @tr("Hide this game");
+                        checked <=> root.edit-hidden;
                     }
                 }
-                Text {
-                    text: @tr("Prefix");
-                    color: root.secondary;
-                    font-size: 13px;
                 }
-                HorizontalLayout {
-                    spacing: 8px;
-                    LineEdit {
-                        text: root.edit-prefix;
-                        warn: root.edit-prefix == "";
-                        edited(text) => { root.edit-prefix = text; }
-                    }
-                    DialogButton {
-                        label: @tr("Browse");
-                        clicked => { root.pick-game-prefix(); }
-                    }
-                }
-            }
-            if !root.current-steam && !root.current-native: HorizontalLayout {
-                alignment: start;
-                cross-axis-alignment: center;
-                spacing: 8px;
-                Switch { checked <=> root.edit-proton-custom; }
-                Text {
-                    text: @tr("Use a specific Proton");
-                    color: root.ink;
-                    vertical-alignment: center;
-                }
-            }
-            if root.current-native: ComboBox {
-                model: root.runtime-names;
-                current-index <=> root.edit-runtime-index;
-            }
-            if !root.current-steam && !root.current-native && root.edit-proton-custom: ComboBox {
-                model: root.protons;
-                current-index <=> root.edit-proton-index;
-            }
-            if !root.current-steam: HorizontalLayout {
-                spacing: 16px;
-                VerticalLayout {
-                    Text { text: "GameMode"; color: root.secondary; font-size: 13px; }
-                    Switch { checked <=> root.edit-gamemode; }
-                }
-                VerticalLayout {
-                    Text { text: "MangoHud"; color: root.secondary; font-size: 13px; }
-                    Switch { checked <=> root.edit-mangohud; }
-                }
-                VerticalLayout {
-                    Text { text: "Gamescope"; color: root.secondary; font-size: 13px; }
-                    Switch { checked <=> root.edit-gamescope; }
-                }
-            }
-            if !root.current-steam: Text {
-                text: @tr("Launch arguments");
-                color: root.secondary;
-                font-size: 13px;
-            }
-            if !root.current-steam: LineEdit {
-                text: root.edit-arguments;
-                edited(text) => { root.edit-arguments = text; }
-            }
-            if !root.current-steam: Text {
-                text: @tr("Command before launch");
-                color: root.secondary;
-                font-size: 13px;
-            }
-            if !root.current-steam: LineEdit {
-                text: root.edit-prelaunch;
-                edited(text) => { root.edit-prelaunch = text; }
-            }
-            Text {
-                text: @tr("Category");
-                color: root.secondary;
-                font-size: 13px;
-            }
-            LineEdit {
-                text: root.edit-category;
-                edited(text) => { root.edit-category = text; }
-            }
-            HorizontalLayout {
-                alignment: start;
-                cross-axis-alignment: center;
-                spacing: 8px;
-                Switch { checked <=> root.edit-hidden; }
-                Text {
-                    text: @tr("Hide this game");
-                    color: root.ink;
-                    vertical-alignment: center;
-                }
-            }
-                }
-            }
             options-actions := Rectangle {
                 VerticalLayout {
                     padding-top: 8px;
@@ -3139,11 +3131,13 @@ export component MainWindow inherits Window {
                         spacing: 8px;
                         DialogButton {
                             horizontal-stretch: 1;
+                            quiet: true;
                             label: "Winecfg";
                             clicked => { root.winecfg(); }
                         }
                         DialogButton {
                             horizontal-stretch: 1;
+                            quiet: true;
                             label: "Winetricks";
                             clicked => { root.winetricks(); }
                         }
@@ -3152,11 +3146,16 @@ export component MainWindow inherits Window {
                         spacing: 8px;
                         DialogButton {
                             horizontal-stretch: 1;
+                            quiet: true;
                             label: @tr("Artwork…");
-                            clicked => { root.request-visuals(); }
+                            clicked => {
+                                root.art-from-options = true;
+                                root.request-visuals();
+                            }
                         }
                         DialogButton {
                             horizontal-stretch: 1;
+                            quiet: true;
                             label: @tr("Create a shortcut");
                             clicked => { root.create-shortcut(); }
                         }
@@ -3231,34 +3230,53 @@ export component MainWindow inherits Window {
                 }
             }
         }
-    }
 
-    if root.panel-t > 0.001: side-panel := Rectangle {
-        property <int> cols: root.art-tab == 0 ? 3 : 2;
-        property <length> cell-gap: 10px;
-        property <length> cell-w: root.art-tab == 0 ? 132px : 203px;
-        property <length> cell-h: root.art-tab == 0 ? 152px : (root.art-tab == 1 ? 140px : 120px);
-        property <int> row-count: floor((root.art-items.length + self.cols - 1) / self.cols);
-
-        x: parent.width - self.width * root.panel-t;
-        y: 0px;
-        width: 472px;
-        height: 100%;
-        background: #151517bd;
-        backdrop-blur: 18px;
-        border-width: 1px;
-        border-color: #ffffff1a;
-        TouchArea {}
-
-        VerticalLayout {
+            VerticalLayout {
+                x: parent.width * (1 - root.sheet-page);
+                y: 0px;
+                width: parent.width;
+                height: 100%;
+                visible: root.sheet-page > 0.001;
             padding: 20px;
             spacing: 12px;
 
-            Text {
-                text: root.panel-is-add ? @tr("Add a game") : @tr("Artwork");
-                color: root.ink;
-                font-size: 22px;
-                font-weight: 500;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                cross-axis-alignment: center;
+                if root.art-from-options && !root.panel-is-add: Rectangle {
+                    width: 16px;
+                    height: 40px;
+
+                    Path {
+                        y: (parent.height - self.height) / 2;
+                        width: 16px;
+                        height: 16px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        fill: #00000000;
+                        stroke: back-touch.has-hover ? root.ink : root.secondary;
+                        stroke-width: 2.2px;
+                        stroke-line-cap: round;
+                        stroke-line-join: round;
+                        commands: "M15 6 L9 12 L15 18";
+                    }
+
+                    back-touch := TouchArea {
+                        x: -12px;
+                        width: 40px;
+                        height: 40px;
+                        mouse-cursor: pointer;
+                        clicked => { root.back-to-options(); }
+                    }
+                }
+                Text {
+                    text: root.panel-is-add ? @tr("Add a game") : @tr("Artwork");
+                    color: root.ink;
+                    font-size: 22px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
             }
 
             if root.panel-is-add: VerticalLayout {
@@ -3498,6 +3516,7 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+        }
         }
     }
 

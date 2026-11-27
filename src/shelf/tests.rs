@@ -1354,8 +1354,11 @@ fn focus_chrome_uses_cream_instead_of_the_accent() {
         "Beta".into(),
     ])));
     ui.set_mode(1);
+    ui.set_edit_proton_custom(true);
     ui.set_edit_gamemode(true);
-    advance_ms(200);
+    // The options sheet slides in over 280ms. Wait until it is still, or the
+    // moving Save button is counted as a switch change.
+    advance_ms(300);
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);
     });
@@ -1402,7 +1405,8 @@ fn focus_chrome_uses_cream_instead_of_the_accent() {
         })
     });
     assert!(knob_inside, "the dark knob stays inside the cream rail");
-    let menu = LogicalPosition::new(rail_left as f32 + 24.0, rail_top as f32 - 50.0);
+    // The proton list sits one group above the GameMode row: a 40px row, 6px, a 40px field, then 16px.
+    let menu = LogicalPosition::new(rail_left as f32 + 40.0, rail_top as f32 - 46.0);
     ui.window()
         .dispatch_event(WindowEvent::PointerMoved { position: menu });
     ui.window().dispatch_event(WindowEvent::PointerPressed {
