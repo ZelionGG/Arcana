@@ -456,7 +456,7 @@ pub(crate) fn toggle_favorite(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     if ui.get_mode() != 0 || ui.get_draft_stage() {
         return;
     }
-    {
+    let leave = {
         let mut app = state.lock().expect("library");
         let Some(id) = app.visible_ids.get(app.selected).cloned() else {
             return;
@@ -468,12 +468,17 @@ pub(crate) fn toggle_favorite(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             game.favorite = !game.favorite;
             game.favorite
         };
-        if matches!(app.filter, LibraryFilter::Favorites) && !still_favorite {
+        let leave = matches!(app.filter, LibraryFilter::Favorites) && !still_favorite;
+        if leave {
             app.confirm_stop_for = None;
         }
         let _ = save_library(&app.library_path, &app.library);
-    }
+        leave
+    };
     publish(ui, state);
+    if !leave {
+        ui.invoke_play_heart();
+    }
 }
 
 pub(crate) fn refresh_card_running(ui: &MainWindow, state: &AppState, game_id: &str) {

@@ -1485,6 +1485,97 @@ fn tile_marks_split_the_corners() {
     );
 }
 
+#[test]
+fn hearts_fade_on_toggle_and_snap_on_selection() {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().expect("window");
+    ui.window().set_size(PhysicalSize::new(1360, 800));
+    let sw = TEST_WIN.with(|slot| slot.borrow().clone().expect("software window"));
+    let mut off = sample_card(0);
+    let other = sample_card(1);
+    off.favorite = false;
+    ui.set_cards(ModelRc::new(VecModel::from(vec![
+        off.clone(),
+        other.clone(),
+    ])));
+    ui.set_selected(0);
+    advance_ms(0);
+
+    let paint = |fb: &mut Vec<slint::Rgb8Pixel>| {
+        sw.draw_if_needed(|renderer| {
+            renderer.render(fb, 1360);
+        });
+    };
+    let mut fb = vec![slint::Rgb8Pixel::new(0, 0, 0); 1360 * 800];
+    paint(&mut fb);
+    let start = fb.clone();
+
+    off.favorite = true;
+    ui.set_cards(ModelRc::new(VecModel::from(vec![off, other])));
+    ui.invoke_play_heart();
+    advance_ms(80);
+    paint(&mut fb);
+    let mid = fb.clone();
+    advance_ms(80);
+    paint(&mut fb);
+    let settled = fb.clone();
+
+    let tile = glyph_in(&settled, 284, 306, 82, 104).expect("tile heart");
+    let button = glyph_in(&settled, 200, 520, 560, 780).expect("stage heart");
+    let start_tile = start[tile.1 * 1360 + tile.0];
+    let mid_tile = mid[tile.1 * 1360 + tile.0];
+    let end_tile = settled[tile.1 * 1360 + tile.0];
+    assert!(
+        mid_tile.g > start_tile.g + 8 && end_tile.g >= mid_tile.g,
+        "tile heart fades in, start {start_tile:?} mid {mid_tile:?} end {end_tile:?}"
+    );
+    let start_button = start[button.1 * 1360 + button.0];
+    let mid_button = mid[button.1 * 1360 + button.0];
+    let end_button = settled[button.1 * 1360 + button.0];
+    assert!(
+        mid_button.g + 40 < start_button.g && end_button.g <= mid_button.g && end_button.r > 160,
+        "stage heart fills in, start {start_button:?} mid {mid_button:?} end {end_button:?}"
+    );
+
+    ui.set_selected(1);
+    advance_ms(0);
+    paint(&mut fb);
+    let snapped_button = fb[button.1 * 1360 + button.0];
+    assert!(
+        snapped_button.g > 150,
+        "changing games snaps the stage heart, got {snapped_button:?}"
+    );
+    advance_ms(240);
+    paint(&mut fb);
+    let snapped_tile = fb[tile.1 * 1360 + tile.0];
+    assert!(
+        snapped_tile.r < 80 && snapped_tile.b > 70,
+        "the next game's tile shows its own heart state, got {snapped_tile:?}"
+    );
+}
+
+fn glyph_in(
+    fb: &[slint::Rgb8Pixel],
+    x0: usize,
+    x1: usize,
+    y0: usize,
+    y1: usize,
+) -> Option<(usize, usize)> {
+    let mut found = None;
+    let mut best = 0i16;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let px = fb[y * 1360 + x];
+            let score = px.r as i16 - px.g as i16;
+            if px.r > 150 && px.g > 40 && px.g < 90 && px.b > 40 && px.b < 90 && score > best {
+                best = score;
+                found = Some((x, y));
+            }
+        }
+    }
+    found
+}
+
 fn selected_card_id(ui: &MainWindow) -> String {
     let cards = ui.get_cards();
     let index = ui.get_selected().max(0) as usize;

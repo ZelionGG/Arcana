@@ -41,6 +41,30 @@ export struct SteamOption {
 component CardFace inherits Rectangle {
     in property <GameCard> card;
     in property <length> radius: 14px;
+
+    property <string> heart-id: "";
+    property <bool> heart-was: false;
+    property <bool> heart-live: false;
+    property <float> heart-fade: 0;
+    property <float> heart-alpha: root.heart-live ? root.heart-fade : (root.card.favorite ? 1 : 0);
+    changed card => {
+        if (root.card.id != root.heart-id) {
+            root.heart-live = false;
+            root.heart-id = root.card.id;
+            root.heart-fade = root.card.favorite ? 1 : 0;
+            root.heart-was = root.card.favorite;
+        } else if (root.card.favorite != root.heart-was) {
+            root.heart-live = true;
+            root.heart-fade = root.card.favorite ? 1 : 0;
+            root.heart-was = root.card.favorite;
+        }
+    }
+    animate heart-fade {
+        duration: 160ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+        enabled: root.heart-live;
+    }
+
     border-radius: root.radius;
     clip: true;
     background: #19191b;
@@ -108,11 +132,12 @@ component CardFace inherits Rectangle {
             }
         }
     }
-    if root.card.favorite: Rectangle {
+    Rectangle {
         x: parent.width - self.width - 8px;
         y: 8px;
         width: 22px;
         height: 22px;
+        opacity: root.heart-alpha;
         border-radius: 11px;
         background: #0f0f10bf;
         Path {
@@ -283,7 +308,41 @@ component StageButton inherits Rectangle {
 
 component HeartButton inherits Rectangle {
     in property <bool> filled: false;
+    in property <string> game-id;
     callback clicked();
+
+    property <bool> shown: false;
+    property <bool> smooth: false;
+    property <bool> peaking: false;
+    property <float> mark-scale: root.peaking ? 1.12 : 1;
+    property <color> ink: root.shown ? #c43838 : #efe9de;
+    property <color> body: root.shown ? #c43838 : #00000000;
+
+    public function play() {
+        root.smooth = true;
+        root.peaking = true;
+        root.shown = root.filled;
+    }
+
+    changed game-id => {
+        root.smooth = false;
+        root.shown = root.filled;
+    }
+    changed mark-scale => {
+        if (root.peaking && root.mark-scale >= 1.11) {
+            root.peaking = false;
+        }
+    }
+    animate ink, body {
+        duration: 160ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+        enabled: root.smooth;
+    }
+    animate mark-scale {
+        duration: 80ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
     width: 40px;
     height: 40px;
     border-radius: 20px;
@@ -298,9 +357,11 @@ component HeartButton inherits Rectangle {
         height: 16px;
         viewbox-width: 24;
         viewbox-height: 24;
-        fill: root.filled ? #c43838 : #00000000;
-        stroke: root.filled ? #c43838 : #efe9de;
+        fill: root.body;
+        stroke: root.ink;
         stroke-width: 1.75px;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale: root.mark-scale;
         commands: "M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z";
     }
     touch := TouchArea {
@@ -1479,6 +1540,10 @@ export component MainWindow inherits Window {
         root.hero-fade = 1.0;
     }
 
+    public function play-heart() {
+        stage-heart.play();
+    }
+
     public function sync-shown-card() {
         if (root.cards.length > 0) {
             root.shown-card = root.cards[clamp(root.selected, 0, root.cards.length - 1)];
@@ -2454,8 +2519,13 @@ export component MainWindow inherits Window {
                 label: @tr("Options");
                 clicked => { if (root.mode == 0) { root.request-options(); } }
             }
-            HeartButton {
-                filled: root.current-favorite;
+            stage-heart := HeartButton {
+                filled: root.cards.length > 0
+                    ? root.cards[clamp(root.selected, 0, root.cards.length - 1)].favorite
+                    : false;
+                game-id: root.cards.length > 0
+                    ? root.cards[clamp(root.selected, 0, root.cards.length - 1)].id
+                    : "";
                 clicked => { if (root.mode == 0) { root.toggle-favorite(); } }
             }
             if root.current-locked && !root.current-running: Text {
