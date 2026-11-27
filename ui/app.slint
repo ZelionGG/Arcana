@@ -1481,7 +1481,7 @@ export component MainWindow inherits Window {
     property <length> max-scroll: root.cards.length <= 1 ? 0px : root.selected * root.stride;
     property <length> clamped-scroll: clamp(root.scroll-target, root.min-scroll, root.max-scroll);
     out property <length> rail-shift: -root.selected * root.stride + root.clamped-scroll;
-    out property <bool> show-rail-left: root.cards.length > 1 && root.clamped-scroll < -1px;
+    out property <bool> show-rail-left: root.cards.length > 1 && root.clamped-scroll < root.max-scroll - 1px;
     out property <bool> show-rail-right: root.cards.length > 1
         && (root.selected < root.cards.length - 1 || root.clamped-scroll > 0px)
         && ((root.cards.length - 2 - root.selected) * root.stride + root.clamped-scroll + root.tile > root.rail-span + 1px);
@@ -1730,7 +1730,7 @@ export component MainWindow inherits Window {
         if (dir > 0) {
             root.scroll-target = clamp(base - 3 * root.stride, root.min-scroll, root.max-scroll);
         } else {
-            root.scroll-target = clamp(min(0px, base + 3 * root.stride), root.min-scroll, root.max-scroll);
+            root.scroll-target = clamp(base + 3 * root.stride, root.min-scroll, root.max-scroll);
         }
     }
 
@@ -3063,7 +3063,6 @@ export component MainWindow inherits Window {
                         color: root.ink;
                         font-size: 22px;
                         font-weight: 500;
-                        vertical-alignment: center;
                         horizontal-stretch: 1;
                     }
                     SheetClose { clicked => { root.close-panel(); } }
@@ -3264,7 +3263,6 @@ export component MainWindow inherits Window {
                         color: root.ink;
                         font-size: 24px;
                         font-weight: 500;
-                        vertical-alignment: center;
                         horizontal-stretch: 1;
                         overflow: elide;
                     }
@@ -3355,7 +3353,6 @@ export component MainWindow inherits Window {
                     color: root.ink;
                     font-size: 22px;
                     font-weight: 500;
-                    vertical-alignment: center;
                     horizontal-stretch: 1;
                     overflow: elide;
                 }
@@ -3622,7 +3619,6 @@ export component MainWindow inherits Window {
                     color: root.ink;
                     font-size: 28px;
                     font-weight: 500;
-                    vertical-alignment: center;
                     horizontal-stretch: 1;
                 }
                 SheetClose { clicked => { root.close-panel(); } }
@@ -3833,7 +3829,6 @@ export component MainWindow inherits Window {
                             color: root.ink;
                             font-size: 22px;
                             font-weight: 500;
-                            vertical-alignment: center;
                             horizontal-stretch: 1;
                         }
                         SheetClose { clicked => { root.close-proton-manager(); } }

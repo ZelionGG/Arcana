@@ -445,9 +445,26 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
     // 14. Rail overflow arrows (`‹` / `›`), 32px right-margin clip, and edge-tile softening.
     ui.set_selected(3);
     advance_ms(400);
-    // At rest (`scroll = 0`), `‹` stays hidden even when `selected > 0`, while `›` is shown.
-    assert!(!ui.get_show_rail_left());
+    // At rest (`scroll = 0`) with games before the selection, `‹` stays shown.
+    assert!(ui.get_show_rail_left());
     assert!(ui.get_show_rail_right());
+
+    // Clicking `‹` reveals the three tiles before the selection (`3 * 136px`).
+    let left_arrow = LogicalPosition::new(360.0, 128.0);
+    ui.window().dispatch_event(WindowEvent::PointerMoved {
+        position: left_arrow,
+    });
+    ui.window().dispatch_event(WindowEvent::PointerPressed {
+        position: left_arrow,
+        button: PointerEventButton::Left,
+    });
+    ui.window().dispatch_event(WindowEvent::PointerReleased {
+        position: left_arrow,
+        button: PointerEventButton::Left,
+    });
+    assert_eq!(ui.get_scroll_target(), 408.0);
+    assert_eq!(ui.get_selected(), 3);
+    assert!(!ui.get_show_rail_left());
 
     ui.set_selected(0);
     advance_ms(400);
