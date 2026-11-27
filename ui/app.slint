@@ -837,7 +837,7 @@ component SlideTile inherits Rectangle {
         y: -parent.delta;
         width: parent.width + 2 * parent.delta;
         height: parent.height + 2 * parent.delta;
-        border-radius: parent.hovered ? 16px : 14px;
+        border-radius: 14px;
         background: #19191b;
         drop-shadow-blur: parent.hovered ? 20px : 12px;
         drop-shadow-color: parent.vis-w < root.tile-size - 0.5px
@@ -848,7 +848,7 @@ component SlideTile inherits Rectangle {
         CardFace {
             width: 100%;
             height: 100%;
-            radius: root.hovered ? 16px : 14px;
+            radius: 14px;
             card: root.card;
         }
 
@@ -856,9 +856,7 @@ component SlideTile inherits Rectangle {
             width: 100%;
             height: 100%;
             border-radius: parent.border-radius;
-            background: root.hovered
-                ? @linear-gradient(180deg, #ffffff22 0%, #ffffff05 100%)
-                : #00000000;
+            background: #00000000;
             border-width: root.hovered ? 2px : 1px;
             border-color: root.hovered ? #efe9dee6 : #efe9de14;
             animate border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
@@ -2194,7 +2192,7 @@ export component MainWindow inherits Window {
                 y: -card-slot.delta;
                 width: card-slot.width + 2 * card-slot.delta;
                 height: card-slot.height + 2 * card-slot.delta;
-                border-radius: card-slot.hovered ? 16px : 14px;
+                border-radius: 14px;
                 background: #19191b;
                 drop-shadow-blur: card-slot.hovered ? 20px : 12px;
                 drop-shadow-color: card-slot.vis-w < root.tile - 0.5px
@@ -2205,7 +2203,7 @@ export component MainWindow inherits Window {
                 CardFace {
                     width: 100%;
                     height: 100%;
-                    radius: card-slot.hovered ? 16px : 14px;
+                    radius: 14px;
                     card: card;
                 }
 
@@ -2213,9 +2211,7 @@ export component MainWindow inherits Window {
                     width: 100%;
                     height: 100%;
                     border-radius: parent.border-radius;
-                    background: card-slot.hovered
-                        ? @linear-gradient(180deg, #ffffff22 0%, #ffffff05 100%)
-                        : #00000000;
+                    background: #00000000;
                     border-width: card-slot.hovered ? 2px : 1px;
                     border-color: card-slot.hovered ? #efe9dee6 : #efe9de14;
                     animate border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
