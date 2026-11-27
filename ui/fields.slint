@@ -28,12 +28,14 @@ component FieldIcon inherits Rectangle {
 
 export component LineEdit inherits Rectangle {
     in property <bool> enabled: true;
+    in property <bool> warn: false;
     in property <string> placeholder-text;
     in property <InputType> input-type: InputType.text;
     in-out property <string> text <=> input.text;
     out property <bool> has-focus: input.has-focus;
     callback edited(text: string);
     callback accepted(text: string);
+    callback blurred();
 
     private property <bool> revealed: false;
     private property <bool> show-clear: !root.text.is-empty && root.enabled && root.has-focus && root.input-type != InputType.password;
@@ -49,7 +51,7 @@ export component LineEdit inherits Rectangle {
     forward-focus: input;
     border-radius: 8px;
     border-width: 1px;
-    border-color: root.has-focus ? #efe9de : @linear-gradient(180deg, #ffffff14 99.98%, #ffffff8a 100%, #ffffff8a 100%);
+    border-color: root.warn ? #f0a04a : (root.has-focus ? #efe9de : @linear-gradient(180deg, #ffffff14 99.98%, #ffffff8a 100%, #ffffff8a 100%));
     background: root.has-focus ? #1e1e1eb3 : #ffffff0f;
     accessible-role: text-input;
     accessible-enabled: root.enabled;
@@ -60,6 +62,7 @@ export component LineEdit inherits Rectangle {
     changed has-focus => {
         if !root.has-focus {
             root.revealed = false;
+            root.blurred();
         }
     }
 

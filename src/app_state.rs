@@ -27,6 +27,7 @@ pub(crate) const NOTICE_PREFIX_LEFT: i32 = 14;
 pub(crate) const NOTICE_BACKUP: i32 = 15;
 pub(crate) const NOTICE_RESTORE: i32 = 16;
 pub(crate) const NOTICE_PROTON_KEPT: i32 = 17;
+pub(crate) const NOTICE_PATHS: i32 = 18;
 
 pub(crate) const MODE_LAUNCHING: i32 = 6;
 pub(crate) const STOP_CONFIRM_WINDOW: Duration = Duration::from_secs(3);

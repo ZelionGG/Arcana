@@ -304,6 +304,15 @@ msgstr "Oui"
 msgid "Stop the game before removing it."
 msgstr "Arrête le jeu avant de le supprimer."
 
+msgid "Stop the game before changing its file or prefix."
+msgstr "Arrête le jeu avant de changer son fichier ou son préfixe."
+
+msgid "The file cannot be found. The game will not launch."
+msgstr "Le fichier est introuvable. Le jeu ne pourra pas se lancer."
+
+msgid "Prefix"
+msgstr "Préfixe"
+
 msgid "Could not remove the prefix."
 msgstr "Impossible de supprimer le préfixe."
 

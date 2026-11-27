@@ -27,6 +27,7 @@ ureq = "2.12"
 ksni = { version = "0.3.7", default-features = false }
 
 [build-dependencies]
+lucide-slint = "1.82.0"
 slint-build = "1.19"
 
 [profile.dev]

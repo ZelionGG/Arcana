@@ -38,6 +38,9 @@ fn open_options(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.set_edit_gamemode(game.gamemode);
     ui.set_edit_mangohud(game.mangohud);
     ui.set_edit_gamescope(game.gamescope);
+    ui.set_edit_path(game.path.clone().into());
+    ui.set_edit_prefix(game.prefix.clone().into());
+    ui.set_edit_path_missing(exe_missing(&game.path));
     ui.set_edit_arguments(game.launch_arguments.clone().into());
     ui.set_edit_prelaunch(game.pre_launch.clone().into());
     ui.set_edit_category(game.categories.join(", ").into());
@@ -61,16 +64,28 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     };
     let proton_index = window.get_edit_proton_index().max(0) as usize;
     let steam = window.get_current_steam();
-    {
+    let edited_path = window.get_edit_path().to_string();
+    let edited_prefix = window.get_edit_prefix().to_string();
+    window.set_edit_path_missing(exe_missing(&edited_path));
+    let decision = {
         let mut app = state.lock().expect("library");
         let proton = if steam {
             None
         } else {
             app.protons.get(proton_index).cloned()
         };
+        let running = app.live.contains_key(&id);
         let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) else {
             return;
         };
+        let decision = launch_paths(
+            game.kind == GameKind::Umu,
+            running,
+            &game.path,
+            &game.prefix,
+            &edited_path,
+            &edited_prefix,
+        );
         if !steam && game.kind != GameKind::Native {
             game.proton = if window.get_edit_proton_custom() {
                 proton.unwrap_or_default()
@@ -79,7 +94,8 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
             };
         }
         if game.kind == GameKind::Native {
-            game.runtime = crate::art_panel::runtime_at(window.get_edit_runtime_index()).to_string();
+            game.runtime =
+                crate::art_panel::runtime_at(window.get_edit_runtime_index()).to_string();
         }
         if !steam {
             game.gamemode = window.get_edit_gamemode();
@@ -95,10 +111,78 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
             .filter(|part| !part.is_empty())
             .collect();
         game.hidden = window.get_edit_hidden();
+        if game.kind == GameKind::Umu {
+            game.path = decision.path;
+            game.prefix = decision.prefix;
+        }
+        let keep_open = decision.keep_open;
+        let running_notice = decision.running_notice;
         let _ = save_library(&app.library_path, &app.library);
+        (keep_open, running_notice)
+    };
+    let (keep_open, running_notice) = decision;
+    if keep_open {
+        publish(&window, state);
+        return;
+    }
+    if running_notice {
+        window.set_notice(NOTICE_PATHS);
     }
     window.set_mode(0);
     publish(&window, state);
+}
+
+struct LaunchPaths {
+    path: String,
+    prefix: String,
+    keep_open: bool,
+    running_notice: bool,
+}
+
+fn launch_paths(
+    windows: bool,
+    running: bool,
+    previous_path: &str,
+    previous_prefix: &str,
+    edited_path: &str,
+    edited_prefix: &str,
+) -> LaunchPaths {
+    if !windows {
+        return LaunchPaths {
+            path: previous_path.to_string(),
+            prefix: previous_prefix.to_string(),
+            keep_open: false,
+            running_notice: false,
+        };
+    }
+    let edited_path = edited_path.trim();
+    let edited_prefix = edited_prefix.trim();
+    if running {
+        let changed =
+            edited_path != previous_path.trim() || edited_prefix != previous_prefix.trim();
+        return LaunchPaths {
+            path: previous_path.to_string(),
+            prefix: previous_prefix.to_string(),
+            keep_open: false,
+            running_notice: changed,
+        };
+    }
+    let prefix_empty = edited_prefix.is_empty();
+    LaunchPaths {
+        path: edited_path.to_string(),
+        prefix: if prefix_empty {
+            previous_prefix.to_string()
+        } else {
+            edited_prefix.to_string()
+        },
+        keep_open: prefix_empty,
+        running_notice: false,
+    }
+}
+
+fn exe_missing(path: &str) -> bool {
+    let path = path.trim();
+    path.is_empty() || !std::path::Path::new(path).is_file()
 }
 
 fn request_remove(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
@@ -735,6 +819,36 @@ fn request_proton_list(ui: slint::Weak<MainWindow>, variant: usize) {
     });
 }
 
+fn pick_game_exe(ui: &MainWindow) {
+    let current = ui.get_edit_path().to_string();
+    let mut dialog = rfd::FileDialog::new()
+        .add_filter("Windows", &["exe"])
+        .add_filter("Tous les fichiers", &["*"]);
+    if let Some(parent) = std::path::Path::new(current.trim()).parent() {
+        if parent.is_dir() {
+            dialog = dialog.set_directory(parent);
+        }
+    }
+    let Some(file) = dialog.pick_file() else {
+        return;
+    };
+    let path = file.to_string_lossy().to_string();
+    ui.set_edit_path_missing(exe_missing(&path));
+    ui.set_edit_path(path.into());
+}
+
+fn pick_game_prefix(ui: &MainWindow) {
+    let current = ui.get_edit_prefix().to_string();
+    let mut dialog = rfd::FileDialog::new();
+    let trimmed = current.trim();
+    if !trimmed.is_empty() {
+        dialog = dialog.set_directory(trimmed);
+    }
+    if let Some(dir) = dialog.pick_folder() {
+        ui.set_edit_prefix(dir.to_string_lossy().to_string().into());
+    }
+}
+
 fn pick_prefix(ui: &MainWindow) {
     let current = ui.get_set_prefix().to_string();
     let mut dialog = rfd::FileDialog::new();
@@ -793,6 +907,24 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.on_pick_prefix(move || {
         if let Some(ui) = ui_weak.upgrade() {
             pick_prefix(&ui);
+        }
+    });
+    let ui_weak = ui.as_weak();
+    ui.on_pick_game_exe(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            pick_game_exe(&ui);
+        }
+    });
+    let ui_weak = ui.as_weak();
+    ui.on_pick_game_prefix(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            pick_game_prefix(&ui);
+        }
+    });
+    let ui_weak = ui.as_weak();
+    ui.on_refresh_exe_warning(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_edit_path_missing(exe_missing(&ui.get_edit_path()));
         }
     });
     let ui_state = state.clone();
@@ -1011,4 +1143,81 @@ fn restore_library(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     window.set_mode(0);
     publish(&window, state);
     spawn_wallpapers(ui.clone(), state.clone());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::launch_paths;
+
+    #[test]
+    fn launch_paths_follow_the_options_rules() {
+        let missing = launch_paths(
+            true,
+            false,
+            "/old/game.exe",
+            "/old/prefix",
+            "/missing/game.exe",
+            "/old/prefix",
+        );
+        assert_eq!(missing.path, "/missing/game.exe");
+        assert_eq!(missing.prefix, "/old/prefix");
+        assert!(!missing.keep_open);
+        assert!(!missing.running_notice);
+
+        let empty = launch_paths(
+            true,
+            false,
+            "/old/game.exe",
+            "/old/prefix",
+            "/new/game.exe",
+            "   ",
+        );
+        assert_eq!(empty.path, "/new/game.exe");
+        assert_eq!(empty.prefix, "/old/prefix");
+        assert!(empty.keep_open);
+        assert!(!empty.running_notice);
+
+        let fresh = launch_paths(
+            true,
+            false,
+            "/old/game.exe",
+            "/old/prefix",
+            "/old/game.exe",
+            "/not/created/yet",
+        );
+        assert_eq!(fresh.path, "/old/game.exe");
+        assert_eq!(fresh.prefix, "/not/created/yet");
+        assert!(!fresh.keep_open);
+        assert!(!fresh.running_notice);
+
+        let running = launch_paths(
+            true,
+            true,
+            "/old/game.exe",
+            "/old/prefix",
+            "/other/game.exe",
+            "/other/prefix",
+        );
+        assert_eq!(running.path, "/old/game.exe");
+        assert_eq!(running.prefix, "/old/prefix");
+        assert!(!running.keep_open);
+        assert!(running.running_notice);
+
+        let untouched = launch_paths(
+            true,
+            true,
+            "/old/game.exe",
+            "/old/prefix",
+            "/old/game.exe",
+            "/old/prefix",
+        );
+        assert!(!untouched.running_notice);
+        assert!(!untouched.keep_open);
+
+        let steam = launch_paths(false, false, "123", "", "/nope.exe", "/pfx");
+        assert_eq!(steam.path, "123");
+        assert_eq!(steam.prefix, "");
+        assert!(!steam.keep_open);
+        assert!(!steam.running_notice);
+    }
 }

@@ -31,6 +31,7 @@ Running Arcana also adds Arcana itself to the application menu.
 - Add a Windows executable and give it a title.
 - Launch a Steam game through Steam.
 - For a game that is not from Steam, choose a Proton build, set launch arguments, and set a command to run before launch.
+- For a Windows game, change the executable and the prefix folder from Options. The previous prefix folder stays on disk.
 - Turn on GameMode, MangoHud, or Gamescope for that same game.
 - Give a game a category, or hide it from the main row.
 - Create a menu shortcut for a game.
