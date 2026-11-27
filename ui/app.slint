@@ -57,6 +57,34 @@ component WarnMark inherits Rectangle {
     }
 }
 
+component SheetClose inherits Rectangle {
+    callback clicked();
+
+    width: 20px;
+    height: 40px;
+
+    Path {
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: #00000000;
+        stroke: close-touch.has-hover ? #efe9de : #cfc8bc;
+        stroke-width: 2.4px;
+        stroke-line-cap: round;
+        commands: "M4 4 L20 20 M20 4 L4 20";
+    }
+
+    close-touch := TouchArea {
+        x: -10px;
+        width: 40px;
+        height: 40px;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component CardFace inherits Rectangle {
     in property <GameCard> card;
     in property <length> radius: 14px;
@@ -2985,6 +3013,12 @@ export component MainWindow inherits Window {
             enabled: root.mode == 3;
             clicked => { root.close-panel(); }
         }
+        SheetClose {
+            x: (parent.width + shot-preview.shown-w) / 2 - 32px;
+            y: (parent.height - shot-preview.shown-h) / 2 + 2px;
+            opacity: clamp(root.shot-t * 2.2, 0.0, 1.0);
+            clicked => { root.close-panel(); }
+        }
     }
 
 
@@ -3021,11 +3055,18 @@ export component MainWindow inherits Window {
             if !root.delete-ask: VerticalLayout {
                 spacing: 12px;
                 vertical-stretch: 1;
-                Text {
-                    text: @tr("Options");
-                    color: root.ink;
-                    font-size: 22px;
-                    font-weight: 500;
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Text {
+                        text: @tr("Options");
+                        color: root.ink;
+                        font-size: 22px;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    SheetClose { clicked => { root.close-panel(); } }
                 }
                 ScrollView {
                     vertical-stretch: 1;
@@ -3173,7 +3214,7 @@ export component MainWindow inherits Window {
                         Rectangle { horizontal-stretch: 1; }
                         DialogButton {
                             horizontal-stretch: 0;
-                            label: @tr("Close");
+                            label: @tr("Cancel");
                             clicked => { root.close-panel(); }
                         }
                         DialogButton {
@@ -3188,46 +3229,84 @@ export component MainWindow inherits Window {
             }
             if root.delete-ask: VerticalLayout {
                 spacing: 16px;
-                Text {
-                    text: @tr("Remove {}?", root.current-title);
-                    color: root.ink;
-                    font-size: 24px;
-                    font-weight: 500;
-                    overflow: elide;
-                }
-                if root.delete-has-prefix: HorizontalLayout {
-                    alignment: start;
-                    spacing: 8px;
-                    Switch { checked <=> root.delete-prefix; }
-                    Text {
-                        text: @tr("Also remove the prefix");
-                        color: root.ink;
-                        vertical-alignment: center;
-                    }
-                }
-                if root.delete-has-prefix: Text {
-                    text: root.delete-prefix-path;
-                    color: root.muted;
-                    font-size: 13px;
-                    overflow: elide;
-                }
-                if root.delete-prefix-shared: Text {
-                    text: @tr("This prefix is used by another game.");
-                    color: #f0a04a;
-                    font-size: 13px;
-                    wrap: word-wrap;
-                }
+                vertical-stretch: 1;
                 HorizontalLayout {
                     spacing: 8px;
-                    DialogButton {
-                        label: @tr("No");
-                        clicked => { root.delete-ask = false; }
+                    cross-axis-alignment: center;
+                    Rectangle {
+                        width: 16px;
+                        height: 40px;
+
+                        Path {
+                            y: (parent.height - self.height) / 2;
+                            width: 16px;
+                            height: 16px;
+                            viewbox-width: 24;
+                            viewbox-height: 24;
+                            fill: #00000000;
+                            stroke: delete-back.has-hover ? root.ink : root.secondary;
+                            stroke-width: 2.2px;
+                            stroke-line-cap: round;
+                            stroke-line-join: round;
+                            commands: "M15 6 L9 12 L15 18";
+                        }
+
+                        delete-back := TouchArea {
+                            x: -12px;
+                            width: 40px;
+                            height: 40px;
+                            mouse-cursor: pointer;
+                            clicked => { root.delete-ask = false; }
+                        }
                     }
-                    Rectangle { horizontal-stretch: 1; }
-                    DialogButton {
-                        label: @tr("Yes");
-                        danger: true;
-                        clicked => { root.confirm-remove(root.delete-prefix); }
+                    Text {
+                        text: @tr("Remove {}?", root.current-title);
+                        color: root.ink;
+                        font-size: 24px;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    SheetClose { clicked => { root.close-panel(); } }
+                }
+                Rectangle { vertical-stretch: 1; }
+                VerticalLayout {
+                    spacing: 16px;
+                    if root.delete-has-prefix: HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        Switch { checked <=> root.delete-prefix; }
+                        Text {
+                            text: @tr("Also remove the prefix");
+                            color: root.ink;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if root.delete-has-prefix: Text {
+                        text: root.delete-prefix-path;
+                        color: root.muted;
+                        font-size: 13px;
+                        overflow: elide;
+                    }
+                    if root.delete-prefix-shared: Text {
+                        text: @tr("This prefix is used by another game.");
+                        color: #f0a04a;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        DialogButton {
+                            label: @tr("No");
+                            clicked => { root.delete-ask = false; }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        DialogButton {
+                            label: @tr("Yes");
+                            danger: true;
+                            clicked => { root.confirm-remove(root.delete-prefix); }
+                        }
                     }
                 }
             }
@@ -3278,7 +3357,10 @@ export component MainWindow inherits Window {
                     font-size: 22px;
                     font-weight: 500;
                     vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
                 }
+                SheetClose { clicked => { root.close-panel(); } }
             }
 
             if root.panel-is-add: VerticalLayout {
@@ -3496,7 +3578,7 @@ export component MainWindow inherits Window {
                 spacing: 8px;
                 Rectangle { horizontal-stretch: 1; }
                 DialogButton {
-                    label: @tr("Close");
+                    label: root.panel-is-add ? @tr("Close") : @tr("Cancel");
                     clicked => { root.close-panel(); }
                 }
                 if root.panel-is-add && root.add-busy: DialogButton {
@@ -3533,11 +3615,18 @@ export component MainWindow inherits Window {
         VerticalLayout {
             padding: 28px;
             spacing: 16px;
-            Text {
-                text: @tr("Settings");
-                color: root.ink;
-                font-size: 28px;
-                font-weight: 500;
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Text {
+                    text: @tr("Settings");
+                    color: root.ink;
+                    font-size: 28px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                SheetClose { clicked => { root.close-panel(); } }
             }
             HorizontalLayout {
                 vertical-stretch: 1;
@@ -3711,7 +3800,7 @@ export component MainWindow inherits Window {
             HorizontalLayout {
                 spacing: 8px;
                 Rectangle { horizontal-stretch: 1; }
-                DialogButton { label: @tr("Close"); clicked => { root.close-panel(); } }
+                DialogButton { label: @tr("Cancel"); clicked => { root.close-panel(); } }
                 DialogButton {
                     label: @tr("Save");
                     primary: true;
@@ -3737,7 +3826,19 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     padding: 24px;
                     spacing: 12px;
-                    Text { text: @tr("Proton Manager"); color: root.ink; font-size: 22px; font-weight: 500; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+                        Text {
+                            text: @tr("Proton Manager");
+                            color: root.ink;
+                            font-size: 22px;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        SheetClose { clicked => { root.close-proton-manager(); } }
+                    }
                     HorizontalLayout {
                         spacing: 8px;
                         DialogButton {
