@@ -439,6 +439,9 @@ component PrimaryStageButton inherits Rectangle {
     border-radius: 20px;
     border-width: root.running ? (root.confirming ? 1.5px : 1px) : 0px;
     border-color: root.confirming ? #efe9debf : #ffffff24;
+    drop-shadow-blur: root.running ? 0px : 10px;
+    drop-shadow-color: #00000080;
+    drop-shadow-offset-y: root.running ? 0px : 2px;
     opacity: root.enabled ? 1 : 0.45;
     background: self.active-bg;
     animate background, border-color { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
