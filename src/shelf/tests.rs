@@ -1554,6 +1554,107 @@ fn hearts_fade_on_toggle_and_snap_on_selection() {
     );
 }
 
+#[test]
+fn f_key_toggles_the_favorite() {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().expect("window");
+    ui.window().set_size(PhysicalSize::new(1360, 800));
+    let sw = TEST_WIN.with(|slot| slot.borrow().clone().expect("software window"));
+    let library_path = std::env::temp_dir().join(format!(
+        "arcana-f-key-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos()
+    ));
+    let state = Arc::new(Mutex::new(AppState {
+        library_path: library_path.clone(),
+        settings_path: library_path.with_extension("settings.json"),
+        settings: arcana::model::AppSettings::default(),
+        attempted_auto: HashSet::new(),
+        library: arcana::model::Library {
+            version: 1,
+            games: vec![row_game("amber", "Amber", true, "")],
+        },
+        filter: LibraryFilter::All,
+        search: String::new(),
+        categories: Vec::new(),
+        selected: 0,
+        visible_ids: Vec::new(),
+        live: HashMap::new(),
+        launching: None,
+        confirm_stop_for: None,
+        protons: Vec::new(),
+        tools: discover_tools(),
+        fullscreen: false,
+        lang: "en",
+        loader: DetailLoader::new(),
+        vis_async: VisualsAsync::new(),
+        visuals: None,
+    }));
+    attach(&ui, &state);
+    publish(&ui, &state);
+    advance_ms(0);
+
+    let paint = |fb: &mut Vec<slint::Rgb8Pixel>| {
+        sw.draw_if_needed(|renderer| {
+            renderer.render(fb, 1360);
+        });
+    };
+    let mut fb = vec![slint::Rgb8Pixel::new(0, 0, 0); 1360 * 800];
+    paint(&mut fb);
+    let armed = glyph_in(&fb, 200, 520, 560, 780);
+    assert!(
+        ui.get_window_focused(),
+        "the shelf keys should have focus before F, heart {armed:?}"
+    );
+    assert!(
+        armed.is_some(),
+        "a favorite game shows the stage heart before F"
+    );
+
+    let press = |text: &str| {
+        ui.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+        ui.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+    };
+    press("f");
+    assert!(
+        !state.lock().expect("library").library.games[0].favorite,
+        "F clears the favorite"
+    );
+    assert!(
+        !ui.get_cards().row_data(0).expect("card").favorite,
+        "the card drops the favorite with the key"
+    );
+    advance_ms(180);
+    paint(&mut fb);
+    assert!(
+        glyph_in(&fb, 200, 520, 560, 780).is_none(),
+        "the stage heart is gone after F unfavorites"
+    );
+
+    press("s");
+    assert!(ui.get_search_open(), "S opens search");
+    let esc: slint::SharedString = slint::platform::Key::Escape.into();
+    press(esc.as_str());
+    assert!(!ui.get_search_open(), "Escape closes search");
+    assert!(
+        ui.get_window_focused(),
+        "closing search returns focus to the shelf keys"
+    );
+    press("f");
+    assert!(
+        state.lock().expect("library").library.games[0].favorite,
+        "F still marks the favorite after search closes, focused {}",
+        ui.get_window_focused()
+    );
+
+    let _ = std::fs::remove_file(&library_path);
+}
+
 fn glyph_in(
     fb: &[slint::Rgb8Pixel],
     x0: usize,

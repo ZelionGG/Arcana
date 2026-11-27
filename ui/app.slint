@@ -1729,6 +1729,14 @@ export component MainWindow inherits Window {
         }
     }
 
+    // The search field is the focused item while it is open. Hiding it drops
+    // that focus, and the next shortcut is discarded with it.
+    changed search-open => {
+        if (!root.search-open && (root.mode == 0 || root.mode == 6)) {
+            keys.focus();
+        }
+    }
+
     changed width => {
         root.viewport-resized();
     }
