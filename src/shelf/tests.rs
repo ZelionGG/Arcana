@@ -1453,32 +1453,32 @@ fn tile_marks_split_the_corners() {
     let px = |x: usize, y: usize| fb[y * 1360 + x];
 
     // Focused CardFace is inset 6px in the 152px tile at (168, 68). Both discs are 22px at 8px.
-    let live = px(193, 93);
+    let live = px(295, 93);
     assert!(
         live.g > 180 && live.r < 120 && live.b < 180,
-        "running dot sits in the top-left disc, got {live:?}"
+        "running dot sits in the top-right disc, got {live:?}"
     );
-    let right = px(295, 93);
+    let left = px(193, 93);
     assert!(
-        right.g < 120,
-        "the top-right disc is the heart, not the running dot, got {right:?}"
+        left.g < 120,
+        "the top-left disc is the heart, not the running dot, got {left:?}"
     );
     let heart = (82..104).any(|y| {
-        (284..306).any(|x| {
+        (182..204).any(|x| {
             let pixel = px(x, y);
             pixel.r > 150 && pixel.g < 90 && pixel.b < 90
         })
     });
-    assert!(heart, "the heart stays in the top-right disc");
+    assert!(heart, "the heart stays in the top-left disc");
 
-    // The ring leaves the 22px disc (left edge 182) and is greenest a little way out.
-    let rest = fb[93 * 1360 + 181];
+    // The ring leaves the 22px disc (right edge 306) and is greenest a little way out.
+    let rest = fb[93 * 1360 + 306];
     advance_ms(270);
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);
     });
-    let pulsed = fb[93 * 1360 + 181];
-    let dot = fb[93 * 1360 + 193];
+    let pulsed = fb[93 * 1360 + 306];
+    let dot = fb[93 * 1360 + 295];
     assert!(
         pulsed.g > rest.g + 25 && pulsed.g > rest.b,
         "the outer ring pulses outward, rest {rest:?} pulsed {pulsed:?}"
@@ -1524,7 +1524,7 @@ fn hearts_fade_on_toggle_and_snap_on_selection() {
     paint(&mut fb);
     let settled = fb.clone();
 
-    let tile = glyph_in(&settled, 284, 306, 82, 104).expect("tile heart");
+    let tile = glyph_in(&settled, 182, 204, 82, 104).expect("tile heart");
     let button = glyph_in(&settled, 200, 520, 560, 780).expect("stage heart");
     let start_tile = start[tile.1 * 1360 + tile.0];
     let mid_tile = mid[tile.1 * 1360 + tile.0];
