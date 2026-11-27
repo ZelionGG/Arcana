@@ -1429,6 +1429,45 @@ fn focus_chrome_uses_cream_instead_of_the_accent() {
     assert_eq!(ui.get_edit_proton_index(), 0);
 }
 
+#[test]
+fn tile_marks_split_the_corners() {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().expect("window");
+    ui.window().set_size(PhysicalSize::new(1360, 800));
+    let mut card = sample_card(0);
+    card.running = true;
+    card.favorite = true;
+    ui.set_cards(ModelRc::new(VecModel::from(vec![card])));
+    ui.set_selected(0);
+    advance_ms(0);
+
+    let sw = TEST_WIN.with(|slot| slot.borrow().clone().expect("software window"));
+    let mut fb = vec![slint::Rgb8Pixel::new(0, 0, 0); 1360 * 800];
+    sw.draw_if_needed(|renderer| {
+        renderer.render(&mut fb, 1360);
+    });
+    let px = |x: usize, y: usize| fb[y * 1360 + x];
+
+    // Focused CardFace is inset 6px in the 152px tile at (168, 68). Both discs are 22px at 8px.
+    let live = px(193, 93);
+    assert!(
+        live.g > 180 && live.r < 120 && live.b < 180,
+        "running dot sits in the top-left disc, got {live:?}"
+    );
+    let right = px(295, 93);
+    assert!(
+        right.g < 120,
+        "the top-right disc is the heart, not the running dot, got {right:?}"
+    );
+    let heart = (82..104).any(|y| {
+        (284..306).any(|x| {
+            let pixel = px(x, y);
+            pixel.r > 150 && pixel.g < 90 && pixel.b < 90
+        })
+    });
+    assert!(heart, "the heart stays in the top-right disc");
+}
+
 fn selected_card_id(ui: &MainWindow) -> String {
     let cards = ui.get_cards();
     let index = ui.get_selected().max(0) as usize;

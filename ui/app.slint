@@ -72,17 +72,17 @@ component CardFace inherits Rectangle {
         }
     }
     if root.card.running && !root.card.locked: Rectangle {
-        x: parent.width - self.width - 8px;
+        x: 8px;
         y: 8px;
-        width: 14px;
-        height: 14px;
-        border-radius: 7px;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
         background: #0f0f10bf;
         border-width: 1px;
         border-color: #ffffff26;
         Rectangle {
-            x: 3px;
-            y: 3px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
             width: 8px;
             height: 8px;
             border-radius: 4px;
@@ -90,7 +90,7 @@ component CardFace inherits Rectangle {
         }
     }
     if root.card.favorite: Rectangle {
-        x: parent.width - self.width - 8px - (root.card.running && !root.card.locked ? 18px : 0px);
+        x: parent.width - self.width - 8px;
         y: 8px;
         width: 22px;
         height: 22px;
