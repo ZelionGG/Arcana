@@ -64,7 +64,12 @@ impl ksni::Tray for ArcanaTray {
     }
 
     fn icon_name(&self) -> String {
-        "arcana".into()
+        // Hosts use the theme icon whenever a name is set, and ignore the pixmap.
+        String::new()
+    }
+
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        vec![tray_icon()]
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
@@ -93,5 +98,66 @@ impl ksni::Tray for ArcanaTray {
             }
             .into(),
         ]
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn tray_icon() -> ksni::Icon {
+    use std::sync::OnceLock;
+    static ICON: OnceLock<ksni::Icon> = OnceLock::new();
+    ICON.get_or_init(decode_tray_icon).clone()
+}
+
+#[cfg(target_os = "linux")]
+fn decode_tray_icon() -> ksni::Icon {
+    let image = image::load_from_memory(include_bytes!("../assets/arcana.png"))
+        .expect("arcana icon")
+        .to_rgba8();
+    let (x, y, width, height) = opaque_bounds(&image);
+    let cropped = image::imageops::crop_imm(&image, x, y, width, height).to_image();
+    let (width, height) = cropped.dimensions();
+    let mut data = cropped.into_raw();
+    for pixel in data.chunks_exact_mut(4) {
+        pixel.rotate_right(1);
+    }
+    ksni::Icon {
+        width: width as i32,
+        height: height as i32,
+        data,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn opaque_bounds(image: &image::RgbaImage) -> (u32, u32, u32, u32) {
+    let mut bounds: Option<(u32, u32, u32, u32)> = None;
+    for (x, y, pixel) in image.enumerate_pixels() {
+        if pixel.0[3] == 0 {
+            continue;
+        }
+        bounds = Some(match bounds {
+            Some((min_x, min_y, max_x, max_y)) => {
+                (min_x.min(x), min_y.min(y), max_x.max(x), max_y.max(y))
+            }
+            None => (x, y, x, y),
+        });
+    }
+    let (min_x, min_y, max_x, max_y) = bounds.expect("arcana icon");
+    (min_x, min_y, max_x - min_x + 1, max_y - min_y + 1)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::decode_tray_icon;
+
+    #[test]
+    fn tray_icon_drops_transparent_margin() {
+        let icon = decode_tray_icon();
+        assert_eq!((icon.width, icon.height), (216, 216));
+        assert_eq!(icon.data.len(), 216 * 216 * 4);
+        let opaque = |x: usize, y: usize| icon.data[(y * 216 + x) * 4] > 0;
+        assert!((0..216).any(|x| opaque(x, 0)));
+        assert!((0..216).any(|x| opaque(x, 215)));
+        assert!((0..216).any(|y| opaque(0, y)));
+        assert!((0..216).any(|y| opaque(215, y)));
     }
 }
