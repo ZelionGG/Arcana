@@ -4,7 +4,7 @@ import { ScrollView } from "std-widgets.slint";
 // These fields keep that behavior and use the app ink instead.
 component FieldIcon inherits Rectangle {
     in property <string> commands;
-    in property <color> glyph: #ffffff;
+    in property <color> glyph: #cfc8bc;
     callback clicked();
 
     width: 16px;
@@ -51,7 +51,7 @@ export component LineEdit inherits Rectangle {
     forward-focus: input;
     border-radius: 8px;
     border-width: 1px;
-    border-color: root.warn ? #f0a04a : (root.has-focus ? #efe9de : @linear-gradient(180deg, #ffffff14 99.98%, #ffffff8a 100%, #ffffff8a 100%));
+    border-color: root.warn ? #f0a04a : (root.has-focus ? #efe9de : #ffffff14);
     background: root.has-focus ? #1e1e1eb3 : #ffffff0f;
     accessible-role: text-input;
     accessible-enabled: root.enabled;
@@ -82,7 +82,7 @@ export component LineEdit inherits Rectangle {
                 height: 100%;
                 vertical-alignment: center;
                 text: (root.text == "" && input.preedit-text == "") ? root.placeholder-text : "";
-                color: #ffffffc9;
+                color: #bcb5a8;
                 accessible-role: none;
             }
 
@@ -129,7 +129,7 @@ export component LineEdit inherits Rectangle {
                     width: max(parent.width - self.text-cursor-width, self.preferred-width);
                     height: 100%;
                     vertical-alignment: center;
-                    color: #ffffff;
+                    color: #efe9de;
                     selection-background-color: #efe9de;
                     selection-foreground-color: #000000;
                     single-line: true;
@@ -183,7 +183,7 @@ export component TextArea inherits Rectangle {
     forward-focus: input;
     border-radius: 8px;
     border-width: 1px;
-    border-color: root.has-focus ? #efe9de : @linear-gradient(180deg, #ffffff14 99.98%, #ffffff8a 100%, #ffffff8a 100%);
+    border-color: root.has-focus ? #efe9de : #ffffff14;
     background: root.has-focus ? #1e1e1eb3 : #ffffff0f;
     accessible-role: text-input;
     accessible-enabled: root.enabled;
@@ -206,7 +206,7 @@ export component TextArea inherits Rectangle {
             x: 0px;
             width: scroll.visible-width - 14px;
             text: (root.text == "" && input.preedit-text == "") ? root.placeholder-text : "";
-            color: #ffffffc9;
+            color: #bcb5a8;
             wrap: word-wrap;
             accessible-role: none;
         }
@@ -252,7 +252,7 @@ export component TextArea inherits Rectangle {
                 width: parent.width;
                 height: max(scroll.visible-height, self.preferred-height);
                 vertical-alignment: top;
-                color: #ffffff;
+                color: #efe9de;
                 selection-background-color: #efe9de;
                 selection-foreground-color: #000000;
                 single-line: false;
@@ -376,7 +376,7 @@ component MenuRow inherits Rectangle {
         width: parent.width - 28px;
         height: 100%;
         text: root.label;
-        color: row-touch.has-hover ? #ffffffc9 : #ffffff;
+        color: #efe9de;
         vertical-alignment: center;
         overflow: elide;
         accessible-role: none;
@@ -402,7 +402,7 @@ export component ComboBox inherits Rectangle {
     forward-focus: keys;
     border-radius: 8px;
     border-width: 1px;
-    border-color: root.has-focus ? #efe9de : @linear-gradient(180deg, #ffffff17 0%, #00000012 8.33%);
+    border-color: root.has-focus ? #efe9de : #ffffff14;
     background: touch.pressed ? #ffffff0a : touch.has-hover ? #ffffff14 : #ffffff0f;
     accessible-role: combobox;
     accessible-value: root.label;
@@ -425,7 +425,7 @@ export component ComboBox inherits Rectangle {
             horizontal-stretch: 1;
             vertical-alignment: center;
             text: root.label;
-            color: #ffffff;
+            color: #efe9de;
             overflow: elide;
             accessible-role: none;
         }
@@ -440,7 +440,7 @@ export component ComboBox inherits Rectangle {
                 height: 12px;
                 viewbox-width: 12;
                 viewbox-height: 12;
-                stroke: #ffffffc9;
+                stroke: #cfc8bc;
                 stroke-width: 1.4px;
                 fill: #00000000;
                 commands: "M1.5 4.5 L6 8.5 L10.5 4.5";
@@ -522,10 +522,10 @@ export component ComboBox inherits Rectangle {
             Rectangle {
                 width: 100%;
                 height: 100%;
-                background: #2c2c2c;
+                background: #19191b;
                 border-radius: 7px;
                 border-width: 1px;
-                border-color: #00000033;
+                border-color: #ffffff14;
                 drop-shadow-blur: 16px;
                 drop-shadow-offset-y: 8px;
                 drop-shadow-color: #00000042;
