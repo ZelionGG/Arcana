@@ -500,6 +500,8 @@ mod tests {
             genres: vec![],
             release_year: String::new(),
             screenshots: vec![],
+            trailers: vec![],
+            trailers_checked: false,
             playtime_seconds: 90,
             last_session_seconds: 0,
             last_played: String::new(),

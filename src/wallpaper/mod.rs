@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::model::Trailer;
+
 const MIN_WIDTH: u32 = 1280;
 const MIN_HEIGHT: u32 = 720;
 const SHARP_WIDTH: u32 = 1920;
@@ -99,6 +101,7 @@ pub struct MetadataJob {
     pub need_logo: bool,
     pub need_meta: bool,
     pub need_shots: bool,
+    pub need_trailers: bool,
 }
 
 #[derive(Debug, Default)]
@@ -109,6 +112,8 @@ pub struct FetchedMetadata {
     pub genres: Vec<String>,
     pub release_year: String,
     pub screenshots: Vec<PathBuf>,
+    pub trailers: Vec<Trailer>,
+    pub trailers_checked: bool,
 }
 
 #[derive(Debug, Clone)]

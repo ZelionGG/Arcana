@@ -70,7 +70,7 @@ pub(crate) struct AssetFingerprint {
     pub(crate) id: String,
     pub(crate) banner: String,
     pub(crate) logo: String,
-    pub(crate) shots: Vec<String>,
+    pub(crate) shots: Vec<(String, bool)>,
 }
 
 impl AssetFingerprint {
@@ -89,6 +89,7 @@ pub(crate) struct CachedDetail {
     pub(crate) logo: slint::Image,
     pub(crate) has_logo: bool,
     pub(crate) shots: Vec<slint::Image>,
+    pub(crate) shot_videos: Vec<bool>,
 }
 
 pub(crate) struct DecodedDetail {
@@ -98,6 +99,7 @@ pub(crate) struct DecodedDetail {
     pub(crate) blurred_hero: Option<SendPixelBuf>,
     pub(crate) logo: Option<SendPixelBuf>,
     pub(crate) shots: Vec<SendPixelBuf>,
+    pub(crate) shot_videos: Vec<bool>,
 }
 
 #[derive(Default)]

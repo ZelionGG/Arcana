@@ -20,6 +20,12 @@ pub enum ArtMode {
     None,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct Trailer {
+    pub poster: String,
+    pub url: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Game {
     pub id: String,
@@ -56,6 +62,10 @@ pub struct Game {
     pub release_year: String,
     #[serde(default)]
     pub screenshots: Vec<String>,
+    #[serde(default)]
+    pub trailers: Vec<Trailer>,
+    #[serde(default)]
+    pub trailers_checked: bool,
     pub playtime_seconds: u64,
     #[serde(default)]
     pub last_session_seconds: u64,
@@ -65,11 +75,27 @@ pub struct Game {
     pub runtime: String,
 }
 
+pub fn shot_row(game: &Game) -> Vec<(String, bool)> {
+    let mut row = Vec::with_capacity(4);
+    for trailer in game.trailers.iter().take(2) {
+        if std::path::Path::new(&trailer.poster).is_file() && !trailer.url.is_empty() {
+            row.push((trailer.poster.clone(), true));
+        }
+    }
+    for shot in &game.screenshots {
+        if row.len() == 4 {
+            break;
+        }
+        row.push((shot.clone(), false));
+    }
+    row
+}
+
 fn default_true() -> bool {
     true
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppSettings {
     #[serde(default)]
     pub steamgriddb_api_key: String,
@@ -111,6 +137,21 @@ pub struct AppSettings {
     pub autostart: bool,
     #[serde(default)]
     pub auto_create_shortcuts: bool,
+    #[serde(default = "default_preview_volume")]
+    pub preview_volume: f32,
+    #[serde(default = "default_true")]
+    pub preview_muted: bool,
+    // -1 is the highest rung, 0 follows the connection, any other value is a height.
+    #[serde(default = "default_preview_quality")]
+    pub preview_quality: i32,
+}
+
+fn default_preview_volume() -> f32 {
+    1.0
+}
+
+fn default_preview_quality() -> i32 {
+    -1
 }
 
 fn default_proton_name() -> String {
@@ -140,6 +181,9 @@ impl Default for AppSettings {
             start_minimized: false,
             autostart: false,
             auto_create_shortcuts: false,
+            preview_volume: default_preview_volume(),
+            preview_muted: true,
+            preview_quality: default_preview_quality(),
         }
     }
 }
@@ -896,10 +940,34 @@ mod tests {
             genres: Vec::new(),
             release_year: String::new(),
             screenshots: Vec::new(),
+            trailers: Vec::new(),
+            trailers_checked: false,
             playtime_seconds: 0,
             last_session_seconds: 0,
             last_played: String::new(),
             runtime: String::new(),
         }
+    }
+
+    #[test]
+    fn shot_row_puts_trailers_first_and_keeps_four() {
+        let dir = std::env::temp_dir().join(format!("arcana-shot-row-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let poster = dir.join("poster.jpg");
+        std::fs::write(&poster, b"poster").unwrap();
+        let mut game = sample("id", false, Vec::new());
+        game.trailers = vec![crate::model::Trailer {
+            poster: poster.to_string_lossy().into_owned(),
+            url: "https://cdn.akamai.steamstatic.com/steam/apps/1/movie_max.mp4".into(),
+        }];
+        game.screenshots = vec!["a".into(), "b".into(), "c".into(), "d".into()];
+        let row = crate::model::shot_row(&game);
+        assert_eq!(row.len(), 4);
+        assert!(row[0].1);
+        assert_eq!(row[0].0, poster.to_string_lossy());
+        assert!(!row[1].1);
+        assert_eq!(row[3].0, "c");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

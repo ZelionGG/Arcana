@@ -21,6 +21,7 @@ mod art_panel;
 mod fetch;
 mod panels;
 mod play;
+mod preview;
 mod shelf;
 mod stage;
 mod tray;
@@ -276,6 +277,12 @@ fn run_ui(hidden: bool) -> Result<(), String> {
     }));
 
     let ui = MainWindow::new().map_err(|error| error.to_string())?;
+    {
+        let app = state.lock().expect("library");
+        ui.set_preview_volume(app.settings.preview_volume);
+        ui.set_preview_muted(app.settings.preview_muted);
+        ui.set_preview_quality_choice(app.settings.preview_quality);
+    }
     let _ = slint::set_xdg_app_id("arcana");
     let (init_bw, init_bh, init_pct) = stage::window_viewport_bucket(&ui);
     loader.set_viewport(init_bw, init_bh, init_pct);

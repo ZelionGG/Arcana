@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::model::{AppSettings, ArtMode, Game, GameKind, Library};
+use crate::model::{AppSettings, ArtMode, Game, GameKind, Library, Trailer};
 
 use super::pixels::{
     bleed_transparent_rgb_1px, decode_best_icon_bytes, fit_within, image_size,
@@ -11,7 +11,7 @@ use super::pixels::{
 };
 use super::ready::{
     banner_dimensions, banner_is_crisp, banner_is_ready, logo_is_ready, shots_are_ready,
-    tile_art_is_ready,
+    tile_art_is_ready, trailers_settled,
 };
 use super::shape::{
     art_is_usable, is_square_tile, png_has_alpha, raster_file_extension, shot_thumb_path,
@@ -45,7 +45,9 @@ pub fn jobs(library: &Library) -> Vec<MetadataJob> {
             let need_logo = game.logo_mode == ArtMode::Auto && !logo_is_ready(&game.logo);
             let need_meta = game.genres.is_empty() && game.release_year.is_empty();
             let need_shots = !shots_are_ready(&game.screenshots);
-            if !(need_tile || need_banner || need_logo || need_meta || need_shots) {
+            let need_trailers = steam_app_id(game).is_some() && !trailers_settled(game);
+            if !(need_tile || need_banner || need_logo || need_meta || need_shots || need_trailers)
+            {
                 return None;
             }
             Some(MetadataJob {
@@ -59,6 +61,7 @@ pub fn jobs(library: &Library) -> Vec<MetadataJob> {
                 need_logo,
                 need_meta,
                 need_shots,
+                need_trailers,
             })
         })
         .collect()
@@ -115,7 +118,7 @@ pub fn fetch_metadata(
         .or_else(|| steam_app_for_title(&job.title));
 
     let steam_data = if let Some(ref id) = app_id {
-        if job.need_banner || job.need_meta || job.need_shots {
+        if job.need_banner || job.need_meta || job.need_shots || job.need_trailers {
             fetch_steam_appdetails(id, lang)
         } else {
             None
@@ -194,6 +197,12 @@ pub fn fetch_metadata(
         out.screenshots = save_screenshots(&job.id, steam_data.as_ref(), xbox_doc, artwork_dir);
     }
 
+    if job.need_trailers {
+        let (trailers, checked) = save_trailers(&job.id, steam_data.as_ref(), artwork_dir);
+        out.trailers = trailers;
+        out.trailers_checked = checked;
+    }
+
     out
 }
 
@@ -244,6 +253,11 @@ pub fn remember_metadata(library: &mut Library, id: &str, fetched: FetchedMetada
             .into_iter()
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
+        changed = true;
+    }
+    if fetched.trailers_checked && (!game.trailers_checked || game.trailers != fetched.trailers) {
+        game.trailers = fetched.trailers;
+        game.trailers_checked = true;
         changed = true;
     }
     changed
@@ -708,6 +722,65 @@ fn find_release_year(node: &Value, found: &mut String) {
     }
 }
 
+pub(super) fn movie_stream_url(movie: &Value) -> Option<String> {
+    for key in ["hls_h264", "dash_h264"] {
+        if let Some(url) = movie
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|url| !url.is_empty())
+        {
+            return Some(url.to_string());
+        }
+    }
+    let id = json_id(movie.get("id")?).filter(|id| !id.is_empty())?;
+    Some(format!(
+        "https://cdn.akamai.steamstatic.com/steam/apps/{id}/movie_max.mp4"
+    ))
+}
+
+fn save_trailers(id: &str, steam_data: Option<&Value>, artwork_dir: &Path) -> (Vec<Trailer>, bool) {
+    let Some(data) = steam_data else {
+        return (Vec::new(), false);
+    };
+    let Some(movies) = data.get("movies").and_then(Value::as_array) else {
+        return (Vec::new(), true);
+    };
+    let mut saved = Vec::new();
+    let mut failed = false;
+    for (index, movie) in movies.iter().take(2).enumerate() {
+        let Some(thumb) = movie
+            .get("thumbnail")
+            .and_then(Value::as_str)
+            .filter(|url| !url.is_empty())
+        else {
+            continue;
+        };
+        let Some(url) = movie_stream_url(movie) else {
+            failed = true;
+            continue;
+        };
+        let Some(poster_bytes) = get_bytes(thumb) else {
+            failed = true;
+            continue;
+        };
+        if image_size(&poster_bytes).is_none() {
+            failed = true;
+            continue;
+        }
+        let poster_path =
+            artwork_dir.join(format!("{id}-trailer-{index}.{}", extension(&poster_bytes)));
+        if fs::write(&poster_path, poster_bytes).is_ok() {
+            saved.push(Trailer {
+                poster: poster_path.to_string_lossy().into_owned(),
+                url,
+            });
+        } else {
+            failed = true;
+        }
+    }
+    (saved, !failed)
+}
+
 fn save_screenshots(
     id: &str,
     steam_data: Option<&Value>,
@@ -810,4 +883,33 @@ fn steam_app_for_title(title: &str) -> Option<String> {
 
 fn extension(bytes: &[u8]) -> &'static str {
     raster_file_extension(bytes).unwrap_or("jpg")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::movie_stream_url;
+
+    #[test]
+    fn movie_stream_url_prefers_hls_and_falls_back_to_the_mp4() {
+        let movie = serde_json::json!({
+            "id": 257482185,
+            "hls_h264": "https://video.example/hls.m3u8",
+            "dash_h264": "https://video.example/dash.mpd"
+        });
+        assert_eq!(
+            movie_stream_url(&movie).as_deref(),
+            Some("https://video.example/hls.m3u8")
+        );
+        let dash = serde_json::json!({"dash_h264": "https://video.example/dash.mpd"});
+        assert_eq!(
+            movie_stream_url(&dash).as_deref(),
+            Some("https://video.example/dash.mpd")
+        );
+        let old = serde_json::json!({"id": 256892239});
+        assert_eq!(
+            movie_stream_url(&old).as_deref(),
+            Some("https://cdn.akamai.steamstatic.com/steam/apps/256892239/movie_max.mp4")
+        );
+        assert!(movie_stream_url(&serde_json::json!({"thumbnail": "http://t"})).is_none());
+    }
 }

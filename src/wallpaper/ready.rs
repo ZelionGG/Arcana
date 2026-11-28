@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::Path;
 
+use crate::model::Game;
+
 use super::pixels::tile_dimensions;
 use super::shape::{art_is_usable, is_square_tile, png_has_alpha, shot_thumb_path};
 use super::CRISP_HERO_HEIGHT;
@@ -39,6 +41,13 @@ pub(super) fn logo_is_ready(path: &str) -> bool {
     fs::read(path)
         .ok()
         .is_some_and(|bytes| png_has_alpha(&bytes))
+}
+
+pub(super) fn trailers_settled(game: &Game) -> bool {
+    game.trailers_checked
+        && game.trailers.iter().all(|trailer| {
+            Path::new(&trailer.poster).is_file() && !trailer.url.is_empty()
+        })
 }
 
 pub(super) fn shots_are_ready(paths: &[String]) -> bool {

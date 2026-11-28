@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use arcana::import::save_library;
-use arcana::model::{format_last_played, format_session, format_total, Game, GameKind};
+use arcana::import::{save_library, save_settings};
+use arcana::model::{format_last_played, format_session, format_total, shot_row, Game, GameKind};
 use arcana::paths;
 use arcana::wallpaper::{
     blur_hero_rgb, extract_icon_accent, load_cover_thumb_rgba_scaled, load_hero_rgb_for_viewport,
@@ -15,6 +15,7 @@ use arcana::wallpaper::{
 };
 
 use crate::app_state::*;
+use crate::preview::PreviewPlayer;
 use crate::shelf::{card_from, publish};
 use crate::MainWindow;
 
@@ -75,7 +76,8 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<App
                     || job.need_banner
                     || job.need_logo
                     || job.need_meta
-                    || job.need_shots)
+                    || job.need_shots
+                    || job.need_trailers)
                     .then_some(job)
             })
             .collect::<Vec<_>>();
@@ -363,7 +365,7 @@ fn fingerprint_of(game: &Game) -> AssetFingerprint {
         id: game.id.clone(),
         banner: game.banner.clone(),
         logo: game.logo.clone(),
-        shots: game.screenshots.iter().take(4).cloned().collect(),
+        shots: shot_row(game),
     }
 }
 
@@ -411,7 +413,7 @@ fn apply_cached_detail(ui: &MainWindow, detail: &CachedDetail) {
     ui.set_current_logo_pending(false);
     ui.set_current_logo(detail.logo.clone());
     ui.set_current_has_logo(detail.has_logo);
-    ui.set_current_shots(ModelRc::new(VecModel::from(detail.shots.clone())));
+    publish_shots(ui, detail.shots.clone(), detail.shot_videos.clone());
     set_hero_smooth(
         ui,
         &detail.fp.banner,
@@ -528,7 +530,7 @@ pub(crate) fn sync_selection(ui: &MainWindow, state: &Arc<Mutex<AppState>>, coal
 
     let Some(game) = selected_game else {
         loader.set_tasks(None, Vec::new());
-        ui.set_current_shots(ModelRc::new(VecModel::from(Vec::<slint::Image>::new())));
+        clear_shots(ui);
         ui.set_current_logo_pending(false);
         ui.set_current_has_logo(false);
         set_hero_smooth(
@@ -550,7 +552,7 @@ pub(crate) fn sync_selection(ui: &MainWindow, state: &Arc<Mutex<AppState>>, coal
 
     if fp.is_empty() {
         loader.set_tasks(None, prefetch);
-        ui.set_current_shots(ModelRc::new(VecModel::from(Vec::<slint::Image>::new())));
+        clear_shots(ui);
         ui.set_current_logo_pending(false);
         ui.set_current_has_logo(false);
         set_hero_smooth(
@@ -575,7 +577,7 @@ pub(crate) fn sync_selection(ui: &MainWindow, state: &Arc<Mutex<AppState>>, coal
         ui.set_current_logo_pending(!fp.logo.is_empty());
         ui.set_current_has_logo(false);
         if fp.shots.is_empty() {
-            ui.set_current_shots(ModelRc::new(VecModel::from(Vec::<slint::Image>::new())));
+            clear_shots(ui);
         }
     }
     loader.set_tasks(Some((fp, coalesce)), prefetch);
@@ -610,12 +612,14 @@ fn decode_detail_assets(
     }
     let shot_max_w = (((bw / 4) as f32 * 1.2).round() as u32).clamp(384, 960);
     let mut shots = Vec::with_capacity(fp.shots.len());
-    for shot_path in &fp.shots {
+    let mut shot_videos = Vec::with_capacity(fp.shots.len());
+    for (shot_path, is_video) in &fp.shots {
         if abort() {
             return None;
         }
         if let Some(px) = load_inlaid_shot_rgba_scaled(shot_path, shot_max_w) {
             shots.push(SendPixelBuf::from_raw(px));
+            shot_videos.push(*is_video);
         }
     }
     Some(DecodedDetail {
@@ -625,6 +629,7 @@ fn decode_detail_assets(
         blurred_hero,
         logo,
         shots,
+        shot_videos,
     })
 }
 
@@ -745,7 +750,17 @@ fn build_cached_detail(decoded: DecodedDetail) -> CachedDetail {
         logo,
         has_logo,
         shots,
+        shot_videos: decoded.shot_videos,
     }
+}
+
+fn publish_shots(ui: &MainWindow, shots: Vec<slint::Image>, videos: Vec<bool>) {
+    ui.set_current_shots(ModelRc::new(VecModel::from(shots)));
+    ui.set_shot_is_video(ModelRc::new(VecModel::from(videos)));
+}
+
+fn clear_shots(ui: &MainWindow) {
+    publish_shots(ui, Vec::new(), Vec::new());
 }
 
 pub(crate) fn clear_shown_hero() {
@@ -777,11 +792,42 @@ pub(crate) fn start_clock(
     timer
 }
 
+fn remember_preview_quality(state: &Arc<Mutex<AppState>>, quality: i32) {
+    let mut app = state.lock().expect("library");
+    if app.settings.preview_quality == quality {
+        return;
+    }
+    app.settings.preview_quality = quality;
+    let _ = save_settings(&app.settings_path, &app.settings);
+}
+
+fn clear_preview_quality(ui: &MainWindow) {
+    ui.set_preview_quality_open(false);
+    ui.set_preview_qualities(string_model(&[]));
+    ui.set_preview_quality_label("".into());
+}
+
+fn remember_preview_sound(state: &Arc<Mutex<AppState>>, volume: f32, muted: bool) {
+    let mut app = state.lock().expect("library");
+    if (app.settings.preview_volume - volume).abs() < 0.001 && app.settings.preview_muted == muted {
+        return;
+    }
+    app.settings.preview_volume = volume;
+    app.settings.preview_muted = muted;
+    let _ = save_settings(&app.settings_path, &app.settings);
+}
+
+fn preview_player() -> &'static PreviewPlayer {
+    use std::sync::OnceLock;
+    static PLAYER: OnceLock<PreviewPlayer> = OnceLock::new();
+    PLAYER.get_or_init(PreviewPlayer::new)
+}
+
 pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>, loader: Arc<DetailLoader>) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_open_shot(move |index| {
-        let path = {
+        let slot = {
             let app = ui_state.lock().expect("library");
             let Some(id) = selected_id(&app) else {
                 return;
@@ -790,10 +836,10 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>, loader: Arc<
                 .games
                 .iter()
                 .find(|game| game.id == id)
-                .and_then(|game| game.screenshots.get(index.max(0) as usize))
-                .cloned()
+                .map(shot_row)
+                .and_then(|row| row.get(index.max(0) as usize).cloned())
         };
-        let Some(path) = path else {
+        let Some((path, is_video)) = slot else {
             return;
         };
         let (vw, vh) = ui_weak
@@ -809,12 +855,144 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>, loader: Arc<
                 let (img, ok) = load_image(&path);
                 ok.then_some(img)
             });
-        if let Some(image) = preview {
-            if let Some(ui) = ui_weak.upgrade() {
-                ui.set_preview_shot(image);
-                ui.set_mode(3);
+        let Some(image) = preview else {
+            return;
+        };
+        let Some(ui) = ui_weak.upgrade() else {
+            return;
+        };
+        preview_player().stop();
+        ui.set_preview_video(false);
+        clear_preview_quality(&ui);
+        ui.set_preview_shot(image.clone());
+        ui.set_mode(3);
+        if !is_video {
+            return;
+        }
+        let Some(url) = ({
+            let app = ui_state.lock().expect("library");
+            selected_id(&app).and_then(|id| {
+                app.library
+                    .games
+                    .iter()
+                    .find(|game| game.id == id)
+                    .and_then(|game| {
+                        game.trailers
+                            .iter()
+                            .find(|trailer| trailer.poster == path)
+                            .map(|trailer| trailer.url.clone())
+                    })
+            })
+        }) else {
+            return;
+        };
+        ui.set_preview_paused(false);
+        ui.set_preview_ended(false);
+        ui.set_preview_buffering(true);
+        ui.set_preview_buffer_label("0%".into());
+        ui.set_preview_has_duration(false);
+        ui.set_preview_progress(0.0);
+        ui.set_preview_time("0:00 / 0:00".into());
+        ui.set_preview_video(true);
+        if !preview_player().start(
+            ui.as_weak(),
+            &url,
+            std::path::Path::new(&path),
+            ui.get_preview_volume() as f64,
+            ui.get_preview_muted(),
+            ui.get_preview_quality_choice(),
+        ) {
+            ui.set_preview_video(false);
+        } else if let Some((labels, current)) = preview_player().quality_menu() {
+            ui.set_preview_qualities(string_model(&labels));
+            ui.set_preview_quality_label(current.into());
+        }
+    });
+    let ui_weak = ui.as_weak();
+    ui.on_stop_preview(move || {
+        preview_player().stop();
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_preview_video(false);
+            clear_preview_quality(&ui);
+        }
+    });
+    let ui_weak = ui.as_weak();
+    ui.on_toggle_preview_pause(move || {
+        let Some(ui) = ui_weak.upgrade() else {
+            return;
+        };
+        let ended = ui.get_preview_ended();
+        if let Some(paused) = preview_player().toggle_pause() {
+            ui.set_preview_paused(paused);
+            if ended {
+                ui.set_preview_ended(false);
+                ui.set_preview_progress(0.0);
             }
         }
+    });
+    let ui_weak = ui.as_weak();
+    let sound_state = state.clone();
+    ui.on_toggle_preview_mute(move || {
+        let Some(ui) = ui_weak.upgrade() else {
+            return;
+        };
+        let muted = !ui.get_preview_muted();
+        if !muted && ui.get_preview_volume() <= 0.02 {
+            ui.set_preview_volume(1.0);
+            preview_player().set_volume(1.0);
+        }
+        ui.set_preview_muted(muted);
+        preview_player().set_muted(muted);
+        remember_preview_sound(&sound_state, ui.get_preview_volume(), muted);
+    });
+    let ui_weak = ui.as_weak();
+    let sound_state = state.clone();
+    ui.on_set_preview_volume(move |volume| {
+        let Some(ui) = ui_weak.upgrade() else {
+            return;
+        };
+        let volume = volume.clamp(0.0, 1.0);
+        let muted = volume <= 0.02;
+        ui.set_preview_volume(if muted { 0.0 } else { volume });
+        ui.set_preview_muted(muted);
+        preview_player().set_volume(if muted { 0.0 } else { volume as f64 });
+        preview_player().set_muted(muted);
+        remember_preview_sound(
+            &sound_state,
+            ui.get_preview_volume(),
+            ui.get_preview_muted(),
+        );
+    });
+    let ui_weak = ui.as_weak();
+    ui.on_seek_preview(move |fraction| {
+        let fraction = fraction.clamp(0.0, 1.0);
+        if let Some(ui) = ui_weak.upgrade() {
+            ui.set_preview_progress(fraction);
+            ui.set_preview_ended(false);
+        }
+        preview_player().seek(fraction as f64);
+    });
+    ui.on_finish_preview_scrub(move || {
+        preview_player().finish_scrub();
+    });
+    let ui_weak = ui.as_weak();
+    let quality_state = state.clone();
+    ui.on_set_preview_quality(move |label| {
+        let Some(ui) = ui_weak.upgrade() else {
+            return;
+        };
+        let label = label.to_string();
+        let Some(shown) = preview_player().select_quality(&label) else {
+            return;
+        };
+        ui.set_preview_quality_label(shown.into());
+        let choice = if label == "Auto" {
+            0
+        } else {
+            label.parse().unwrap_or(-1)
+        };
+        ui.set_preview_quality_choice(choice);
+        remember_preview_quality(&quality_state, choice);
     });
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();

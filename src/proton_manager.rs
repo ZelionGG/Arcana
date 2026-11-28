@@ -671,6 +671,8 @@ mod tests {
             genres: Vec::new(),
             release_year: String::new(),
             screenshots: Vec::new(),
+            trailers: Vec::new(),
+            trailers_checked: false,
             playtime_seconds: 0,
             last_session_seconds: 0,
             last_played: String::new(),

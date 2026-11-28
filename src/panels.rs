@@ -348,6 +348,9 @@ fn draft_settings(window: &MainWindow, state: &Arc<Mutex<AppState>>) -> AppSetti
         start_minimized: window.get_set_minimized() && window.get_set_tray(),
         autostart: window.get_set_autostart(),
         auto_create_shortcuts: window.get_set_shortcuts(),
+        preview_volume: app.settings.preview_volume,
+        preview_muted: app.settings.preview_muted,
+        preview_quality: app.settings.preview_quality,
     }
 }
 
@@ -529,6 +532,8 @@ fn default_game(settings: &AppSettings, path: &str, arguments: &str) -> arcana::
         genres: Vec::new(),
         release_year: String::new(),
         screenshots: Vec::new(),
+        trailers: Vec::new(),
+        trailers_checked: false,
         playtime_seconds: 0,
         last_session_seconds: 0,
         last_played: String::new(),
