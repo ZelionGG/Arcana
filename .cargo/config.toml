@@ -1,0 +1,5 @@
+# rustc 1.99 links with rust-lld by default. That linker drops a hidden
+# ub_checks symbol from gstreamer's Structure and the binary never links.
+# The system linker does.
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "linker-features=-lld"]
