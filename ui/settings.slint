@@ -1,0 +1,394 @@
+import { ScrollView } from "std-widgets.slint";
+import { ComboBox, LineEdit } from "fields.slint";
+import {
+    DialogButton, FieldBlock, SettingsCard, SheetClose, ToggleRow,
+} from "chrome.slint";
+
+export component SettingsScreen {
+    in-out property <string> edit-sgdb-key;
+    in-out property <bool> edit-sgdb-nsfw;
+    in property <color> ink;
+    in property <[string]> language-names;
+    in property <int> mode;
+    in property <color> muted;
+    in property <string> proton-amount;
+    in property <bool> proton-busy;
+    in property <bool> proton-known;
+    in property <[string]> proton-names;
+    in property <bool> proton-open;
+    in property <int> proton-phase;
+    in property <float> proton-progress;
+    in property <string> proton-status;
+    in property <int> proton-variant;
+    in property <[string]> protons;
+    in property <color> secondary;
+    in-out property <bool> set-autostart;
+    in-out property <bool> set-close-launch;
+    in-out property <string> set-env;
+    in-out property <bool> set-gamemode;
+    in-out property <bool> set-gamepad;
+    in-out property <bool> set-gamescope;
+    in-out property <int> set-gpu-index;
+    in property <[string]> set-gpus;
+    in-out property <int> set-language;
+    in property <string> set-logs-size;
+    in-out property <bool> set-mangohud;
+    in-out property <bool> set-minimized;
+    in-out property <string> set-prefix;
+    in property <string> set-prefix-hint;
+    in-out property <int> set-proton-index;
+    in-out property <bool> set-shortcuts;
+    in-out property <bool> set-tray;
+    in-out property <bool> set-umu-update;
+    in-out property <bool> set-verbose;
+    in-out property <bool> set-wayland;
+    in-out property <bool> set-wow64;
+    in property <float> settings-t;
+    callback backup-library();
+    callback clear-logs();
+    callback close-panel();
+    callback close-proton-manager();
+    callback default-run();
+    callback default-winecfg();
+    callback default-winetricks();
+    callback install-proton(int);
+    callback open-proton-manager();
+    callback pick-prefix();
+    callback pick-proton-variant(int);
+    callback remove-proton(int);
+    callback restore-library();
+    callback save-settings();
+
+    if root.settings-t > 0.001: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        opacity: root.settings-t;
+        background: #0f0f10eb;
+        TouchArea {}
+        VerticalLayout {
+            padding: 28px;
+            spacing: 16px;
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Text {
+                    text: @tr("Settings");
+                    color: root.ink;
+                    font-size: 28px;
+                    font-weight: 500;
+                    horizontal-stretch: 1;
+                }
+                SheetClose { clicked => { root.close-panel(); } }
+            }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                settings-frame := Rectangle {
+                    horizontal-stretch: 1;
+                    vertical-stretch: 1;
+                    ScrollView {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                        HorizontalLayout {
+                            // Fluent overlays a 14px bar; keep 56px clear so it sits beside the cards.
+                            width: settings-frame.width - 56px;
+                            spacing: 16px;
+                        VerticalLayout {
+                            spacing: 16px;
+                            horizontal-stretch: 1;
+                        SettingsCard {
+                            title: @tr("Prefixes and Proton");
+                            FieldBlock {
+                                label: @tr("Prefix location");
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    LineEdit {
+                                        placeholder-text: root.set-prefix-hint;
+                                        text: root.set-prefix;
+                                        edited(text) => { root.set-prefix = text; }
+                                    }
+                                    DialogButton { label: @tr("Browse"); clicked => { root.pick-prefix(); } }
+                                }
+                            }
+                            FieldBlock {
+                                label: @tr("Default Proton");
+                                ComboBox { model: root.protons; current-index <=> root.set-proton-index; }
+                            }
+                            DialogButton {
+                                horizontal-stretch: 1;
+                                label: @tr("Proton Manager");
+                                clicked => { root.open-proton-manager(); }
+                            }
+                            FieldBlock {
+                                label: @tr("Default tools");
+                                VerticalLayout {
+                                    spacing: 0px;
+                                    ToggleRow { label: "GameMode"; checked <=> root.set-gamemode; }
+                                    ToggleRow { label: "MangoHud"; checked <=> root.set-mangohud; }
+                                    ToggleRow { label: "Gamescope"; checked <=> root.set-gamescope; }
+                                }
+                            }
+                            FieldBlock {
+                                label: @tr("Prefix tools");
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    DialogButton {
+                                        horizontal-stretch: 1;
+                                        label: "Winecfg";
+                                        clicked => { root.default-winecfg(); }
+                                    }
+                                    DialogButton {
+                                        horizontal-stretch: 1;
+                                        label: "Winetricks";
+                                        clicked => { root.default-winetricks(); }
+                                    }
+                                    DialogButton {
+                                        horizontal-stretch: 1;
+                                        label: @tr("Run…");
+                                        clicked => { root.default-run(); }
+                                    }
+                                }
+                            }
+                        }
+                        SettingsCard {
+                            title: @tr("Application and desktop");
+                            FieldBlock {
+                                label: @tr("Language");
+                                ComboBox { model: root.language-names; current-index <=> root.set-language; }
+                                Text {
+                                    text: @tr("Applied on the next launch.");
+                                    color: root.muted;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 0px;
+                                ToggleRow { label: @tr("Gamepad navigation"); checked <=> root.set-gamepad; }
+                                ToggleRow { label: @tr("Hide when a game starts"); checked <=> root.set-close-launch; }
+                                ToggleRow { label: @tr("System tray"); checked <=> root.set-tray; }
+                                if root.set-tray: ToggleRow { label: @tr("Start minimized"); checked <=> root.set-minimized; }
+                                ToggleRow { label: @tr("Start with the session"); checked <=> root.set-autostart; }
+                                ToggleRow { label: @tr("Create shortcuts automatically"); checked <=> root.set-shortcuts; }
+                            }
+                        }
+                        }
+                        VerticalLayout {
+                            spacing: 16px;
+                            horizontal-stretch: 1;
+                        SettingsCard {
+                            title: @tr("Launch and GPU");
+                            VerticalLayout {
+                                spacing: 0px;
+                                ToggleRow { label: @tr("Wayland driver"); checked <=> root.set-wayland; }
+                                ToggleRow { label: @tr("WOW64"); checked <=> root.set-wow64; }
+                                ToggleRow { label: @tr("Automatic updates"); checked <=> root.set-umu-update; }
+                            }
+                            FieldBlock {
+                                label: @tr("GPU");
+                                ComboBox { model: root.set-gpus; current-index <=> root.set-gpu-index; }
+                            }
+                            FieldBlock {
+                                label: @tr("Environment variables");
+                                LineEdit {
+                                    placeholder-text: "KEY=VALUE";
+                                    text: root.set-env;
+                                    edited(text) => { root.set-env = text; }
+                                }
+                            }
+                        }
+                        SettingsCard {
+                            title: @tr("Logs");
+                            ToggleRow { label: @tr("Verbose logs"); checked <=> root.set-verbose; }
+                            DialogButton {
+                                horizontal-stretch: 1;
+                                label: @tr("Clear logs ({})", root.set-logs-size);
+                                enabled: root.set-logs-size != "0 B";
+                                clicked => { root.clear-logs(); }
+                            }
+                        }
+                        SettingsCard {
+                            title: @tr("Artwork");
+                            FieldBlock {
+                                label: @tr("SteamGridDB API key");
+                                LineEdit {
+                                    input-type: InputType.password;
+                                    placeholder-text: "steamgriddb.com/profile/preferences/api";
+                                    text: root.edit-sgdb-key;
+                                    edited(text) => { root.edit-sgdb-key = text; }
+                                }
+                                Text {
+                                    text: @tr("Used when no official square icon is available.");
+                                    color: root.muted;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            ToggleRow { label: @tr("Allow NSFW icons (SteamGridDB)"); checked <=> root.edit-sgdb-nsfw; }
+                        }
+                        SettingsCard {
+                            title: @tr("Library");
+                            HorizontalLayout {
+                                spacing: 8px;
+                                DialogButton {
+                                    horizontal-stretch: 1;
+                                    label: @tr("Back up");
+                                    clicked => { root.backup-library(); }
+                                }
+                                DialogButton {
+                                    horizontal-stretch: 1;
+                                    label: @tr("Restore");
+                                    clicked => { root.restore-library(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; }
+                DialogButton { label: @tr("Cancel"); clicked => { root.close-panel(); } }
+                DialogButton {
+                    label: @tr("Save");
+                    primary: true;
+                    clicked => { root.save-settings(); }
+                }
+            }
+        }
+        if root.proton-open: Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+            background: #0b0c0fe0;
+            TouchArea { clicked => { root.close-proton-manager(); } }
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 560px;
+                height: min(parent.height - 80px, 640px);
+                background: #19191b;
+                border-radius: 16px;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        cross-axis-alignment: center;
+                        Text {
+                            text: @tr("Proton Manager");
+                            color: root.ink;
+                            font-size: 22px;
+                            font-weight: 500;
+                            horizontal-stretch: 1;
+                        }
+                        SheetClose { clicked => { root.close-proton-manager(); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        DialogButton {
+                            label: "CachyOS";
+                            primary: root.proton-variant == 0;
+                            clicked => { root.pick-proton-variant(0); }
+                        }
+                        DialogButton {
+                            label: "GE";
+                            primary: root.proton-variant == 1;
+                            clicked => { root.pick-proton-variant(1); }
+                        }
+                        DialogButton {
+                            label: "DW";
+                            primary: root.proton-variant == 2;
+                            clicked => { root.pick-proton-variant(2); }
+                        }
+                        DialogButton {
+                            label: "Wineland";
+                            primary: root.proton-variant == 3;
+                            clicked => { root.pick-proton-variant(3); }
+                        }
+                    }
+                    if root.proton-status != "": Text {
+                        text: root.proton-status;
+                        color: root.secondary;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    if root.proton-busy: HorizontalLayout {
+                        vertical-stretch: 0;
+                        spacing: 12px;
+                        alignment: center;
+                        if root.proton-known: Rectangle {
+                            horizontal-stretch: 1;
+                            vertical-stretch: 0;
+                            height: 4px;
+                            border-radius: 2px;
+                            background: #ffffff14;
+                            Rectangle {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width * max(0, min(root.proton-progress, 1));
+                                height: 4px;
+                                border-radius: 2px;
+                                background: #efe9de;
+                            }
+                        }
+                        Text {
+                            min-width: root.proton-phase == 2 ? 96px : 40px;
+                            horizontal-alignment: right;
+                            text: root.proton-phase == 2 ? @tr("Extracting…") : root.proton-amount;
+                            color: root.secondary;
+                            font-size: 12px;
+                        }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 8px;
+                            for entry[index] in root.proton-names: HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Text {
+                                    text: entry;
+                                    color: root.ink;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                DialogButton {
+                                    label: @tr("Install");
+                                    enabled: !root.proton-busy && !entry.ends-with("installed");
+                                    clicked => { root.install-proton(index); }
+                                }
+                                DialogButton {
+                                    label: @tr("Remove");
+                                    enabled: entry.ends-with("installed");
+                                    clicked => { root.remove-proton(index); }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle { horizontal-stretch: 1; }
+                        DialogButton { label: @tr("Close"); clicked => { root.close-proton-manager(); } }
+                    }
+                }
+            }
+        }
+        // Stay mounted for the fade. This layer only exists once the page is closing.
+        if root.mode != 4: TouchArea {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+        }
+    }
+}

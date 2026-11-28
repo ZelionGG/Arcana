@@ -1,0 +1,678 @@
+import { ScrollView } from "std-widgets.slint";
+import { ComboBox, LineEdit, Switch, TextArea } from "fields.slint";
+import {
+    ArtItem, ArtThumbCard, Chip, DialogButton, FieldBlock, SheetClose, SteamOption, SteamSelect,
+    ToggleRow,
+} from "chrome.slint";
+
+export component SheetScreen inherits Rectangle {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    visible: root.panel-t > 0.001;
+
+    in property <bool> add-busy;
+    in-out property <int> add-runtime-index;
+    in-out property <int> add-source;
+    in property <[string]> add-sources;
+    in property <string> add-status;
+    in property <int> art-choice-mode;
+    in-out property <bool> art-from-options;
+    in property <[ArtItem]> art-items;
+    in property <bool> art-loading;
+    in property <string> art-picked-key;
+    in-out property <string> art-query;
+    in property <int> art-source-filter;
+    in property <int> art-tab;
+    in property <bool> current-native;
+    in property <bool> current-steam;
+    in property <string> current-title;
+    in-out property <bool> delete-ask;
+    in property <bool> delete-has-prefix;
+    in-out property <bool> delete-prefix;
+    in property <string> delete-prefix-path;
+    in property <bool> delete-prefix-shared;
+    in-out property <string> edit-arguments;
+    in-out property <string> edit-category;
+    in-out property <bool> edit-gamemode;
+    in-out property <bool> edit-gamescope;
+    in-out property <bool> edit-hidden;
+    in-out property <bool> edit-mangohud;
+    in-out property <string> edit-path;
+    in property <bool> edit-path-missing;
+    in-out property <string> edit-prefix;
+    in-out property <string> edit-prelaunch;
+    in-out property <bool> edit-proton-custom;
+    in-out property <int> edit-proton-index;
+    in-out property <int> edit-runtime-index;
+    in property <bool> has-sgdb-key;
+    in property <color> ink;
+    in property <int> mode;
+    in property <color> muted;
+    in property <string> new-path;
+    in property <string> new-title;
+    in property <bool> panel-is-add;
+    in property <float> panel-t;
+    in property <[string]> protons;
+    in property <[string]> runtime-names;
+    in property <color> secondary;
+    in property <float> sheet-page;
+    in property <bool> steam-chosen-has-icon;
+    in property <image> steam-chosen-icon;
+    in property <string> steam-chosen-mark;
+    in property <string> steam-chosen-name;
+    in property <bool> steam-empty;
+    in property <string> steam-filter;
+    in-out property <int> steam-highlight;
+    in property <[SteamOption]> steam-options;
+    callback back-to-options();
+    callback cancel-add();
+    callback close-panel();
+    callback confirm-add();
+    callback confirm-remove(bool);
+    callback create-shortcut();
+    callback edit-new-title(string);
+    callback open-steam-menu();
+    callback pick-art-item(int);
+    callback pick-art-mode(int);
+    callback pick-art-source(int);
+    callback pick-art-tab(int);
+    callback pick-exe();
+    callback pick-game-exe();
+    callback pick-game-prefix();
+    callback pick-local-art();
+    callback pick-steam(int);
+    callback refresh-exe-warning();
+    callback request-remove();
+    callback request-visuals();
+    callback save-options();
+    callback save-visuals();
+    callback search-art();
+    callback type-steam(string);
+    callback winecfg();
+    callback winetricks();
+
+    if root.mode == 1 || root.mode == 2 || root.mode == 5: TouchArea {
+        x: 0px;
+        y: 0px;
+        width: max(0px, parent.width - 472px);
+        height: 100%;
+    }
+    if root.panel-t > 0.001: side-panel := Rectangle {
+        property <int> cols: root.art-tab == 0 ? 3 : 2;
+        property <length> cell-gap: 10px;
+        property <length> cell-w: root.art-tab == 0 ? 132px : 203px;
+        property <length> cell-h: root.art-tab == 0 ? 152px : (root.art-tab == 1 ? 140px : 120px);
+        property <int> row-count: floor((root.art-items.length + self.cols - 1) / self.cols);
+
+        x: parent.width - self.width * root.panel-t;
+        y: 0px;
+        width: 472px;
+        height: 100%;
+        background: #151517bd;
+        backdrop-blur: 18px;
+        border-width: 1px;
+        border-color: #ffffff1a;
+        TouchArea {}
+
+        sheet-clip := Rectangle {
+            width: 100%;
+            height: 100%;
+            clip: true;
+
+            VerticalLayout {
+                x: -parent.width * root.sheet-page;
+                y: 0px;
+                width: parent.width;
+                height: 100%;
+                visible: root.sheet-page < 0.999;
+            padding: 20px;
+            spacing: 12px;
+            if !root.delete-ask: VerticalLayout {
+                spacing: 12px;
+                vertical-stretch: 1;
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Text {
+                        text: @tr("Options");
+                        color: root.ink;
+                        font-size: 22px;
+                        font-weight: 500;
+                        horizontal-stretch: 1;
+                    }
+                    SheetClose { clicked => { root.close-panel(); } }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    horizontal-scrollbar-policy: always-off;
+                    content-width: self.visible-width;
+                    content-height: options-form.preferred-height;
+                options-form := VerticalLayout {
+                    x: 0px;
+                    width: parent.width;
+                    padding-right: 16px;
+                    spacing: 16px;
+                    if !root.current-steam && !root.current-native: FieldBlock {
+                        label: @tr("Windows executable");
+                        VerticalLayout {
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                LineEdit {
+                                    text: root.edit-path;
+                                    warn: root.edit-path-missing;
+                                    edited(text) => { root.edit-path = text; }
+                                    blurred => { root.refresh-exe-warning(); }
+                                }
+                                DialogButton {
+                                    label: @tr("Browse");
+                                    clicked => { root.pick-game-exe(); }
+                                }
+                            }
+                            if root.edit-path-missing: Text {
+                                text: @tr("The file cannot be found. The game will not launch.");
+                                color: #f0a04a;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    if !root.current-steam && !root.current-native: FieldBlock {
+                        label: @tr("Prefix");
+                        HorizontalLayout {
+                            spacing: 8px;
+                            LineEdit {
+                                text: root.edit-prefix;
+                                warn: root.edit-prefix == "";
+                                edited(text) => { root.edit-prefix = text; }
+                            }
+                            DialogButton {
+                                label: @tr("Browse");
+                                clicked => { root.pick-game-prefix(); }
+                            }
+                        }
+                    }
+                    if !root.current-steam && !root.current-native: VerticalLayout {
+                        spacing: 6px;
+                        ToggleRow {
+                            label: @tr("Use a specific Proton");
+                            checked <=> root.edit-proton-custom;
+                        }
+                        if root.edit-proton-custom: ComboBox {
+                            model: root.protons;
+                            current-index <=> root.edit-proton-index;
+                        }
+                    }
+                    if root.current-native: ComboBox {
+                        model: root.runtime-names;
+                        current-index <=> root.edit-runtime-index;
+                    }
+                    if !root.current-steam: VerticalLayout {
+                        spacing: 0px;
+                        ToggleRow { label: "GameMode"; checked <=> root.edit-gamemode; }
+                        ToggleRow { label: "MangoHud"; checked <=> root.edit-mangohud; }
+                        ToggleRow { label: "Gamescope"; checked <=> root.edit-gamescope; }
+                    }
+                    if !root.current-steam: FieldBlock {
+                        label: @tr("Launch arguments");
+                        TextArea {
+                            text: root.edit-arguments;
+                            edited(text) => { root.edit-arguments = text; }
+                        }
+                    }
+                    if !root.current-steam: FieldBlock {
+                        label: @tr("Command before launch");
+                        LineEdit {
+                            text: root.edit-prelaunch;
+                            edited(text) => { root.edit-prelaunch = text; }
+                        }
+                    }
+                    FieldBlock {
+                        label: @tr("Category");
+                        LineEdit {
+                            text: root.edit-category;
+                            edited(text) => { root.edit-category = text; }
+                        }
+                    }
+                    ToggleRow {
+                        label: @tr("Hide this game");
+                        checked <=> root.edit-hidden;
+                    }
+                }
+                }
+            options-actions := Rectangle {
+                VerticalLayout {
+                    padding-top: 8px;
+                    spacing: 8px;
+                    if !root.current-steam && !root.current-native: HorizontalLayout {
+                        spacing: 8px;
+                        DialogButton {
+                            horizontal-stretch: 1;
+                            quiet: true;
+                            label: "Winecfg";
+                            clicked => { root.winecfg(); }
+                        }
+                        DialogButton {
+                            horizontal-stretch: 1;
+                            quiet: true;
+                            label: "Winetricks";
+                            clicked => { root.winetricks(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        DialogButton {
+                            horizontal-stretch: 1;
+                            quiet: true;
+                            label: @tr("Artwork…");
+                            clicked => {
+                                root.art-from-options = true;
+                                root.request-visuals();
+                            }
+                        }
+                        DialogButton {
+                            horizontal-stretch: 1;
+                            quiet: true;
+                            label: @tr("Create a shortcut");
+                            clicked => { root.create-shortcut(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        DialogButton {
+                            horizontal-stretch: 0;
+                            label: @tr("Remove");
+                            danger: true;
+                            clicked => { root.request-remove(); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        DialogButton {
+                            horizontal-stretch: 0;
+                            label: @tr("Cancel");
+                            clicked => { root.close-panel(); }
+                        }
+                        DialogButton {
+                            horizontal-stretch: 0;
+                            label: @tr("Save");
+                            primary: true;
+                            clicked => { root.save-options(); }
+                        }
+                    }
+                }
+            }
+            }
+            if root.delete-ask: VerticalLayout {
+                spacing: 16px;
+                vertical-stretch: 1;
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Rectangle {
+                        width: 16px;
+                        height: 40px;
+
+                        Path {
+                            y: (parent.height - self.height) / 2;
+                            width: 16px;
+                            height: 16px;
+                            viewbox-width: 24;
+                            viewbox-height: 24;
+                            fill: #00000000;
+                            stroke: delete-back.has-hover ? root.ink : root.secondary;
+                            stroke-width: 2.2px;
+                            stroke-line-cap: round;
+                            stroke-line-join: round;
+                            commands: "M15 6 L9 12 L15 18";
+                        }
+
+                        delete-back := TouchArea {
+                            x: -12px;
+                            width: 40px;
+                            height: 40px;
+                            mouse-cursor: pointer;
+                            clicked => { root.delete-ask = false; }
+                        }
+                    }
+                    Text {
+                        text: @tr("Remove {}?", root.current-title);
+                        color: root.ink;
+                        font-size: 24px;
+                        font-weight: 500;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    SheetClose { clicked => { root.close-panel(); } }
+                }
+                Rectangle { vertical-stretch: 1; }
+                VerticalLayout {
+                    spacing: 16px;
+                    if root.delete-has-prefix: HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        Switch { checked <=> root.delete-prefix; }
+                        Text {
+                            text: @tr("Also remove the prefix");
+                            color: root.ink;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if root.delete-has-prefix: Text {
+                        text: root.delete-prefix-path;
+                        color: root.muted;
+                        font-size: 13px;
+                        overflow: elide;
+                    }
+                    if root.delete-prefix-shared: Text {
+                        text: @tr("This prefix is used by another game.");
+                        color: #f0a04a;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        DialogButton {
+                            label: @tr("No");
+                            clicked => { root.delete-ask = false; }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        DialogButton {
+                            label: @tr("Yes");
+                            danger: true;
+                            clicked => { root.confirm-remove(root.delete-prefix); }
+                        }
+                    }
+                }
+            }
+        }
+
+            VerticalLayout {
+                x: parent.width * (1 - root.sheet-page);
+                y: 0px;
+                width: parent.width;
+                height: 100%;
+                visible: root.sheet-page > 0.001;
+            padding: 20px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+                if root.art-from-options && !root.panel-is-add: Rectangle {
+                    width: 16px;
+                    height: 40px;
+
+                    Path {
+                        y: (parent.height - self.height) / 2;
+                        width: 16px;
+                        height: 16px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        fill: #00000000;
+                        stroke: back-touch.has-hover ? root.ink : root.secondary;
+                        stroke-width: 2.2px;
+                        stroke-line-cap: round;
+                        stroke-line-join: round;
+                        commands: "M15 6 L9 12 L15 18";
+                    }
+
+                    back-touch := TouchArea {
+                        x: -12px;
+                        width: 40px;
+                        height: 40px;
+                        mouse-cursor: pointer;
+                        clicked => { root.back-to-options(); }
+                    }
+                }
+                Text {
+                    text: root.panel-is-add ? @tr("Add a game") : @tr("Artwork");
+                    color: root.ink;
+                    font-size: 22px;
+                    font-weight: 500;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                SheetClose { clicked => { root.close-panel(); } }
+            }
+
+            if root.panel-is-add: VerticalLayout {
+                spacing: 8px;
+                Text { text: @tr("Source"); color: root.secondary; font-size: 12px; font-weight: 500; }
+                ComboBox {
+                    model: root.add-sources;
+                    current-index <=> root.add-source;
+                }
+                if root.add-source == 0 || root.add-source == 1: VerticalLayout {
+                    spacing: 8px;
+                    Text { text: @tr("Game file"); color: root.secondary; font-size: 12px; font-weight: 500; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            border-radius: 8px;
+                            background: #ffffff0f;
+                            border-width: 1px;
+                            border-color: #ffffff14;
+                            Text {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                height: 100%;
+                                text: root.new-path == "" ? @tr("Choose a file") : root.new-path;
+                                color: root.new-path == "" ? root.muted : root.ink;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                        DialogButton {
+                            label: @tr("Choose a file");
+                            clicked => { root.pick-exe(); }
+                        }
+                    }
+                    if root.add-source == 1: ComboBox {
+                        model: root.runtime-names;
+                        current-index <=> root.add-runtime-index;
+                    }
+                }
+                if root.add-source == 2: VerticalLayout {
+                    spacing: 8px;
+                    Text { text: @tr("Installed games"); color: root.secondary; font-size: 12px; font-weight: 500; }
+                    SteamSelect {
+                        options: root.steam-options;
+                        library-empty: root.steam-empty;
+                        highlight <=> root.steam-highlight;
+                        filter-text: root.steam-filter;
+                        chosen-name: root.steam-chosen-name;
+                        chosen-mark: root.steam-chosen-mark;
+                        chosen-icon: root.steam-chosen-icon;
+                        chosen-has-icon: root.steam-chosen-has-icon;
+                        type-key(key) => { root.type-steam(key); }
+                        menu-opened => { root.open-steam-menu(); }
+                        choose(index) => { root.pick-steam(index); }
+                    }
+                }
+                Text { text: @tr("Title"); color: root.secondary; font-size: 12px; font-weight: 500; }
+                LineEdit {
+                    text: root.new-title;
+                    edited(text) => { root.edit-new-title(text); }
+                }
+                if root.add-status != "": Text {
+                    text: root.add-status;
+                    color: root.muted;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+            }
+
+            VerticalLayout {
+                spacing: 6px;
+                Text { text: @tr("Search artwork"); color: root.secondary; font-size: 12px; font-weight: 500; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text: root.art-query;
+                        edited(text) => { root.art-query = text; }
+                        accepted => { root.search-art(); }
+                    }
+                    DialogButton {
+                        label: @tr("Search");
+                        clicked => { root.search-art(); }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 6px;
+                Text { text: @tr("Artwork type"); color: root.secondary; font-size: 12px; font-weight: 500; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Chip {
+                        label: @tr("Icon");
+                        active: root.art-tab == 0;
+                        clicked => { root.pick-art-tab(0); }
+                    }
+                    Chip {
+                        label: @tr("Background");
+                        active: root.art-tab == 1;
+                        clicked => { root.pick-art-tab(1); }
+                    }
+                    Chip {
+                        label: @tr("Logo");
+                        active: root.art-tab == 2;
+                        clicked => { root.pick-art-tab(2); }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 6px;
+                Text { text: @tr("Providers"); color: root.secondary; font-size: 12px; font-weight: 500; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Chip {
+                        label: @tr("All");
+                        active: root.art-source-filter == 0;
+                        clicked => { root.pick-art-source(0); }
+                    }
+                    Chip {
+                        label: "Steam";
+                        active: root.art-source-filter == 1;
+                        clicked => { root.pick-art-source(1); }
+                    }
+                    Chip {
+                        label: "Xbox";
+                        active: root.art-source-filter == 2;
+                        clicked => { root.pick-art-source(2); }
+                    }
+                    Chip {
+                        label: "SteamGridDB";
+                        active: root.art-source-filter == 3;
+                        clicked => { root.pick-art-source(3); }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 6px;
+                Text { text: @tr("Selection"); color: root.secondary; font-size: 12px; font-weight: 500; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Chip {
+                        label: @tr("Automatic");
+                        active: root.art-choice-mode == 0;
+                        clicked => { root.pick-art-mode(0); }
+                    }
+                    Chip {
+                        label: @tr("None");
+                        active: root.art-choice-mode == 2;
+                        clicked => { root.pick-art-mode(2); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Chip {
+                        label: @tr("Local file…");
+                        active: false;
+                        clicked => { root.pick-local-art(); }
+                    }
+                }
+            }
+
+            if root.art-source-filter == 3 && !root.has-sgdb-key: Text {
+                text: @tr("Add a SteamGridDB API key in Settings (⚙) to unlock this source.");
+                color: #f0a04a;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                content-width: 416px;
+                content-height: max(120px, side-panel.row-count * (side-panel.cell-h + side-panel.cell-gap));
+
+                if root.art-loading && root.art-items.length == 0: Text {
+                    x: 0px;
+                    y: 36px;
+                    width: 416px;
+                    text: @tr("Searching artwork…");
+                    color: root.muted;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                }
+
+                if !root.art-loading && root.art-items.length == 0: Text {
+                    x: 0px;
+                    y: 36px;
+                    width: 416px;
+                    text: @tr("No artwork found for this filter.");
+                    color: root.muted;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                }
+
+                for item[idx] in root.art-items: ArtThumbCard {
+                    x: mod(idx, side-panel.cols) * (side-panel.cell-w + side-panel.cell-gap);
+                    y: floor(idx / side-panel.cols) * (side-panel.cell-h + side-panel.cell-gap);
+                    width: side-panel.cell-w;
+                    height: side-panel.cell-h;
+                    item: item;
+                    tab: root.art-tab;
+                    picked: root.art-picked-key != "" && item.key == root.art-picked-key;
+                    clicked => { root.pick-art-item(idx); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; }
+                DialogButton {
+                    label: root.panel-is-add ? @tr("Close") : @tr("Cancel");
+                    clicked => { root.close-panel(); }
+                }
+                if root.panel-is-add && root.add-busy: DialogButton {
+                    label: @tr("Cancel");
+                    clicked => { root.cancel-add(); }
+                }
+                DialogButton {
+                    label: !root.panel-is-add ? @tr("Save")
+                        : root.add-source >= 3 ? @tr("Install")
+                        : @tr("Add");
+                    primary: true;
+                    enabled: !root.add-busy;
+                    clicked => {
+                        if (root.panel-is-add) {
+                            root.confirm-add();
+                        } else {
+                            root.save-visuals();
+                        }
+                    }
+                }
+            }
+        }
+        }
+    }
+}

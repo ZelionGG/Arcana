@@ -1,0 +1,134 @@
+import { LaunchSpinner, StageButton } from "chrome.slint";
+
+export component LaunchScreen inherits Rectangle {
+    out property <length> loader-height: launch-loader.preferred-height;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    visible: root.launch-t > 0.005 || root.loader-alpha > 0.005;
+
+    in property <length> center-logo-h;
+    in property <image> current-blurred-hero;
+    in property <bool> current-has-hero;
+    in property <bool> current-has-logo;
+    in property <string> launch-amount;
+    in property <bool> launch-fetch;
+    in property <bool> launch-install;
+    in property <bool> launch-known;
+    in property <string> launch-note;
+    in property <int> launch-phase;
+    in property <float> launch-progress;
+    in property <float> launch-t;
+    in property <string> launching-title;
+    in property <float> loader-alpha;
+    in property <length> loader-rise;
+    in property <int> mode;
+    in property <color> play-bg;
+    in property <color> secondary;
+    callback cancel-launch();
+
+    launch-veil := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        visible: root.launch-t > 0.005;
+        opacity: root.launch-t;
+        background: #0f0f10eb;
+        clip: true;
+
+        if root.current-has-hero && root.current-blurred-hero.width > 0: Image {
+            // A panoramic hero is shorter than the window so the screenshots fit.
+            // The loader still has to cover the whole frame.
+            x: -parent.width * 0.02 * root.launch-t;
+            y: -parent.height * 0.02 * root.launch-t;
+            width: parent.width * (1.0 + 0.04 * root.launch-t);
+            height: parent.height * (1.0 + 0.04 * root.launch-t);
+            source: root.current-blurred-hero;
+            image-fit: cover;
+            image-rendering: smooth;
+        }
+
+        if root.current-has-hero: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #0b0c0fb0;
+        }
+
+        TouchArea { enabled: root.mode == 6; }
+    }
+
+    launch-loader := VerticalLayout {
+        property <length> brand-h: root.current-has-logo ? root.center-logo-h : 40px;
+        property <length> block-top: (parent.height - (self.brand-h + 24px + self.preferred-height)) / 2;
+        x: (parent.width - self.width) / 2;
+        y: self.block-top + self.brand-h + 24px + root.loader-rise;
+        width: min(640px, parent.width - 64px);
+        height: self.preferred-height;
+        spacing: 24px;
+        alignment: center;
+        visible: root.loader-alpha > 0.005;
+        opacity: root.loader-alpha;
+
+        HorizontalLayout {
+            alignment: center;
+            LaunchSpinner {
+                accent: root.play-bg;
+            }
+        }
+
+        Text {
+            text: root.launch-install ? @tr("Installing…") : @tr("Launching {}…", root.launching-title);
+            color: root.secondary;
+            font-size: 16px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        if root.launch-note != "": Text {
+            text: @tr("{} will open", root.launch-note);
+            color: root.secondary;
+            font-size: 13px;
+            font-italic: true;
+            horizontal-alignment: center;
+        }
+
+        if root.launch-fetch: VerticalLayout {
+            width: parent.width;
+            spacing: 8px;
+            alignment: center;
+            if root.launch-known: HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: min(280px, parent.width);
+                    height: 4px;
+                    border-radius: 2px;
+                    background: #ffffff14;
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width * max(0, min(root.launch-progress, 1));
+                        height: 4px;
+                        border-radius: 2px;
+                        background: #efe9de;
+                    }
+                }
+            }
+            Text {
+                text: root.launch-phase == 2 ? @tr("Extracting…") : root.launch-amount;
+                color: root.secondary;
+                font-size: 12px;
+                horizontal-alignment: center;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            StageButton {
+                label: @tr("Cancel launch");
+                clicked => { if (root.mode == 6) { root.cancel-launch(); } }
+            }
+        }
+    }
+}

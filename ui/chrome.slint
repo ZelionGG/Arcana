@@ -1,0 +1,639 @@
+import { ScrollView } from "std-widgets.slint";
+import { Switch } from "fields.slint";
+
+export struct ArtItem {
+    key: string,
+    badge: string,
+    detail: string,
+    source-code: int,
+    thumb: image,
+    has-thumb: bool,
+}
+
+export struct SteamOption {
+    name: string,
+    mark: string,
+    icon: image,
+    has-icon: bool,
+}
+
+export component SheetClose inherits Rectangle {
+    callback clicked();
+
+    width: 20px;
+    height: 40px;
+
+    Path {
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: #00000000;
+        stroke: close-touch.has-hover ? #efe9de : #cfc8bc;
+        stroke-width: 2.4px;
+        stroke-line-cap: round;
+        commands: "M4 4 L20 20 M20 4 L4 20";
+    }
+
+    close-touch := TouchArea {
+        x: -10px;
+        width: 40px;
+        height: 40px;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+
+export component Chip inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+    height: 28px;
+    border-radius: 14px;
+    background: active ? #efe9de : (touch.has-hover ? #efe9de1f : #00000000);
+    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: active ? #19191b : #efe9dee6;
+            font-size: 14px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+
+export component StageButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 40px;
+    min-width: 112px;
+    border-radius: 20px;
+    border-width: 0px;
+    drop-shadow-blur: 8px;
+    drop-shadow-color: #00000055;
+    drop-shadow-offset-y: 2px;
+    opacity: root.enabled ? 1 : 0.45;
+    background: touch.has-hover && root.enabled ? #282623db : #161619cc;
+    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: #efe9de;
+            font-size: 14px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+
+export component LaunchSpinner inherits Rectangle {
+    in property <color> accent: #efe9de;
+    width: 44px;
+    height: 44px;
+    background: #00000000;
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: 22px;
+        border-width: 3px;
+        border-color: #efe9de22;
+        background: #00000000;
+    }
+
+    arc := Path {
+        private property <float> cx: 50;
+        private property <float> cy: 50;
+        private property <float> r: 46.5;
+        private property <float> turn: mod(animation-tick(), 1.8s) / 1.8s;
+        private property <float> span: 0.22 + 0.48 * abs(sin(360deg * animation-tick() / 1.4s));
+
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        fill: #00000000;
+        stroke: root.accent;
+        stroke-width: 3px;
+        stroke-line-cap: round;
+
+        MoveTo {
+            x: arc.cx - arc.r * sin(-(arc.turn - 0.001) * 360deg);
+            y: arc.cy - arc.r * cos(-(arc.turn - 0.001) * 360deg);
+        }
+        LineTo {
+            x: arc.cx - arc.r * sin(-arc.turn * 360deg);
+            y: arc.cy - arc.r * cos(-arc.turn * 360deg);
+        }
+        ArcTo {
+            radius-x: arc.r;
+            radius-y: arc.r;
+            x: arc.cx - arc.r * sin(-(arc.turn + arc.span) * 360deg);
+            y: arc.cy - arc.r * cos(-(arc.turn + arc.span) * 360deg);
+            sweep: true;
+            large-arc: arc.span > 0.5;
+        }
+    }
+}
+
+
+export component DialogButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    in property <bool> quiet: false;
+    callback clicked();
+    height: 40px;
+    border-radius: 10px;
+    border-width: primary || danger ? 0px : 1px;
+    border-color: #efe9de14;
+    opacity: root.enabled ? 1 : 0.45;
+    background: root.danger
+        ? (touch.pressed ? #6e2e2e : touch.has-hover ? #a34444 : #8d3838)
+        : root.primary
+            ? (touch.pressed ? #d9d3c8 : touch.has-hover ? #f7f4ee : #efe9de)
+            : root.quiet
+                ? (touch.pressed ? #ffffff12 : touch.has-hover ? #ffffff0a : #00000000)
+                : (touch.pressed ? #1a1a1c : touch.has-hover ? #2e2e31 : #232325);
+    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: root.primary && root.enabled ? #19191b : #efe9de;
+            font-size: 14px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+
+export component ArtThumbCard inherits Rectangle {
+    in property <ArtItem> item;
+    in property <int> tab: 0;
+    in property <bool> picked: false;
+    callback clicked();
+
+    border-radius: 12px;
+    background: root.picked ? #292826 : (touch.has-hover ? #232326 : #1b1b1e);
+    border-width: root.picked ? 2px : 1px;
+    border-color: root.picked ? #efe9de : (touch.has-hover ? #efe9de40 : #efe9de14);
+    animate background, border-color { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    VerticalLayout {
+        padding: 6px;
+        spacing: 4px;
+
+        Rectangle {
+            vertical-stretch: 1;
+            border-radius: 8px;
+            clip: true;
+            background: root.tab == 2 ? #232328 : #141416;
+
+            if root.item.has-thumb && root.tab != 2: Image {
+                width: 100%;
+                height: 100%;
+                source: root.item.thumb;
+                image-fit: cover;
+                image-rendering: smooth;
+            }
+            if root.item.has-thumb && root.tab == 2: Image {
+                x: 8px;
+                y: 24px;
+                width: parent.width - 16px;
+                height: max(16px, parent.height - 30px);
+                source: root.item.thumb;
+                image-fit: contain;
+                image-rendering: smooth;
+            }
+
+            Rectangle {
+                x: 6px;
+                y: 6px;
+                height: 18px;
+                width: src-text.preferred-width + 12px;
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: #ffffff24;
+                background: root.item.source-code == 1 ? #16293be8
+                    : root.item.source-code == 2 ? #163020e8
+                    : root.item.source-code == 3 ? #382618e8
+                    : #222226e8;
+                src-text := Text {
+                    width: 100%;
+                    height: 100%;
+                    text: root.item.badge;
+                    color: #efe9de;
+                    font-size: 10px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Text {
+            height: 15px;
+            width: 100%;
+            text: root.item.detail;
+            color: #bcb5a8;
+            font-size: 10px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+
+export component SteamMark inherits Rectangle {
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <string> mark;
+
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    clip: true;
+    background: #19191b;
+
+    if root.has-icon: Image {
+        width: 100%;
+        height: 100%;
+        source: root.icon;
+        image-fit: cover;
+        image-rendering: smooth;
+    }
+    if !root.has-icon: Text {
+        width: 100%;
+        height: 100%;
+        text: root.mark;
+        font-size: 9px;
+        font-weight: 600;
+        color: #efe9de;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+
+export component SteamMenuRow inherits Rectangle {
+    in property <SteamOption> option;
+    in property <bool> picked;
+    callback choose();
+
+    height: 40px;
+    vertical-stretch: 0;
+    horizontal-stretch: 1;
+    background: root.picked || row-touch.has-hover ? #ffffff0f : transparent;
+
+    if root.picked: Rectangle {
+        x: 4px;
+        y: (parent.height - 16px) / 2;
+        width: 3px;
+        height: 16px;
+        border-radius: 2px;
+        background: #efe9de;
+    }
+
+    SteamMark {
+        x: 12px;
+        y: (parent.height - self.height) / 2;
+        icon: root.option.icon;
+        has-icon: root.option.has-icon;
+        mark: root.option.mark;
+    }
+
+    Text {
+        x: 38px;
+        width: parent.width - 50px;
+        height: 100%;
+        text: root.option.name;
+        color: #efe9de;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    row-touch := TouchArea {
+        clicked => { root.choose(); }
+    }
+}
+
+
+export component SteamSelect inherits Rectangle {
+    in property <[SteamOption]> options;
+    in property <bool> library-empty: false;
+    in-out property <int> highlight: 0;
+    in property <string> filter-text;
+    in property <string> chosen-name;
+    in property <string> chosen-mark;
+    in property <image> chosen-icon;
+    in property <bool> chosen-has-icon;
+    callback type-key(string);
+    callback menu-opened();
+    callback choose(int);
+
+    private property <bool> filled: !root.library-empty && !root.chosen-name.is-empty;
+    private property <string> closed-text: root.library-empty ? @tr("No Steam game installed.") : root.filled ? root.chosen-name : @tr("Choose a game");
+    private property <int> shown-rows: min(6, max(1, root.options.length));
+    private property <length> list-height: root.shown-rows * 40px;
+
+    min-width: 160px;
+    min-height: 40px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    forward-focus: field-keys;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.has-focus ? #efe9de : #ffffff14;
+    background: touch.pressed ? #ffffff0a : touch.has-hover ? #ffffff14 : #ffffff0f;
+    accessible-role: combobox;
+    accessible-value: root.closed-text;
+
+    private property <bool> has-focus: field-keys.has-focus || menu.is-open;
+    private property <length> label-x: root.filled ? 34px : 11px;
+
+    if root.filled: SteamMark {
+        x: 8px;
+        y: (parent.height - self.height) / 2;
+        icon: root.chosen-icon;
+        has-icon: root.chosen-has-icon;
+        mark: root.chosen-mark;
+    }
+
+    Text {
+        x: root.label-x;
+        width: parent.width - root.label-x - 31px;
+        height: 100%;
+        vertical-alignment: center;
+        text: root.closed-text;
+        color: root.filled ? #efe9de : #bcb5a8;
+        overflow: elide;
+    }
+
+    Rectangle {
+        x: parent.width - 23px;
+        width: 12px;
+        height: 100%;
+
+        Path {
+            y: (parent.height - self.height) / 2;
+            width: 12px;
+            height: 12px;
+            viewbox-width: 12;
+            viewbox-height: 12;
+            stroke: #cfc8bc;
+            stroke-width: 1.4px;
+            fill: #00000000;
+            commands: "M1.5 4.5 L6 8.5 L10.5 4.5";
+        }
+    }
+
+    touch := TouchArea {
+        enabled: !root.library-empty;
+        clicked => {
+            root.menu-opened();
+            menu.show();
+        }
+    }
+
+    field-keys := FocusScope {
+        x: 0px;
+        width: 0px;
+
+        key-pressed(event) => {
+            if menu.is-open || root.library-empty {
+                return reject;
+            }
+            if event.text == Key.Return || event.text == Key.DownArrow || event.text == Key.Space {
+                root.menu-opened();
+                menu.show();
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                return accept;
+            }
+            reject
+        }
+    }
+
+    menu := PopupWindow {
+        x: 0px;
+        y: -4px;
+        width: root.width;
+        height: root.list-height + 48px;
+        close-policy: close-on-click-outside;
+        forward-focus: menu-keys;
+
+        menu-keys := FocusScope {
+            width: 100%;
+            height: 100%;
+
+            key-pressed(event) => {
+                if event.text == Key.UpArrow {
+                    if root.options.length > 0 {
+                        root.highlight = max(0, root.highlight - 1);
+                    }
+                    return accept;
+                }
+                if event.text == Key.DownArrow {
+                    if root.options.length > 0 {
+                        root.highlight = min(root.options.length - 1, root.highlight + 1);
+                    }
+                    return accept;
+                }
+                if event.text == Key.Return {
+                    if root.options.length > 0 && root.highlight >= 0 {
+                        root.choose(root.highlight);
+                    }
+                    menu.close();
+                    return accept;
+                }
+                if event.text == Key.Escape {
+                    menu.close();
+                    return accept;
+                }
+                if event.text == Key.Backspace {
+                    root.type-key(Key.Backspace);
+                    return accept;
+                }
+                if event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
+                    return reject;
+                }
+                if event.text == Key.LeftArrow || event.text == Key.RightArrow || event.text == Key.Tab || event.text == Key.Backtab || event.text == Key.Delete || event.text == Key.Home || event.text == Key.End || event.text == Key.PageUp || event.text == Key.PageDown {
+                    return reject;
+                }
+                if event.text != "" {
+                    root.type-key(event.text);
+                    return accept;
+                }
+                reject
+            }
+
+            Rectangle {
+                width: 100%;
+                height: 100%;
+                background: #19191b;
+                border-radius: 7px;
+                border-width: 1px;
+                border-color: #ffffff14;
+                drop-shadow-blur: 16px;
+                drop-shadow-offset-y: 8px;
+                drop-shadow-color: #00000042;
+
+                Rectangle {
+                    x: 4px;
+                    y: 4px;
+                    width: parent.width - 8px;
+                    height: 36px;
+                    border-radius: 4px;
+                    background: #ffffff0f;
+
+                    Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        height: 100%;
+                        text: root.filter-text == "" ? @tr("Find") : root.filter-text;
+                        color: root.filter-text == "" ? #bcb5a8 : #efe9de;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                if root.options.length == 0: Text {
+                    x: 16px;
+                    y: 44px;
+                    width: parent.width - 28px;
+                    height: 40px;
+                    text: @tr("No games match");
+                    color: #bcb5a8;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                if root.options.length > 0: ScrollView {
+                    y: 44px;
+                    width: 100%;
+                    height: root.list-height;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    content-width: parent.width;
+                    content-height: root.options.length * 40px;
+                    content-y: -max(0px, (root.highlight - root.shown-rows + 1) * 40px);
+
+                    VerticalLayout {
+                        for entry[index] in root.options: SteamMenuRow {
+                            option: entry;
+                            picked: index == root.highlight;
+                            choose => {
+                                root.choose(index);
+                                menu.close();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+export component SettingsCard inherits Rectangle {
+    in property <string> title;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    background: #19191b;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: #ffffff14;
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 18px;
+        Text {
+            text: root.title;
+            color: #efe9de;
+            font-size: 16px;
+            font-weight: 500;
+        }
+        @children
+    }
+}
+
+
+export component FieldBlock inherits VerticalLayout {
+    in property <string> label;
+    spacing: 6px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    Text {
+        text: root.label;
+        color: #cfc8bc;
+        font-size: 13px;
+    }
+    @children
+}
+
+
+export component ToggleRow inherits Rectangle {
+    in property <string> label;
+    in-out property <bool> checked;
+    min-height: 40px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.checked = !root.checked; }
+
+        HorizontalLayout {
+            width: 100%;
+            height: 100%;
+            spacing: 8px;
+            alignment: start;
+            cross-axis-alignment: center;
+            Switch { checked <=> root.checked; }
+            Text {
+                text: root.label;
+                color: #cfc8bc;
+                font-size: 13px;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
