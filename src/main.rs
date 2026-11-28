@@ -29,6 +29,7 @@ mod proton_panel;
 mod settings;
 mod shelf;
 mod stage;
+mod stage_cache;
 mod tray;
 
 slint::include_modules!();

@@ -1,5 +1,4 @@
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -10,14 +9,22 @@ use arcana::import::{save_library, save_settings};
 use arcana::model::{format_last_played, format_session, format_total, shot_row, Game, GameKind};
 use arcana::paths;
 use arcana::wallpaper::{
-    blur_hero_rgb, extract_icon_accent, load_cover_thumb_rgba_scaled, load_hero_rgb_for_viewport,
-    load_inlaid_shot_rgba_scaled, load_trimmed_logo_rgba_scaled, IconAccent, RawPixels,
+    extract_icon_accent, load_cover_thumb_rgba_scaled, load_hero_rgb_for_viewport, IconAccent,
 };
 
 use crate::app_state::*;
 use crate::preview::PreviewPlayer;
 use crate::shelf::{card_from, publish};
+use crate::stage_cache::{
+    build_cached_detail, cached_cover_with_accent, clear_covers, decode_detail_assets,
+    detail_lru_contains, detail_lru_get, detail_lru_put, fingerprint_of, forget_details_for,
+    keep_detail_bucket, load_image,
+};
 use crate::MainWindow;
+
+pub(crate) use crate::stage_cache::{
+    cached_cover, invalidate_game_caches, preload_covers, raw_to_slint_image, remember_cover,
+};
 
 pub(crate) fn cover_edge_for_scale(scale: f32) -> u32 {
     ((140.0 * scale.clamp(1.0, 2.5)).round() as u32).clamp(140, 350)
@@ -132,16 +139,10 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<App
                 let Some(window) = ui.upgrade() else {
                     return;
                 };
-                DETAIL_LRU.with(|lru| {
-                    lru.borrow_mut().retain(|item| item.fp.id != id);
-                });
+                forget_details_for(&id);
                 let previewing = matches!(window.get_mode(), MODE_ADD | MODE_VISUALS);
                 if let Some((tile_path, send_buf, acc)) = decoded_tile {
-                    COVER_CACHE.with(|cache| {
-                        cache
-                            .borrow_mut()
-                            .insert(tile_path, (send_buf.into_image(), true, acc));
-                    });
+                    remember_cover(tile_path, send_buf.into_image(), acc);
                     if !previewing {
                         let scale = window.window().scale_factor();
                         let row_target = {
@@ -180,26 +181,9 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<App
     });
 }
 
-fn load_image(path: &str) -> (slint::Image, bool) {
-    if path.is_empty() {
-        return (slint::Image::default(), false);
-    }
-    match slint::Image::load_from_path(std::path::Path::new(path)) {
-        Ok(image) => (image, true),
-        Err(_) => (slint::Image::default(), false),
-    }
-}
 
-pub(crate) fn raw_to_slint_image(raw: RawPixels) -> slint::Image {
-    SendPixelBuf::from_raw(raw).into_image()
-}
 
-pub(crate) type CachedCoverEntry = (slint::Image, bool, Option<IconAccent>);
 
-fn cached_entry_from_raw(raw: RawPixels) -> CachedCoverEntry {
-    let accent = extract_icon_accent(&raw);
-    (raw_to_slint_image(raw), true, accent)
-}
 
 pub(crate) fn apply_play_accent(ui: &MainWindow, accent: Option<IconAccent>) {
     if let Some(acc) = accent {
@@ -222,152 +206,16 @@ pub(crate) fn apply_play_accent(ui: &MainWindow, accent: Option<IconAccent>) {
 }
 
 thread_local! {
-    static COVER_CACHE: RefCell<HashMap<String, CachedCoverEntry>> = RefCell::new(HashMap::new());
-    static DETAIL_LRU: RefCell<VecDeque<CachedDetail>> = RefCell::new(VecDeque::new());
     static SHOWN_HERO_KEY: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
-pub(crate) fn invalidate_game_caches(game_id: &str, cover_paths: &[&str]) {
-    COVER_CACHE.with(|cache| {
-        let mut map = cache.borrow_mut();
-        for p in cover_paths {
-            if !p.is_empty() {
-                map.remove(*p);
-            }
-        }
-    });
-    DETAIL_LRU.with(|lru| {
-        lru.borrow_mut().retain(|item| item.fp.id != game_id);
-    });
-    SHOWN_HERO_KEY.with(|slot| {
-        *slot.borrow_mut() = None;
-    });
-}
 
-pub(crate) fn preload_covers(games: &[Game], scale: f32) {
-    let mut missing: Vec<String> = Vec::new();
-    COVER_CACHE.with(|cache| {
-        let map = cache.borrow();
-        for game in games {
-            if !game.cover.is_empty()
-                && !map.contains_key(&game.cover)
-                && !missing.contains(&game.cover)
-            {
-                missing.push(game.cover.clone());
-            }
-        }
-    });
-    if missing.is_empty() {
-        return;
-    }
-    let target_edge = cover_edge_for_scale(scale);
-    let workers = missing.len().min(4);
-    let chunk_size = missing.len().div_ceil(workers);
-    let decoded: Vec<(String, Option<(SendPixelBuf, Option<IconAccent>)>)> =
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = missing
-                .chunks(chunk_size)
-                .map(|slice| {
-                    scope.spawn(move || {
-                        slice
-                            .iter()
-                            .map(|path| {
-                                let loaded =
-                                    load_cover_thumb_rgba_scaled(path, target_edge).map(|raw| {
-                                        let acc = extract_icon_accent(&raw);
-                                        (SendPixelBuf::from_raw(raw), acc)
-                                    });
-                                (path.clone(), loaded)
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .flat_map(|h| h.join().unwrap_or_default())
-                .collect()
-        });
-    COVER_CACHE.with(|cache| {
-        let mut map = cache.borrow_mut();
-        for (path, loaded) in decoded {
-            let entry = if let Some((buf, acc)) = loaded {
-                (buf.into_image(), true, acc)
-            } else {
-                let (img, ok) = load_image(&path);
-                (img, ok, None)
-            };
-            map.insert(path, entry);
-        }
-    });
-}
 
-fn cached_cover_with_accent(path: &str, scale: f32) -> CachedCoverEntry {
-    if path.is_empty() {
-        return (slint::Image::default(), false, None);
-    }
-    if let Some(entry) = COVER_CACHE.with(|cache| cache.borrow().get(path).cloned()) {
-        return entry;
-    }
-    let target_edge = cover_edge_for_scale(scale);
-    let entry = load_cover_thumb_rgba_scaled(path, target_edge)
-        .map(cached_entry_from_raw)
-        .unwrap_or_else(|| {
-            let (img, ok) = load_image(path);
-            (img, ok, None)
-        });
-    COVER_CACHE.with(|cache| {
-        cache.borrow_mut().insert(path.to_string(), entry.clone());
-    });
-    entry
-}
 
-pub(crate) fn cached_cover(path: &str, scale: f32) -> (slint::Image, bool) {
-    let (img, ok, _) = cached_cover_with_accent(path, scale);
-    (img, ok)
-}
 
-fn detail_lru_get(fp: &AssetFingerprint, bucket: (u32, u32)) -> Option<CachedDetail> {
-    DETAIL_LRU.with(|lru| {
-        let mut list = lru.borrow_mut();
-        let pos = list
-            .iter()
-            .position(|item| &item.fp == fp && item.bucket == bucket)?;
-        let item = list.remove(pos)?;
-        list.push_back(item.clone());
-        Some(item)
-    })
-}
 
-fn detail_lru_contains(fp: &AssetFingerprint, bucket: (u32, u32)) -> bool {
-    DETAIL_LRU.with(|lru| {
-        lru.borrow()
-            .iter()
-            .any(|item| &item.fp == fp && item.bucket == bucket)
-    })
-}
 
-fn detail_lru_put(entry: CachedDetail) {
-    DETAIL_LRU.with(|lru| {
-        let mut list = lru.borrow_mut();
-        if let Some(pos) = list.iter().position(|item| item.fp.id == entry.fp.id) {
-            list.remove(pos);
-        }
-        if list.len() >= DETAIL_CACHE_LIMIT {
-            list.pop_front();
-        }
-        list.push_back(entry);
-    });
-}
 
-fn fingerprint_of(game: &Game) -> AssetFingerprint {
-    AssetFingerprint {
-        id: game.id.clone(),
-        banner: game.banner.clone(),
-        logo: game.logo.clone(),
-        shots: shot_row(game),
-    }
-}
 
 pub(crate) fn set_hero_smooth(
     ui: &MainWindow,
@@ -583,55 +431,6 @@ pub(crate) fn sync_selection(ui: &MainWindow, state: &Arc<Mutex<AppState>>, coal
     loader.set_tasks(Some((fp, coalesce)), prefetch);
 }
 
-fn decode_detail_assets(
-    fp: AssetFingerprint,
-    viewport: (u32, u32, f32),
-    abort: impl Fn() -> bool,
-) -> Option<DecodedDetail> {
-    if abort() {
-        return None;
-    }
-    let (bw, bh, scale) = viewport;
-    let hero_raw = load_hero_rgb_for_viewport(&fp.banner, bw, bh);
-    if abort() {
-        return None;
-    }
-    let blurred_hero = hero_raw
-        .as_ref()
-        .map(blur_hero_rgb)
-        .filter(|px| px.width > 0 && px.height > 0)
-        .map(SendPixelBuf::from_raw);
-    let hero = hero_raw.map(SendPixelBuf::from_raw);
-    if abort() {
-        return None;
-    }
-    let (logo_w, logo_h) = logo_bounds_for_scale(scale);
-    let logo = load_trimmed_logo_rgba_scaled(&fp.logo, logo_w, logo_h).map(SendPixelBuf::from_raw);
-    if abort() {
-        return None;
-    }
-    let shot_max_w = (((bw / 4) as f32 * 1.2).round() as u32).clamp(384, 960);
-    let mut shots = Vec::with_capacity(fp.shots.len());
-    let mut shot_videos = Vec::with_capacity(fp.shots.len());
-    for (shot_path, is_video) in &fp.shots {
-        if abort() {
-            return None;
-        }
-        if let Some(px) = load_inlaid_shot_rgba_scaled(shot_path, shot_max_w) {
-            shots.push(SendPixelBuf::from_raw(px));
-            shot_videos.push(*is_video);
-        }
-    }
-    Some(DecodedDetail {
-        fp,
-        bucket: (bw, bh),
-        hero,
-        blurred_hero,
-        logo,
-        shots,
-        shot_videos,
-    })
-}
 
 pub(crate) fn spawn_detail_loader(
     ui: slint::Weak<MainWindow>,
@@ -723,36 +522,6 @@ pub(crate) fn spawn_detail_loader(
     });
 }
 
-fn build_cached_detail(decoded: DecodedDetail) -> CachedDetail {
-    let (hero, has_hero) = match decoded.hero {
-        Some(buf) => (buf.into_image(), true),
-        None => (slint::Image::default(), false),
-    };
-    let blurred_hero = decoded
-        .blurred_hero
-        .map(SendPixelBuf::into_image)
-        .unwrap_or_else(|| hero.clone());
-    let (logo, has_logo) = match decoded.logo {
-        Some(buf) => (buf.into_image(), true),
-        None => (slint::Image::default(), false),
-    };
-    let shots = decoded
-        .shots
-        .into_iter()
-        .map(SendPixelBuf::into_image)
-        .collect();
-    CachedDetail {
-        fp: decoded.fp,
-        bucket: decoded.bucket,
-        hero,
-        blurred_hero,
-        has_hero,
-        logo,
-        has_logo,
-        shots,
-        shot_videos: decoded.shot_videos,
-    }
-}
 
 fn publish_shots(ui: &MainWindow, shots: Vec<slint::Image>, videos: Vec<bool>) {
     ui.set_current_shots(ModelRc::new(VecModel::from(shots)));
@@ -767,11 +536,6 @@ pub(crate) fn clear_shown_hero() {
     SHOWN_HERO_KEY.with(|slot| *slot.borrow_mut() = None);
 }
 
-pub(crate) fn remember_cover(path: String, image: slint::Image, accent: Option<IconAccent>) {
-    COVER_CACHE.with(|cache| {
-        cache.borrow_mut().insert(path, (image, true, accent));
-    });
-}
 
 pub(crate) fn start_clock(
     ui: slint::Weak<MainWindow>,
@@ -1012,11 +776,9 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>, loader: Arc<
         if !bucket_changed && !scale_changed {
             return;
         }
-        DETAIL_LRU.with(|lru| {
-            lru.borrow_mut().retain(|item| item.bucket == (bw, bh));
-        });
+        keep_detail_bucket((bw, bh));
         if scale_changed {
-            COVER_CACHE.with(|cache| cache.borrow_mut().clear());
+            clear_covers();
             if !matches!(ui.get_mode(), MODE_ADD | MODE_VISUALS) {
                 publish(&ui, &ui_state);
                 return;
