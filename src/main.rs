@@ -13,16 +13,20 @@ use arcana::proton::{compatibility_dirs, list_proton_names, proton_name, system_
 use arcana::runtime::{self, FetchEvent, PrepareStop};
 
 use app_state::{
-    local_clock, note_session, string_model, touch_last_played, AppState, DetailLoader,
+    local_clock, note_session, string_model, touch_last_played, AppState, DetailLoader, SteamPicks,
     VisualsAsync,
 };
 
+mod add_game;
 mod app_state;
 mod art_panel;
 mod fetch;
+mod install_client;
 mod panels;
 mod play;
 mod preview;
+mod proton_panel;
+mod settings;
 mod shelf;
 mod stage;
 mod tray;
@@ -42,7 +46,7 @@ fn main() {
         }
     }
     if let Some(file) = args.iter().find(|arg| is_windows_file(arg)) {
-        if let Err(error) = panels::launch_windows_file(std::path::Path::new(file)) {
+        if let Err(error) = settings::launch_windows_file(std::path::Path::new(file)) {
             eprintln!("{error}");
             std::process::exit(1);
         }
@@ -275,6 +279,11 @@ fn run_ui(hidden: bool) -> Result<(), String> {
         loader: loader.clone(),
         vis_async,
         visuals: None,
+        steam_picks: SteamPicks::default(),
+        install: None,
+        gpu_slots: Vec::new(),
+        proton_rows: Vec::new(),
+        proton_cancel: None,
     }));
 
     let ui = MainWindow::new().map_err(|error| error.to_string())?;
@@ -295,7 +304,10 @@ fn run_ui(hidden: bool) -> Result<(), String> {
     stage::attach(&ui, &state, loader);
     play::attach(&ui, &state);
     panels::attach(&ui, &state);
+    settings::attach(&ui, &state);
+    proton_panel::attach(&ui, &state);
     art_panel::attach(&ui, &state);
+    add_game::attach(&ui, &state);
     let timer = stage::start_clock(ui.as_weak(), state.clone());
     play::set_gamepad(gamepad);
     play::spawn_gamepad(ui.as_weak(), state.clone());

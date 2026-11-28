@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -29,6 +29,12 @@ pub(crate) const NOTICE_RESTORE: i32 = 16;
 pub(crate) const NOTICE_PROTON_KEPT: i32 = 17;
 pub(crate) const NOTICE_PATHS: i32 = 18;
 
+pub(crate) const MODE_SHELF: i32 = 0;
+pub(crate) const MODE_OPTIONS: i32 = 1;
+pub(crate) const MODE_ADD: i32 = 2;
+pub(crate) const MODE_SHOTS: i32 = 3;
+pub(crate) const MODE_SETTINGS: i32 = 4;
+pub(crate) const MODE_VISUALS: i32 = 5;
 pub(crate) const MODE_LAUNCHING: i32 = 6;
 pub(crate) const STOP_CONFIRM_WINDOW: Duration = Duration::from_secs(3);
 
@@ -233,6 +239,29 @@ pub(crate) struct LaunchOverlay {
     pub(crate) exe_path: String,
 }
 
+#[derive(Clone)]
+pub(crate) struct SteamRow {
+    pub(crate) app_id: String,
+    pub(crate) name: String,
+    pub(crate) mark: String,
+    pub(crate) icon: Option<PathBuf>,
+}
+
+#[derive(Default)]
+pub(crate) struct SteamPicks {
+    pub(crate) games: Vec<SteamRow>,
+    pub(crate) shown: Vec<usize>,
+    pub(crate) chosen: Option<usize>,
+    pub(crate) filter: String,
+}
+
+pub(crate) struct InstallSlot {
+    pub(crate) cancel: Arc<AtomicBool>,
+    pub(crate) pgid: Arc<Mutex<Option<i32>>>,
+    pub(crate) source: i32,
+    pub(crate) previous_mode: i32,
+}
+
 pub(crate) struct AppState {
     pub(crate) library_path: PathBuf,
     pub(crate) settings_path: PathBuf,
@@ -254,6 +283,11 @@ pub(crate) struct AppState {
     pub(crate) loader: Arc<DetailLoader>,
     pub(crate) vis_async: Arc<VisualsAsync>,
     pub(crate) visuals: Option<VisualsSession>,
+    pub(crate) steam_picks: SteamPicks,
+    pub(crate) install: Option<InstallSlot>,
+    pub(crate) gpu_slots: Vec<String>,
+    pub(crate) proton_rows: Vec<arcana::proton_manager::ReleaseRow>,
+    pub(crate) proton_cancel: Option<Arc<AtomicBool>>,
 }
 
 pub(crate) fn note_session(game: &mut Game, elapsed: u64) {

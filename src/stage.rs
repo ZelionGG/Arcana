@@ -135,7 +135,7 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<App
                 DETAIL_LRU.with(|lru| {
                     lru.borrow_mut().retain(|item| item.fp.id != id);
                 });
-                let previewing = matches!(window.get_mode(), 2 | 5);
+                let previewing = matches!(window.get_mode(), MODE_ADD | MODE_VISUALS);
                 if let Some((tile_path, send_buf, acc)) = decoded_tile {
                     COVER_CACHE.with(|cache| {
                         cache
@@ -871,7 +871,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>, loader: Arc<
         ui.set_preview_video(false);
         clear_preview_quality(&ui);
         ui.set_preview_shot(image.clone());
-        ui.set_mode(3);
+        ui.set_mode(MODE_SHOTS);
         if !is_video {
             return;
         }
@@ -1017,12 +1017,12 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>, loader: Arc<
         });
         if scale_changed {
             COVER_CACHE.with(|cache| cache.borrow_mut().clear());
-            if !matches!(ui.get_mode(), 2 | 5) {
+            if !matches!(ui.get_mode(), MODE_ADD | MODE_VISUALS) {
                 publish(&ui, &ui_state);
                 return;
             }
         }
-        if !matches!(ui.get_mode(), 2 | 5) {
+        if !matches!(ui.get_mode(), MODE_ADD | MODE_VISUALS) {
             sync_selection(&ui, &ui_state, true);
         }
     });

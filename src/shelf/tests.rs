@@ -1171,6 +1171,11 @@ fn row_fade_keeps_departed_tiles_until_the_fade_ends() {
         loader: DetailLoader::new(),
         vis_async: VisualsAsync::new(),
         visuals: None,
+        steam_picks: SteamPicks::default(),
+        install: None,
+        gpu_slots: Vec::new(),
+        proton_rows: Vec::new(),
+        proton_cancel: None,
     }));
 
     publish(&ui, &state);
@@ -1615,6 +1620,11 @@ fn f_key_toggles_the_favorite() {
         loader: DetailLoader::new(),
         vis_async: VisualsAsync::new(),
         visuals: None,
+        steam_picks: SteamPicks::default(),
+        install: None,
+        gpu_slots: Vec::new(),
+        proton_rows: Vec::new(),
+        proton_cancel: None,
     }));
     attach(&ui, &state);
     publish(&ui, &state);

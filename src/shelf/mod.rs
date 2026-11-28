@@ -14,7 +14,7 @@ use crate::stage::{cached_cover, preload_covers, sync_selection, window_viewport
 use crate::{GameCard, MainWindow, ShelfTile};
 
 pub(crate) fn shift_filter(ui: &MainWindow, state: &Arc<Mutex<AppState>>, delta: i32) {
-    if ui.get_mode() != 0 {
+    if ui.get_mode() != MODE_SHELF {
         return;
     }
     let count = 5 + state.lock().expect("library").categories.len() as i32;
@@ -453,7 +453,7 @@ pub(crate) fn card_from(game: &Game, running: bool, scale: f32) -> GameCard {
 }
 
 pub(crate) fn toggle_favorite(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
-    if ui.get_mode() != 0 || ui.get_draft_stage() {
+    if ui.get_mode() != MODE_SHELF || ui.get_draft_stage() {
         return;
     }
     let leave = {

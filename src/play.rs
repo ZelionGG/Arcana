@@ -101,27 +101,27 @@ fn apply_pad(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, action:
         }
         PadAction::Back => match ui.get_mode() {
             MODE_LAUNCHING => ui.invoke_cancel_launch(),
-            0 => {
+            MODE_SHELF => {
                 if ui.get_confirm_stop() {
                     ui.invoke_cancel_confirm_stop();
                 }
             }
             _ => ui.invoke_close_panel(),
         },
-        PadAction::Left if ui.get_mode() == 0 => ui.invoke_select(ui.get_selected() - 1),
-        PadAction::Right if ui.get_mode() == 0 => ui.invoke_select(ui.get_selected() + 1),
+        PadAction::Left if ui.get_mode() == MODE_SHELF => ui.invoke_select(ui.get_selected() - 1),
+        PadAction::Right if ui.get_mode() == MODE_SHELF => ui.invoke_select(ui.get_selected() + 1),
         PadAction::Left | PadAction::Right => {}
         PadAction::Confirm => match ui.get_mode() {
-            1 => ui.invoke_save_options(),
-            2 => ui.invoke_confirm_add(),
-            3 => ui.invoke_close_panel(),
-            4 => ui.invoke_save_settings(),
-            5 => ui.invoke_save_visuals(),
+            MODE_OPTIONS => ui.invoke_save_options(),
+            MODE_ADD => ui.invoke_confirm_add(),
+            MODE_SHOTS => ui.invoke_close_panel(),
+            MODE_SETTINGS => ui.invoke_save_settings(),
+            MODE_VISUALS => ui.invoke_save_visuals(),
             MODE_LAUNCHING => {}
             _ => ui.invoke_play(),
         },
         PadAction::Options => {
-            if ui.get_mode() == 0 {
+            if ui.get_mode() == MODE_SHELF {
                 ui.invoke_request_options();
             }
         }
@@ -135,7 +135,7 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    if window.get_mode() != 0 {
+    if window.get_mode() != MODE_SHELF {
         return;
     }
     let id = {
@@ -403,7 +403,7 @@ fn begin_launch(
 
 fn cancel_launch(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let fetch_mode = crate::fetch::cancel_fetch();
-    let install_mode = crate::art_panel::cancel_install();
+    let install_mode = crate::install_client::cancel_install(state);
     let taken = {
         let mut app = state.lock().expect("library");
         let Some(overlay) = app.launching.take() else {
@@ -443,7 +443,7 @@ fn cancel_launch(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     kill_marked_processes(&id);
     if let Some(window) = ui.upgrade() {
         if window.get_mode() == MODE_LAUNCHING {
-            window.set_mode(0);
+            window.set_mode(MODE_SHELF);
         }
         let app = state.lock().expect("library");
         refresh_card_running(&window, &app, &id);
@@ -519,7 +519,7 @@ fn spawn_launch_watcher(
             };
             if should_close {
                 if window.get_mode() == MODE_LAUNCHING {
-                    window.set_mode(0);
+                    window.set_mode(MODE_SHELF);
                 }
                 let app = state_handle.lock().expect("library");
                 refresh_card_running(&window, &app, &ov_id);
@@ -581,7 +581,7 @@ fn watch_game(
             if let Some(window) = ui.upgrade() {
                 window.set_confirm_stop(false);
                 if close_launch_screen && window.get_mode() == MODE_LAUNCHING {
-                    window.set_mode(0);
+                    window.set_mode(MODE_SHELF);
                 }
                 let app = state.lock().expect("library");
                 refresh_card_running(&window, &app, &id);
