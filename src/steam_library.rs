@@ -1,5 +1,7 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+
+use crate::model::{Game, GameKind, Library};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledGame {
@@ -228,6 +230,195 @@ fn acf_value(text: &str, key: &str) -> Option<String> {
     None
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct ConfigStamp {
+    path: PathBuf,
+    mtime_ns: u128,
+    len: u64,
+}
+
+#[derive(Default)]
+pub struct PlaytimeWatch {
+    stamp: Option<Vec<ConfigStamp>>,
+}
+
+impl PlaytimeWatch {
+    pub fn sync(&mut self, library: &mut Library) -> bool {
+        let files = localconfig_files(&steam_roots());
+        let stamp = config_stamp(&files);
+        if self.stamp.as_ref() == Some(&stamp) {
+            return false;
+        }
+        let Some(minutes) = read_playtime(&files) else {
+            return false;
+        };
+        self.stamp = Some(stamp);
+        assign_steam_playtime(&mut library.games, &minutes)
+    }
+}
+
+pub fn apply_steam_playtime(library: &mut Library) -> bool {
+    let files = localconfig_files(&steam_roots());
+    let Some(minutes) = read_playtime(&files) else {
+        return false;
+    };
+    assign_steam_playtime(&mut library.games, &minutes)
+}
+
+#[cfg(test)]
+fn playtime_minutes(roots: &[PathBuf]) -> HashMap<String, u64> {
+    read_playtime(&localconfig_files(roots)).unwrap_or_default()
+}
+
+fn playtime_minutes_from_vdf(text: &str) -> HashMap<String, u64> {
+    let mut minutes = HashMap::new();
+    let mut stack: Vec<String> = Vec::new();
+    let mut pending: Option<String> = None;
+    for line in text.lines() {
+        if let Some(value) = quoted_value(line, "Playtime") {
+            if let Some(app_id) = steam_app_id(&stack) {
+                if let Ok(played) = value.parse::<u64>() {
+                    minutes.insert(app_id.to_string(), played);
+                }
+            }
+        } else if let Some(name) = lone_quoted(line).or_else(|| key_before_brace(line)) {
+            pending = Some(name);
+        }
+        for byte in line.bytes() {
+            match byte {
+                b'{' => stack.push(pending.take().unwrap_or_default()),
+                b'}' => {
+                    pending = None;
+                    stack.pop();
+                }
+                _ => {}
+            }
+        }
+    }
+    minutes
+}
+
+fn lone_quoted(line: &str) -> Option<String> {
+    let line = line.trim();
+    if line.len() < 2 || !line.starts_with('"') || !line.ends_with('"') {
+        return None;
+    }
+    let inner = &line[1..line.len() - 1];
+    if inner.contains('"') {
+        return None;
+    }
+    Some(inner.to_string())
+}
+
+fn key_before_brace(line: &str) -> Option<String> {
+    let line = line.trim();
+    if !line.starts_with('"') {
+        return None;
+    }
+    let end = line[1..].find('"')? + 1;
+    if !line[end + 1..].trim_start().starts_with('{') {
+        return None;
+    }
+    Some(line[1..end].to_string())
+}
+
+fn steam_app_id(stack: &[String]) -> Option<&str> {
+    if stack.len() < 6 {
+        return None;
+    }
+    let app_id = stack.last()?;
+    let ok = stack[stack.len() - 2] == "apps"
+        && stack[stack.len() - 3] == "Steam"
+        && stack[stack.len() - 4] == "Valve"
+        && stack[stack.len() - 5] == "Software"
+        && app_id.bytes().all(|byte| byte.is_ascii_digit());
+    ok.then_some(app_id.as_str())
+}
+
+fn assign_steam_playtime(games: &mut [Game], minutes: &HashMap<String, u64>) -> bool {
+    let mut changed = false;
+    for game in games {
+        if game.kind != GameKind::Steam {
+            continue;
+        }
+        let Some(played) = minutes.get(game.path.trim()) else {
+            continue;
+        };
+        let seconds = played.saturating_mul(60);
+        if game.playtime_seconds != seconds {
+            game.playtime_seconds = seconds;
+            changed = true;
+        }
+    }
+    changed
+}
+
+fn localconfig_files(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    let mut files = Vec::new();
+    for root in roots {
+        let userdata = root.join("userdata");
+        let key = std::fs::canonicalize(&userdata).unwrap_or_else(|_| userdata.clone());
+        if !seen.insert(key) {
+            continue;
+        }
+        let Ok(accounts) = std::fs::read_dir(&userdata) else {
+            continue;
+        };
+        for account in accounts.flatten() {
+            let Some(name) = account.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            if name == "0" || !name.bytes().all(|byte| byte.is_ascii_digit()) {
+                continue;
+            }
+            if !account.path().is_dir() {
+                continue;
+            }
+            let path = account.path().join("config/localconfig.vdf");
+            if path.is_file() {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+fn read_playtime(files: &[PathBuf]) -> Option<HashMap<String, u64>> {
+    let mut totals = HashMap::new();
+    for path in files {
+        let bytes = std::fs::read(path).ok()?;
+        let text = String::from_utf8_lossy(&bytes);
+        for (app_id, minutes) in playtime_minutes_from_vdf(&text) {
+            *totals.entry(app_id).or_default() += minutes;
+        }
+    }
+    Some(totals)
+}
+
+fn config_stamp(files: &[PathBuf]) -> Vec<ConfigStamp> {
+    files
+        .iter()
+        .map(|path| {
+            let meta = std::fs::metadata(path).ok();
+            ConfigStamp {
+                path: path.clone(),
+                mtime_ns: meta.as_ref().map(mtime_ns).unwrap_or(0),
+                len: meta.map(|meta| meta.len()).unwrap_or(0),
+            }
+        })
+        .collect()
+}
+
+fn mtime_ns(meta: &std::fs::Metadata) -> u128 {
+    meta.modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0)
+}
+
 fn quoted_value(line: &str, key: &str) -> Option<String> {
     let mut quotes = Vec::new();
     let bytes = line.as_bytes();
@@ -251,6 +442,8 @@ fn quoted_value(line: &str, key: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
     #[test]
@@ -324,6 +517,124 @@ mod tests {
         assert!(icon.ends_with("icon-square.png"));
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reads_steam_app_playtime_and_ignores_tickets() {
+        let text = r#"
+            "UserLocalConfigStore"
+            {
+                "Software"
+                {
+                    "Valve"
+                    {
+                        "Steam"
+                        {
+                            "apps"
+                            {
+                                "3393110"
+                                {
+                                    "LastPlayed"		"1794826860"
+                                    "Playtime"		"3256"
+                                    "Playtime2wks"		"2"
+                                }
+                                "5"
+                                {
+                                    "LastPlayed"		"1"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            "apptickets"
+            {
+                "3393110"		"3e0000"
+            }
+            "depots"
+            {
+                "3393110"
+                {
+                    "CDN" { "host" { "token" "" } }
+                }
+            }
+        "#;
+        let minutes = playtime_minutes_from_vdf(text);
+        assert_eq!(minutes.get("3393110").copied(), Some(3256));
+        assert!(minutes.get("5").is_none());
+    }
+
+    #[test]
+    fn sums_playtime_across_accounts_and_skips_zero() {
+        let root = std::env::temp_dir().join(format!("arcana-steam-time-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for (account, minutes) in [("111", "10"), ("222", "5"), ("0", "100")] {
+            let dir = root.join(format!("userdata/{account}/config"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("localconfig.vdf"), sample_vdf("3393110", minutes)).unwrap();
+        }
+        let minutes = playtime_minutes(&[root.clone()]);
+        assert_eq!(minutes.get("3393110").copied(), Some(15));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn assigns_minutes_as_seconds_on_steam_games_only() {
+        let mut games = vec![
+            sample_game(GameKind::Steam, "3393110", 1),
+            sample_game(GameKind::Umu, "3393110", 90),
+            sample_game(GameKind::Steam, "999", 4),
+        ];
+        let mut minutes = HashMap::new();
+        minutes.insert("3393110".to_string(), 3256);
+        assert!(assign_steam_playtime(&mut games, &minutes));
+        assert_eq!(games[0].playtime_seconds, 3256 * 60);
+        assert_eq!(games[1].playtime_seconds, 90);
+        assert_eq!(games[2].playtime_seconds, 4);
+        assert!(!assign_steam_playtime(&mut games, &minutes));
+    }
+
+    fn sample_vdf(app_id: &str, minutes: &str) -> String {
+        format!(
+            "\"UserLocalConfigStore\"\n{{\n\"Software\"\n{{\n\"Valve\"\n{{\n\"Steam\"\n{{\n\"apps\"\n{{\n\"{app_id}\"\n{{\n\"Playtime\" \"{minutes}\"\n}}\n}}\n}}\n}}\n}}\n}}\n"
+        )
+    }
+
+    fn sample_game(kind: GameKind, path: &str, playtime_seconds: u64) -> Game {
+        Game {
+            id: path.to_string(),
+            title: path.to_string(),
+            kind,
+            path: path.to_string(),
+            prefix: String::new(),
+            proton: String::new(),
+            umu_game_id: String::new(),
+            launch_arguments: String::new(),
+            game_arguments: String::new(),
+            pre_launch: String::new(),
+            gamemode: false,
+            mangohud: false,
+            gamescope: false,
+            hidden: false,
+            favorite: false,
+            categories: Vec::new(),
+            cover: String::new(),
+            banner: String::new(),
+            icon: String::new(),
+            logo: String::new(),
+            cover_mode: Default::default(),
+            banner_mode: Default::default(),
+            logo_mode: Default::default(),
+            genres: Vec::new(),
+            release_year: String::new(),
+            screenshots: Vec::new(),
+            trailers: Vec::new(),
+            trailers_checked: false,
+            playtime_seconds,
+            last_session_seconds: 0,
+            last_played: String::new(),
+            runtime: String::new(),
+        }
     }
 
     fn write_png(path: impl AsRef<std::path::Path>, width: u32, height: u32) {

@@ -13,7 +13,8 @@ use arcana::proton::{compatibility_dirs, list_proton_names, proton_name, system_
 use arcana::runtime::{self, FetchEvent, PrepareStop};
 
 use app_state::{
-    local_clock, now_stamp, string_model, touch_last_played, AppState, DetailLoader, VisualsAsync,
+    local_clock, note_session, string_model, touch_last_played, AppState, DetailLoader,
+    VisualsAsync,
 };
 
 mod app_state;
@@ -104,7 +105,9 @@ pub(crate) fn open_library() -> Result<(PathBuf, arcana::model::Library), String
     let library_path = paths::library_path();
     let artwork = paths::artwork_dir();
     let mut library = load_or_import(&library_path, &paths::faugus_games_json(), &artwork)?;
-    if arcana::wallpaper::upgrade_local_tiles(&mut library, &artwork) {
+    let tiles = arcana::wallpaper::upgrade_local_tiles(&mut library, &artwork);
+    let steam_time = arcana::steam_library::apply_steam_playtime(&mut library);
+    if tiles || steam_time {
         let _ = save_library(&library_path, &library);
     }
     Ok((library_path, library))
@@ -178,9 +181,7 @@ fn headless_launch(id: &str) -> Result<i32, String> {
     let status = spawned.child.wait().map_err(|error| error.to_string())?;
     let elapsed = started.elapsed().as_secs();
     if let Some(game) = library.games.iter_mut().find(|game| game.id == id) {
-        game.playtime_seconds += elapsed;
-        game.last_session_seconds = elapsed;
-        game.last_played = now_stamp();
+        note_session(game, elapsed);
     }
     save_library(&library_path, &library)?;
     Ok(status.code().unwrap_or(1))

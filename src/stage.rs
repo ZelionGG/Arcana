@@ -780,12 +780,18 @@ pub(crate) fn start_clock(
     let timer_state = state;
     let timer_ui = ui;
     let timer = slint::Timer::default();
+    let mut steam_playtime = arcana::steam_library::PlaytimeWatch::default();
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_secs(1),
         move || {
             if let Some(ui) = timer_ui.upgrade() {
-                sync_tick(&ui, &mut timer_state.lock().expect("library"));
+                let mut state = timer_state.lock().expect("library");
+                if steam_playtime.sync(&mut state.library) {
+                    let _ = save_library(&state.library_path, &state.library);
+                    sync_detail_meta(&ui, &state);
+                }
+                sync_tick(&ui, &mut state);
             }
         },
     );

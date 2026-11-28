@@ -26,7 +26,7 @@ Running Arcana also adds Arcana itself to the application menu.
 - Search the row by title with the magnifying glass, or with S. Hidden games stay out of the results.
 - Mark a game as a favorite with the heart next to Options. A hidden favorite stays out of Favorites until you show the game again.
 - Play a game. Stop it, and confirm before it actually stops. Cancel a launch while the launch screen is up.
-- See the current session, the total playtime, the last time you played, the release year, and the genres.
+- See the current session, the total playtime, the last time you played, the release year, and the genres. For a Steam game, the total is the playtime Steam keeps on this machine.
 - Switch the window to fullscreen.
 - Add a Windows executable and give it a title.
 - Launch a Steam game through Steam.

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use slint::{ModelRc, SharedString, VecModel};
 
 use arcana::launch::ToolPaths;
-use arcana::model::{AppSettings, ArtMode, LibraryFilter};
+use arcana::model::{AppSettings, ArtMode, Game, GameKind, LibraryFilter};
 use arcana::wallpaper::{ArtCandidate, CurrentArtPaths, PreparedArt, RawPixels};
 
 pub(crate) const NOTICE_PROTON: i32 = 1;
@@ -254,6 +254,14 @@ pub(crate) struct AppState {
     pub(crate) loader: Arc<DetailLoader>,
     pub(crate) vis_async: Arc<VisualsAsync>,
     pub(crate) visuals: Option<VisualsSession>,
+}
+
+pub(crate) fn note_session(game: &mut Game, elapsed: u64) {
+    if game.kind != GameKind::Steam {
+        game.playtime_seconds += elapsed;
+    }
+    game.last_session_seconds = elapsed;
+    game.last_played = now_stamp();
 }
 
 pub(crate) fn touch_last_played(library: &mut arcana::model::Library, id: &str) {

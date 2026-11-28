@@ -567,9 +567,7 @@ fn watch_game(
                 if !session.cancelled {
                     let elapsed = session.started.elapsed().as_secs();
                     if let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) {
-                        game.playtime_seconds += elapsed;
-                        game.last_session_seconds = elapsed;
-                        game.last_played = now_stamp();
+                        note_session(game, elapsed);
                     }
                     let _ = save_library(&app.library_path, &app.library);
                 }
