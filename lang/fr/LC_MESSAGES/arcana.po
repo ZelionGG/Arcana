@@ -52,9 +52,6 @@ msgstr "Options"
 msgid "Move"
 msgstr "Déplacer"
 
-msgid "Enter"
-msgstr "Entrée"
-
 msgid "Esc"
 msgstr "Échap"
 

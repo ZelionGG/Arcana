@@ -918,20 +918,6 @@ export component MainWindow inherits Window {
     property <length> target-shots-lift: root.has-shots ? (root.shot-h + 64px) : 72px;
     property <length> smooth-shots-lift: root.target-shots-lift;
     property <length> stage-bottom: root.height - root.smooth-shots-lift;
-    property <bool> prev-panoramic: root.has-shots
-        && root.prev-hero.width > 0
-        && root.prev-hero.height > 0
-        && root.prev-hero.width * 10 > root.prev-hero.height * 24;
-    property <length> prev-hero-h: root.prev-panoramic
-        ? clamp(root.shots-y + root.shot-h * 0.78, root.height * 0.88, root.height)
-        : root.height;
-    property <bool> curr-panoramic: root.has-shots
-        && root.current-hero.width > 0
-        && root.current-hero.height > 0
-        && root.current-hero.width * 10 > root.current-hero.height * 24;
-    property <length> curr-hero-h: root.curr-panoramic
-        ? clamp(root.shots-y + root.shot-h * 0.78, root.height * 0.88, root.height)
-        : root.height;
     out property <float> launch-t: root.mode == 6 ? 1.0 : 0.0;
     out property <float> shot-t: root.mode == 3 ? 1.0 : 0.0;
     property <float> panel-t: (root.mode == 1 || root.mode == 2 || root.mode == 5) ? 1.0 : 0.0;
@@ -1330,9 +1316,9 @@ export component MainWindow inherits Window {
 
         Rectangle {
             x: -parent.width * 0.02 * root.launch-t;
-            y: -root.prev-hero-h * 0.02 * root.launch-t;
+            y: -parent.height * 0.02 * root.launch-t;
             width: parent.width * (1.0 + 0.04 * root.launch-t);
-            height: root.prev-hero-h * (1.0 + 0.04 * root.launch-t);
+            height: parent.height * (1.0 + 0.04 * root.launch-t);
 
             Image {
                 source: root.prev-hero;
@@ -1340,14 +1326,6 @@ export component MainWindow inherits Window {
                 height: 100%;
                 image-fit: cover;
                 image-rendering: smooth;
-            }
-
-            if root.prev-panoramic: Rectangle {
-                x: 0px;
-                y: parent.height * 0.74;
-                width: 100%;
-                height: parent.height * 0.26 + 2px;
-                background: @linear-gradient(180deg, #0f0f1000 0%, #0f0f1059 45%, #0f0f10d9 82%, #0f0f10 98%, #0f0f10 100%);
             }
         }
 
@@ -1369,9 +1347,9 @@ export component MainWindow inherits Window {
 
         Rectangle {
             x: -parent.width * 0.02 * root.launch-t;
-            y: -root.curr-hero-h * 0.02 * root.launch-t;
+            y: -parent.height * 0.02 * root.launch-t;
             width: parent.width * (1.0 + 0.04 * root.launch-t);
-            height: root.curr-hero-h * (1.0 + 0.04 * root.launch-t);
+            height: parent.height * (1.0 + 0.04 * root.launch-t);
 
             Image {
                 source: root.current-hero;
@@ -1379,14 +1357,6 @@ export component MainWindow inherits Window {
                 height: 100%;
                 image-fit: cover;
                 image-rendering: smooth;
-            }
-
-            if root.curr-panoramic: Rectangle {
-                x: 0px;
-                y: parent.height * 0.74;
-                width: 100%;
-                height: parent.height * 0.26 + 2px;
-                background: @linear-gradient(180deg, #0f0f1000 0%, #0f0f1059 45%, #0f0f10d9 82%, #0f0f10 98%, #0f0f10 100%);
             }
         }
 
@@ -2208,7 +2178,7 @@ export component MainWindow inherits Window {
         Keycap { label: "F"; }
         Text { text: @tr("Favorite"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
         Rectangle { width: 12px; }
-        Keycap { label: @tr("Enter"); }
+        Keycap { label: "↵"; }
         Text {
             text: root.current-running
                 ? (root.confirm-stop ? @tr("Confirm?") : @tr("Stop"))
