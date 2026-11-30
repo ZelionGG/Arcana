@@ -6,5 +6,7 @@ pub use plan::{
     stop_process_group, CommandPlan, LaunchDefaults, PrefixTool, SpawnedProcess, ToolPaths,
 };
 pub use running::{
-    is_umu_exe_running, kill_marked_processes, steam_game_is_running, steam_game_is_showing,
+    any_steam_game_running, is_umu_exe_running, kill_marked_processes, shutdown_steam,
+    steam_client_is_running, steam_game_is_running, steam_game_is_showing, steam_game_pids,
+    steam_session_is_running, steam_session_should_finish, stop_steam_game, STEAM_SESSION_POLL,
 };

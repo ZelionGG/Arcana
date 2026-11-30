@@ -277,6 +277,7 @@ pub(crate) struct AppState {
     pub(crate) selected: usize,
     pub(crate) visible_ids: Vec<String>,
     pub(crate) live: HashMap<String, LiveSession>,
+    pub(crate) steam_client: Option<u32>,
     pub(crate) launching: Option<LaunchOverlay>,
     pub(crate) confirm_stop_for: Option<(String, Instant)>,
     pub(crate) protons: Vec<String>,

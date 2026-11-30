@@ -29,6 +29,7 @@ export component SettingsScreen inherits Rectangle {
     in property <color> secondary;
     in-out property <bool> set-autostart;
     in-out property <bool> set-close-launch;
+    in-out property <bool> set-quit-steam;
     in-out property <string> set-env;
     in-out property <bool> set-gamemode;
     in-out property <bool> set-gamepad;
@@ -175,6 +176,13 @@ export component SettingsScreen inherits Rectangle {
                                 spacing: 0px;
                                 ToggleRow { label: @tr("Gamepad navigation"); checked <=> root.set-gamepad; }
                                 ToggleRow { label: @tr("Hide when a game starts"); checked <=> root.set-close-launch; }
+                                ToggleRow { label: @tr("Quit Steam when a game closes"); checked <=> root.set-quit-steam; }
+                                Text {
+                                    text: @tr("Only the Steam client Arcana opened, and only once no Steam game is still running.");
+                                    color: root.muted;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
                                 ToggleRow { label: @tr("System tray"); checked <=> root.set-tray; }
                                 if root.set-tray: ToggleRow { label: @tr("Start minimized"); checked <=> root.set-minimized; }
                                 ToggleRow { label: @tr("Start with the session"); checked <=> root.set-autostart; }

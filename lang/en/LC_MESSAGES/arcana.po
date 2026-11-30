@@ -385,6 +385,12 @@ msgstr "Gamepad navigation"
 msgid "Hide when a game starts"
 msgstr "Hide when a game starts"
 
+msgid "Quit Steam when a game closes"
+msgstr "Quit Steam when a game closes"
+
+msgid "Only the Steam client Arcana opened, and only once no Steam game is still running."
+msgstr "Only the Steam client Arcana opened, and only once no Steam game is still running."
+
 msgid "System tray"
 msgstr "System tray"
 

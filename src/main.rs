@@ -1,12 +1,16 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use slint::ComponentHandle;
 
 use arcana::import::{self, load_or_import, save_library};
-use arcana::launch::{plan_game_with, spawn, LaunchDefaults, ToolPaths};
+use arcana::launch::{
+    any_steam_game_running, plan_game_with, shutdown_steam, spawn, steam_client_is_running,
+    steam_session_is_running, steam_session_should_finish, LaunchDefaults, ToolPaths,
+    STEAM_SESSION_POLL,
+};
 use arcana::model::{category_names, AppSettings, GameKind, LibraryFilter};
 use arcana::paths::{self, which};
 use arcana::proton::{compatibility_dirs, list_proton_names, proton_name, system_proton};
@@ -183,13 +187,51 @@ fn headless_launch(id: &str) -> Result<i32, String> {
     }
     let started = Instant::now();
     let mut spawned = spawn(&plan)?;
-    let status = spawned.child.wait().map_err(|error| error.to_string())?;
+    let code = if game.kind == GameKind::Steam {
+        let adopt = !steam_client_is_running();
+        wait_steam_session(&game.path, &mut spawned.child);
+        let still_ours = adopt && spawned.child.try_wait().ok().flatten().is_none();
+        if still_ours && settings.quit_steam_on_close && !any_steam_game_running() {
+            shutdown_steam(&tools.steam);
+        }
+        0
+    } else {
+        spawned
+            .child
+            .wait()
+            .map_err(|error| error.to_string())?
+            .code()
+            .unwrap_or(1)
+    };
     let elapsed = started.elapsed().as_secs();
     if let Some(game) = library.games.iter_mut().find(|game| game.id == id) {
         note_session(game, elapsed);
     }
     save_library(&library_path, &library)?;
-    Ok(status.code().unwrap_or(1))
+    Ok(code)
+}
+
+fn wait_steam_session(app_id: &str, child: &mut std::process::Child) {
+    let started = Instant::now();
+    let mut seen = false;
+    let mut absent_since: Option<Instant> = None;
+    loop {
+        let _ = child.try_wait();
+        let running = steam_session_is_running(app_id);
+        if running {
+            seen = true;
+            absent_since = None;
+        } else if seen {
+            absent_since.get_or_insert_with(Instant::now);
+        }
+        let absent_for = absent_since
+            .map(|since| since.elapsed())
+            .unwrap_or(Duration::ZERO);
+        if steam_session_should_finish(seen, running, absent_for, started.elapsed()) {
+            return;
+        }
+        std::thread::sleep(STEAM_SESSION_POLL);
+    }
 }
 
 fn prepare_error(stop: PrepareStop, name: &str) -> String {
@@ -271,6 +313,7 @@ fn run_ui(hidden: bool) -> Result<(), String> {
         selected: 0,
         visible_ids: Vec::new(),
         live: HashMap::new(),
+        steam_client: None,
         launching: None,
         confirm_stop_for: None,
         protons: protons.clone(),

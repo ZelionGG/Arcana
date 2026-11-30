@@ -29,7 +29,7 @@ Running Arcana also adds Arcana itself to the application menu.
 - See the current session, the total playtime, the last time you played, the release year, and the genres. For a Steam game, the total is the playtime Steam keeps on this machine.
 - Switch the window to fullscreen.
 - Add a Windows executable and give it a title. Leaving the title empty uses the file name.
-- Launch a Steam game through Steam.
+- Launch a Steam game through Steam. When that game closes, Arcana quits the Steam client it opened, once no Steam game is still running. A Steam client you opened yourself stays open. This is on unless you turn it off in Settings.
 - For a game that is not from Steam, choose a Proton build, set launch arguments, and set a command to run before launch.
 - For a Windows game, change the executable and the prefix folder from Options. The previous prefix folder stays on disk.
 - Rename a game from Options. The id, the prefix folder, and the shortcut file name stay the same.

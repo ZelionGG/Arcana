@@ -129,6 +129,8 @@ pub struct AppSettings {
     pub gamepad_navigation: bool,
     #[serde(default)]
     pub auto_close_on_launch: bool,
+    #[serde(default = "default_true")]
+    pub quit_steam_on_close: bool,
     #[serde(default)]
     pub system_tray: bool,
     #[serde(default)]
@@ -177,6 +179,7 @@ impl Default for AppSettings {
             language: String::new(),
             gamepad_navigation: true,
             auto_close_on_launch: false,
+            quit_steam_on_close: true,
             system_tray: false,
             start_minimized: false,
             autostart: false,

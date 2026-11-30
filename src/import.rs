@@ -754,6 +754,7 @@ mod tests {
         let legacy = load_settings(&path);
         assert!(legacy.umu_auto_update);
         assert!(legacy.gamepad_navigation);
+        assert!(legacy.quit_steam_on_close);
         assert_eq!(legacy.default_proton, crate::DEFAULT_PROTON);
         assert!(!legacy.wayland_driver);
         let _ = fs::remove_dir_all(&root);

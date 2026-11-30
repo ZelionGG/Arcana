@@ -6,8 +6,10 @@ use slint::ComponentHandle;
 
 use arcana::import::save_library;
 use arcana::launch::{
-    is_umu_exe_running, kill_marked_processes, plan_game_with, spawn, steam_game_is_showing,
-    stop_process_group,
+    any_steam_game_running, is_umu_exe_running, kill_marked_processes, plan_game_with,
+    shutdown_steam, spawn, steam_client_is_running, steam_game_is_running, steam_game_is_showing,
+    steam_session_is_running, steam_session_should_finish, stop_process_group, stop_steam_game,
+    STEAM_SESSION_POLL,
 };
 use arcana::model::GameKind;
 
@@ -150,7 +152,10 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let stop_action = {
         let mut app = state.lock().expect("library");
         if let Some(session) = app.live.get(&id) {
-            let targets = (session.pgid, session.pre_pgid);
+            let steam_app = app.library.games.iter().find(|game| game.id == id).and_then(
+                |game| (game.kind == GameKind::Steam).then(|| game.path.clone()),
+            );
+            let targets = (session.pgid, session.pre_pgid, steam_app);
             let already_armed = app
                 .confirm_stop_for
                 .as_ref()
@@ -171,10 +176,14 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
 
     if let Some(action) = stop_action {
         match action {
-            Some((pgid, pre_pgid)) => {
+            Some((pgid, pre_pgid, steam_app)) => {
                 window.set_confirm_stop(false);
-                stop_process_group(pgid, pre_pgid);
-                kill_marked_processes(&id);
+                if let Some(app_id) = steam_app {
+                    stop_steam_game(&app_id);
+                } else {
+                    stop_process_group(pgid, pre_pgid);
+                    kill_marked_processes(&id);
+                }
             }
             None => {
                 window.set_confirm_stop(true);
@@ -389,7 +398,23 @@ fn begin_launch(
                 let _ = sync_detail_meta(&window, &app);
             }
             spawn_launch_watcher(overlay, ui.clone(), state.clone());
-            if tracks {
+            if tracks && is_steam {
+                let app_id = game.path.clone();
+                let adopt = !steam_client_is_running();
+                let pid = spawned.child.id();
+                if adopt {
+                    state.lock().expect("library").steam_client = Some(pid);
+                }
+                let state_reap = state.clone();
+                std::thread::spawn(move || {
+                    let _ = spawned.child.wait();
+                    let mut app = state_reap.lock().expect("library");
+                    if app.steam_client == Some(pid) {
+                        app.steam_client = None;
+                    }
+                });
+                watch_steam_game(app_id, id, ui.clone(), state.clone());
+            } else if tracks {
                 watch_game(spawned.child, id, ui.clone(), state.clone());
             } else {
                 std::thread::spawn(move || {
@@ -420,6 +445,7 @@ fn cancel_launch(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
         };
         let mut kill_targets = None;
         let mut restore_last = None;
+        let steam_app = overlay.is_steam.then(|| overlay.exe_path.clone());
         if let Some(session) = app.live.get_mut(&overlay.id) {
             session.cancelled = true;
             kill_targets = Some((session.pgid, session.pre_pgid));
@@ -431,16 +457,20 @@ fn cancel_launch(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
             }
             let _ = save_library(&app.library_path, &app.library);
         }
-        Some((overlay.id, kill_targets))
+        Some((overlay.id, steam_app, kill_targets))
     };
 
-    let Some((id, kill_targets)) = taken else {
+    let Some((id, steam_app, kill_targets)) = taken else {
         return;
     };
-    if let Some((pgid, pre_pgid)) = kill_targets {
-        stop_process_group(pgid, pre_pgid);
+    if let Some(app_id) = steam_app {
+        stop_steam_game(&app_id);
+    } else {
+        if let Some((pgid, pre_pgid)) = kill_targets {
+            stop_process_group(pgid, pre_pgid);
+        }
+        kill_marked_processes(&id);
     }
-    kill_marked_processes(&id);
     if let Some(window) = ui.upgrade() {
         if window.get_mode() == MODE_LAUNCHING {
             window.set_mode(MODE_SHELF);
@@ -540,55 +570,125 @@ fn watch_game(
 ) {
     std::thread::spawn(move || {
         let _ = child.wait();
-        let _ = slint::invoke_from_event_loop(move || {
-            let mut close_launch_screen = false;
-            {
-                let mut app = state.lock().expect("library");
-                if app
-                    .confirm_stop_for
-                    .as_ref()
-                    .map(|(cid, _)| cid == &id)
-                    .unwrap_or(false)
-                {
-                    app.confirm_stop_for = None;
-                }
-                if app
-                    .launching
-                    .as_ref()
-                    .map(|cur| cur.id == id && !cur.is_steam)
-                    .unwrap_or(false)
-                {
-                    app.launching = None;
-                    close_launch_screen = true;
-                }
-                let Some(session) = app.live.remove(&id) else {
-                    return;
-                };
-                if !session.cancelled {
-                    let elapsed = session.started.elapsed().as_secs();
-                    if let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) {
-                        note_session(game, elapsed);
-                    }
-                    let _ = save_library(&app.library_path, &app.library);
-                }
-                let quit_after = app.settings.auto_close_on_launch
-                    && !app.settings.system_tray
-                    && app.live.is_empty();
-                if quit_after {
-                    let _ = slint::quit_event_loop();
-                }
-            }
-            if let Some(window) = ui.upgrade() {
-                window.set_confirm_stop(false);
-                if close_launch_screen && window.get_mode() == MODE_LAUNCHING {
-                    window.set_mode(MODE_SHELF);
-                }
-                let app = state.lock().expect("library");
-                refresh_card_running(&window, &app, &id);
-                let _ = sync_detail_meta(&window, &app);
-            }
-        });
+        finish_session(id, ui, state);
     });
+}
+
+fn watch_steam_game(
+    app_id: String,
+    id: String,
+    ui: slint::Weak<MainWindow>,
+    state: Arc<Mutex<AppState>>,
+) {
+    std::thread::spawn(move || {
+        let started = Instant::now();
+        let mut seen = false;
+        let mut absent_since: Option<Instant> = None;
+        loop {
+            std::thread::sleep(STEAM_SESSION_POLL);
+            let stop = {
+                let app = state.lock().expect("library");
+                match app.live.get(&id) {
+                    None => return,
+                    Some(session) => session.cancelled,
+                }
+            };
+            if stop {
+                if steam_game_is_running(&app_id) {
+                    continue;
+                }
+                finish_session(id, ui, state);
+                return;
+            }
+            let running = steam_session_is_running(&app_id);
+            if running {
+                seen = true;
+                absent_since = None;
+            } else if seen {
+                absent_since.get_or_insert_with(Instant::now);
+            }
+            let absent_for = absent_since
+                .map(|since| since.elapsed())
+                .unwrap_or_default();
+            if steam_session_should_finish(seen, running, absent_for, started.elapsed()) {
+                finish_session(id, ui, state);
+                return;
+            }
+        }
+    });
+}
+
+fn finish_session(id: String, ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
+    let _ = slint::invoke_from_event_loop(move || {
+        let mut close_launch_screen = false;
+        let steam_shutdown = {
+            let mut app = state.lock().expect("library");
+            if app
+                .confirm_stop_for
+                .as_ref()
+                .map(|(cid, _)| cid == &id)
+                .unwrap_or(false)
+            {
+                app.confirm_stop_for = None;
+            }
+            if app
+                .launching
+                .as_ref()
+                .map(|cur| cur.id == id)
+                .unwrap_or(false)
+            {
+                app.launching = None;
+                close_launch_screen = true;
+            }
+            let Some(session) = app.live.remove(&id) else {
+                return;
+            };
+            if !session.cancelled {
+                let elapsed = session.started.elapsed().as_secs();
+                if let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) {
+                    note_session(game, elapsed);
+                }
+                let _ = save_library(&app.library_path, &app.library);
+            }
+            let shutdown = owned_steam_shutdown(&mut app);
+            let quit_after = app.settings.auto_close_on_launch
+                && !app.settings.system_tray
+                && app.live.is_empty();
+            if quit_after {
+                let _ = slint::quit_event_loop();
+            }
+            shutdown
+        };
+        if let Some(steam) = steam_shutdown {
+            shutdown_steam(&steam);
+        }
+        if let Some(window) = ui.upgrade() {
+            window.set_confirm_stop(false);
+            if close_launch_screen && window.get_mode() == MODE_LAUNCHING {
+                window.set_mode(MODE_SHELF);
+            }
+            let app = state.lock().expect("library");
+            refresh_card_running(&window, &app, &id);
+            let _ = sync_detail_meta(&window, &app);
+        }
+    });
+}
+
+fn owned_steam_shutdown(app: &mut AppState) -> Option<std::path::PathBuf> {
+    if !app.settings.quit_steam_on_close || app.steam_client.is_none() {
+        return None;
+    }
+    let steam_left = app.live.keys().any(|id| {
+        app.library
+            .games
+            .iter()
+            .any(|game| game.id == *id && game.kind == GameKind::Steam)
+    });
+    if steam_left || any_steam_game_running() {
+        return None;
+    }
+    app.steam_client = None;
+    Some(app.tools.steam.clone())
 }
 
 pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {

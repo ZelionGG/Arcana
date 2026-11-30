@@ -1,6 +1,30 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
+
+pub const STEAM_SESSION_POLL: Duration = Duration::from_millis(300);
+const STEAM_GAME_GONE_FOR: Duration = Duration::from_secs(2);
+const STEAM_GAME_NEVER_SEEN: Duration = Duration::from_secs(600);
+
+/// A Steam session ends when the game process has been seen and then stayed
+/// gone, or when that process never appeared before the launch wait elapsed.
+/// The Steam client staying open does not keep the session running.
+pub fn steam_session_should_finish(
+    seen_game: bool,
+    game_running: bool,
+    absent_for: Duration,
+    waited: Duration,
+) -> bool {
+    if game_running {
+        return false;
+    }
+    if seen_game {
+        absent_for >= STEAM_GAME_GONE_FOR
+    } else {
+        waited >= STEAM_GAME_NEVER_SEEN
+    }
+}
 
 const WINE_SYSTEM_EXES: &[&str] = &[
     "wineboot.exe",
@@ -59,22 +83,154 @@ pub fn kill_marked_processes(game_id: &str) {
     }
 }
 
+/// True when Steam's pid file points at a live `steam` process.
+/// `~/.steam/steam.pipe` stays on disk after the client exits, so the fifo
+/// cannot say whether a client is actually running.
+pub fn steam_client_is_running() -> bool {
+    steam_pid_is_live(&crate::paths::home_dir().join(".steam/steam.pid"))
+}
+
+fn steam_pid_is_live(pid_file: &Path) -> bool {
+    let Ok(text) = fs::read_to_string(pid_file) else {
+        return false;
+    };
+    let Ok(pid) = text.trim().parse::<i32>() else {
+        return false;
+    };
+    process_comm_is(pid, "steam") || process_comm_is(pid, "steam.sh")
+}
+
+fn process_comm_is(pid: i32, expected: &str) -> bool {
+    if pid <= 1 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        let Ok(comm) = fs::read_to_string(format!("/proc/{pid}/comm")) else {
+            return false;
+        };
+        return comm.trim() == expected;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = expected;
+        false
+    }
+}
+
 pub fn steam_game_is_running(app_id: &str) -> bool {
+    !steam_game_pids(app_id).is_empty()
+}
+
+/// The game process can vanish for a few seconds while Proton hands off from a
+/// launcher exe to the real one. Steam's `reaper SteamLaunch AppId=<id>` stays
+/// up for that whole launch and exits with the game. The Steam client does not
+/// carry that command line, so a client left open does not keep the session.
+pub fn steam_session_is_running(app_id: &str) -> bool {
+    steam_game_is_running(app_id) || steam_launch_is_alive(app_id)
+}
+
+fn steam_launch_is_alive(app_id: &str) -> bool {
     #[cfg(unix)]
     {
         if !app_id.bytes().all(|byte| byte.is_ascii_digit()) || app_id.is_empty() {
             return false;
         }
-        let tokens = [
-            format!("SteamAppId={app_id}"),
-            format!("SteamGameId={app_id}"),
-            format!("STEAM_COMPAT_APP_ID={app_id}"),
-        ];
         let Ok(entries) = fs::read_dir("/proc") else {
             return false;
         };
         for entry in entries.flatten() {
-            if proc_pid(&entry.file_name()).is_none() {
+            let Some(pid) = proc_pid(&entry.file_name()) else {
+                continue;
+            };
+            if pid <= 1 {
+                continue;
+            }
+            let Ok(cmdline) = fs::read(entry.path().join("cmdline")) else {
+                continue;
+            };
+            if cmdline_mentions_steam_launch(&cmdline, app_id) {
+                return true;
+            }
+        }
+        false
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = app_id;
+        false
+    }
+}
+
+pub fn any_steam_game_running() -> bool {
+    !steam_games().is_empty()
+}
+
+pub fn steam_game_pids(app_id: &str) -> Vec<i32> {
+    if !app_id.bytes().all(|byte| byte.is_ascii_digit()) || app_id.is_empty() {
+        return Vec::new();
+    }
+    steam_games()
+        .into_iter()
+        .filter(|(_, id)| id == app_id)
+        .map(|(pid, _)| pid)
+        .collect()
+}
+
+pub fn stop_steam_game(app_id: &str) {
+    #[cfg(unix)]
+    {
+        let pids: Vec<i32> = steam_game_pids(app_id).into_iter().filter(|pid| *pid > 1).collect();
+        if pids.is_empty() {
+            return;
+        }
+        for &pid in &pids {
+            unsafe {
+                let _ = libc::kill(pid, libc::SIGTERM);
+            }
+        }
+        std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_millis(1500);
+            while Instant::now() < deadline {
+                let any_alive = pids.iter().any(|&pid| unsafe { libc::kill(pid, 0) == 0 });
+                if !any_alive {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            for &pid in &pids {
+                unsafe {
+                    let _ = libc::kill(pid, libc::SIGKILL);
+                }
+            }
+        });
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = app_id;
+    }
+}
+
+pub fn shutdown_steam(steam: &Path) {
+    if let Ok(mut child) = Command::new(steam).arg("-shutdown").spawn() {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+}
+
+fn steam_games() -> Vec<(i32, String)> {
+    #[cfg(unix)]
+    {
+        let Ok(entries) = fs::read_dir("/proc") else {
+            return Vec::new();
+        };
+        let mut games = Vec::new();
+        for entry in entries.flatten() {
+            let Some(pid) = proc_pid(&entry.file_name()) else {
+                continue;
+            };
+            if pid <= 1 {
                 continue;
             }
             let pid_dir = entry.path();
@@ -96,26 +252,39 @@ pub fn steam_game_is_running(app_id: &str) -> bool {
             if environ_is_shader_job(&environ) {
                 continue;
             }
-            let has_app = tokens
-                .iter()
-                .any(|token| environ_has_marker(&environ, token.as_bytes()));
-            if !has_app {
+            let Some(app_id) = steam_app_id(&environ) else {
                 continue;
-            }
+            };
             // Shader pre-caching also runs a Proton .exe with this app id, from the
             // shared compatdata/0 prefix, before Steam's real `SteamLaunch` line.
-            if !process_has_steam_launch(&pid_dir, app_id) {
+            if !process_has_steam_launch(&pid_dir, &app_id) {
                 continue;
             }
-            return true;
+            games.push((pid, app_id));
         }
-        false
+        games
     }
     #[cfg(not(unix))]
     {
-        let _ = app_id;
-        false
+        Vec::new()
     }
+}
+
+fn steam_app_id(environ: &[u8]) -> Option<String> {
+    for key in ["SteamAppId=", "SteamGameId=", "STEAM_COMPAT_APP_ID="] {
+        for entry in environ.split(|&byte| byte == 0) {
+            let Ok(text) = std::str::from_utf8(entry) else {
+                continue;
+            };
+            let Some(id) = text.strip_prefix(key) else {
+                continue;
+            };
+            if !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Some(id.to_string());
+            }
+        }
+    }
+    None
 }
 
 pub fn steam_game_is_showing(app_id: &str) -> bool {
@@ -735,6 +904,134 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
         ));
     }
 
+    #[test]
+    fn steam_session_ends_when_the_game_stays_gone_not_when_steam_stays_up() {
+        let gone_for = Duration::from_secs(2);
+        let launch_wait = Duration::from_secs(600);
+        assert!(!steam_session_should_finish(
+            true,
+            true,
+            gone_for,
+            launch_wait,
+        ));
+        assert!(!steam_session_should_finish(
+            true,
+            false,
+            Duration::from_millis(1900),
+            Duration::from_secs(30),
+        ));
+        assert!(steam_session_should_finish(
+            true,
+            false,
+            gone_for,
+            Duration::from_secs(30),
+        ));
+        assert!(!steam_session_should_finish(
+            false,
+            false,
+            Duration::ZERO,
+            Duration::from_secs(599),
+        ));
+        assert!(steam_session_should_finish(
+            false,
+            false,
+            Duration::ZERO,
+            launch_wait,
+        ));
+        assert!(!steam_session_should_finish(
+            false,
+            true,
+            Duration::ZERO,
+            launch_wait,
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_live_steam_game_is_still_running_until_that_process_is_gone() {
+        let game = spawn_steam_launch("13370");
+        let _keep_game = KillChild(game.id());
+        assert!(
+            wait_until(Duration::from_secs(2), || {
+                !steam_game_pids("13370").is_empty()
+            }),
+            "the game process was not visible"
+        );
+        assert!(any_steam_game_running());
+        assert!(steam_game_pids("1337").is_empty());
+        assert!(steam_game_is_running("13370"));
+        assert!(steam_session_is_running("13370"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn steam_launch_reaper_keeps_the_session_without_counting_as_the_game() {
+        let reaper = spawn_steam_reaper("13371");
+        let _keep = KillChild(reaper.id());
+        assert!(
+            wait_until(Duration::from_secs(2), || steam_launch_is_alive("13371")),
+            "the SteamLaunch reaper was not visible"
+        );
+        assert!(
+            !steam_game_is_running("13371"),
+            "the reaper is not the game process"
+        );
+        assert!(steam_session_is_running("13371"));
+        assert!(!steam_launch_is_alive("133710"));
+        assert!(!steam_session_is_running("133710"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_leftover_steam_pipe_does_not_count_as_a_running_client() {
+        let dir = std::env::temp_dir().join(format!(
+            "arcana-steam-pid-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let pid_file = dir.join("steam.pid");
+        assert!(!steam_pid_is_live(dir.join("missing.pid").as_path()));
+
+        fs::write(&pid_file, "1\n").expect("pid file");
+        assert!(!steam_pid_is_live(&pid_file));
+
+        let other = Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("spawn sleep");
+        let _keep_other = KillChild(other.id());
+        fs::write(&pid_file, format!("{}\n", other.id())).expect("pid file");
+        assert!(
+            !steam_pid_is_live(&pid_file),
+            "a live process that is not steam must not count"
+        );
+
+        let bin = dir.join("steam");
+        fs::copy("/bin/sleep", &bin)
+            .or_else(|_| fs::copy("/usr/bin/sleep", &bin))
+            .expect("copy sleep as steam");
+        let mut steam = Command::new(&bin);
+        steam.process_group(0).arg("30");
+        let mut steam = steam.spawn().expect("spawn steam comm");
+        let _keep_steam = KillChild(steam.id());
+        fs::write(&pid_file, format!("{}\n", steam.id())).expect("pid file");
+        assert!(
+            wait_until(Duration::from_secs(2), || steam_pid_is_live(&pid_file)),
+            "a live steam pid was not recognized"
+        );
+
+        unsafe {
+            libc::kill(steam.id() as i32, libc::SIGKILL);
+        }
+        let _ = steam.wait();
+        assert!(!steam_pid_is_live(&pid_file));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[cfg(unix)]
     #[test]
     fn steam_game_is_running_sees_only_that_app() {
@@ -781,6 +1078,15 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
             script,
         ]);
         cmd.spawn().expect("spawn steam launch")
+    }
+
+    #[cfg(unix)]
+    fn spawn_steam_reaper(app_id: &str) -> std::process::Child {
+        let app_arg = format!("AppId={app_id}");
+        let mut cmd = Command::new("python3");
+        cmd.process_group(0)
+            .args(["-c", "import time; time.sleep(40)", "SteamLaunch", &app_arg]);
+        cmd.spawn().expect("spawn steam reaper")
     }
 
     #[cfg(unix)]

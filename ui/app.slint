@@ -739,6 +739,7 @@ export component MainWindow inherits Window {
     in-out property <int> set-language: 0;
     in-out property <bool> set-gamepad: true;
     in-out property <bool> set-close-launch: false;
+    in-out property <bool> set-quit-steam: true;
     in-out property <bool> set-tray: false;
     in-out property <bool> set-minimized: false;
     in-out property <bool> set-autostart: false;
@@ -2684,6 +2685,7 @@ export component MainWindow inherits Window {
         secondary: root.secondary;
         set-autostart <=> root.set-autostart;
         set-close-launch <=> root.set-close-launch;
+        set-quit-steam <=> root.set-quit-steam;
         set-env <=> root.set-env;
         set-gamemode <=> root.set-gamemode;
         set-gamepad <=> root.set-gamepad;

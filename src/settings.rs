@@ -60,6 +60,7 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     });
     ui.set_set_gamepad(settings.gamepad_navigation);
     ui.set_set_close_launch(settings.auto_close_on_launch);
+    ui.set_set_quit_steam(settings.quit_steam_on_close);
     ui.set_set_tray(settings.system_tray);
     ui.set_set_minimized(settings.start_minimized);
     ui.set_set_autostart(settings.autostart);
@@ -69,7 +70,6 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.set_mode(MODE_SETTINGS);
     ui.set_notice(0);
 }
-
 
 fn draft_settings(window: &MainWindow, state: &Arc<Mutex<AppState>>) -> AppSettings {
     let gpu_index = window.get_set_gpu_index().max(0) as usize;
@@ -108,6 +108,7 @@ fn draft_settings(window: &MainWindow, state: &Arc<Mutex<AppState>>) -> AppSetti
         language: language.to_string(),
         gamepad_navigation: window.get_set_gamepad(),
         auto_close_on_launch: window.get_set_close_launch(),
+        quit_steam_on_close: window.get_set_quit_steam(),
         system_tray: window.get_set_tray(),
         start_minimized: window.get_set_minimized() && window.get_set_tray(),
         autostart: window.get_set_autostart(),
@@ -117,7 +118,6 @@ fn draft_settings(window: &MainWindow, state: &Arc<Mutex<AppState>>) -> AppSetti
         preview_quality: app.settings.preview_quality,
     }
 }
-
 
 pub(crate) fn save_settings_panel(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let Some(window) = ui.upgrade() else {
@@ -143,7 +143,6 @@ pub(crate) fn save_settings_panel(ui: &slint::Weak<MainWindow>, state: &Arc<Mute
     window.set_mode(MODE_SHELF);
 }
 
-
 pub(crate) fn format_bytes(bytes: u64) -> String {
     if bytes < 1024 {
         format!("{bytes} B")
@@ -153,7 +152,6 @@ pub(crate) fn format_bytes(bytes: u64) -> String {
         format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
     }
 }
-
 
 fn default_game(settings: &AppSettings, path: &str, arguments: &str) -> arcana::model::Game {
     let prefix = paths::effective_prefix_root(&settings.default_prefix).join("default");
@@ -193,8 +191,11 @@ fn default_game(settings: &AppSettings, path: &str, arguments: &str) -> arcana::
     }
 }
 
-
-pub(crate) fn run_default_tool(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, tool: PrefixTool) {
+pub(crate) fn run_default_tool(
+    ui: &slint::Weak<MainWindow>,
+    state: &Arc<Mutex<AppState>>,
+    tool: PrefixTool,
+) {
     let Some(window) = ui.upgrade() else {
         return;
     };
@@ -243,7 +244,6 @@ pub(crate) fn run_default_tool(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<A
     );
 }
 
-
 pub(crate) fn launch_windows_file(path: &std::path::Path) -> Result<(), String> {
     let settings = import::load_settings(&paths::settings_path());
     let (library_path, mut library) = crate::open_library()?;
@@ -259,13 +259,12 @@ pub(crate) fn launch_windows_file(path: &std::path::Path) -> Result<(), String> 
         &cancel,
         crate::report_fetch,
     )
-        .map_err(|stop| crate::prepare_error(stop, &name))?;
+    .map_err(|stop| crate::prepare_error(stop, &name))?;
     let mut tools = crate::discover_tools();
     tools.umu = prepared.umu;
     run_default_file(&settings, &tools, &mut library, path, &prepared.proton)?;
     import::save_library(&library_path, &library)
 }
-
 
 fn run_default_file(
     settings: &AppSettings,
@@ -304,7 +303,6 @@ fn run_default_file(
     Ok(())
 }
 
-
 fn adopt_shortcut(
     library: &mut arcana::model::Library,
     settings: &AppSettings,
@@ -324,7 +322,6 @@ fn adopt_shortcut(
     library.games.push(game);
     Ok(())
 }
-
 
 pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let Some(window) = ui.upgrade() else {
@@ -391,7 +388,6 @@ pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &Arc<M
     );
 }
 
-
 pub(crate) fn show_fetch_fail(window: &MainWindow, fail: crate::fetch::FetchFail) {
     match fail {
         crate::fetch::FetchFail::Proton => window.set_notice(NOTICE_PROTON),
@@ -399,7 +395,6 @@ pub(crate) fn show_fetch_fail(window: &MainWindow, fail: crate::fetch::FetchFail
         crate::fetch::FetchFail::Cancelled => {}
     }
 }
-
 
 pub(crate) fn pick_prefix(ui: &MainWindow) {
     let current = ui.get_set_prefix().to_string();
@@ -446,5 +441,3 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         }
     });
 }
-
-
