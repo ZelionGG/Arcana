@@ -143,7 +143,9 @@ impl PreviewPlayer {
         let Some(running) = guard.as_ref() else {
             return;
         };
-        running.pipeline.set_property("volume", volume.clamp(0.0, 1.0));
+        running
+            .pipeline
+            .set_property("volume", volume.clamp(0.0, 1.0));
     }
 
     pub(crate) fn quality_menu(&self) -> Option<(Vec<String>, String)> {
@@ -152,7 +154,11 @@ impl PreviewPlayer {
         if running.variants.is_empty() {
             return None;
         }
-        let mut heights: Vec<u32> = running.variants.iter().map(|variant| variant.height).collect();
+        let mut heights: Vec<u32> = running
+            .variants
+            .iter()
+            .map(|variant| variant.height)
+            .collect();
         heights.sort_unstable_by(|a, b| b.cmp(a));
         heights.dedup();
         let labels = std::iter::once("Auto".to_string())
@@ -254,8 +260,8 @@ impl PreviewPlayer {
                     let Some(caps) = sample.caps() else {
                         return Err(gst::FlowError::Error);
                     };
-                    let info = gst_video::VideoInfo::from_caps(caps)
-                        .map_err(|_| gst::FlowError::Error)?;
+                    let info =
+                        gst_video::VideoInfo::from_caps(caps).map_err(|_| gst::FlowError::Error)?;
                     let frame = gst_video::VideoFrameRef::from_buffer_ref_readable(buffer, &info)
                         .map_err(|_| gst::FlowError::Error)?;
                     let Some(pixels) = rgb_pixels(&frame) else {

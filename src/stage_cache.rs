@@ -40,20 +40,16 @@ pub(crate) fn load_image(path: &str) -> (slint::Image, bool) {
     }
 }
 
-
 pub(crate) fn raw_to_slint_image(raw: RawPixels) -> slint::Image {
     SendPixelBuf::from_raw(raw).into_image()
 }
 
-
 pub(crate) type CachedCoverEntry = (slint::Image, bool, Option<IconAccent>);
-
 
 fn cached_entry_from_raw(raw: RawPixels) -> CachedCoverEntry {
     let accent = extract_icon_accent(&raw);
     (raw_to_slint_image(raw), true, accent)
 }
-
 
 pub(crate) fn invalidate_game_caches(game_id: &str, cover_paths: &[&str]) {
     COVER_CACHE.with(|cache| {
@@ -69,7 +65,6 @@ pub(crate) fn invalidate_game_caches(game_id: &str, cover_paths: &[&str]) {
     });
     crate::stage::clear_shown_hero();
 }
-
 
 pub(crate) fn preload_covers(games: &[Game], scale: f32) {
     let mut missing: Vec<String> = Vec::new();
@@ -129,7 +124,6 @@ pub(crate) fn preload_covers(games: &[Game], scale: f32) {
     });
 }
 
-
 pub(crate) fn cached_cover_with_accent(path: &str, scale: f32) -> CachedCoverEntry {
     if path.is_empty() {
         return (slint::Image::default(), false, None);
@@ -150,12 +144,10 @@ pub(crate) fn cached_cover_with_accent(path: &str, scale: f32) -> CachedCoverEnt
     entry
 }
 
-
 pub(crate) fn cached_cover(path: &str, scale: f32) -> (slint::Image, bool) {
     let (img, ok, _) = cached_cover_with_accent(path, scale);
     (img, ok)
 }
-
 
 pub(crate) fn detail_lru_get(fp: &AssetFingerprint, bucket: (u32, u32)) -> Option<CachedDetail> {
     DETAIL_LRU.with(|lru| {
@@ -169,7 +161,6 @@ pub(crate) fn detail_lru_get(fp: &AssetFingerprint, bucket: (u32, u32)) -> Optio
     })
 }
 
-
 pub(crate) fn detail_lru_contains(fp: &AssetFingerprint, bucket: (u32, u32)) -> bool {
     DETAIL_LRU.with(|lru| {
         lru.borrow()
@@ -177,7 +168,6 @@ pub(crate) fn detail_lru_contains(fp: &AssetFingerprint, bucket: (u32, u32)) -> 
             .any(|item| &item.fp == fp && item.bucket == bucket)
     })
 }
-
 
 pub(crate) fn detail_lru_put(entry: CachedDetail) {
     DETAIL_LRU.with(|lru| {
@@ -192,7 +182,6 @@ pub(crate) fn detail_lru_put(entry: CachedDetail) {
     });
 }
 
-
 pub(crate) fn fingerprint_of(game: &Game) -> AssetFingerprint {
     AssetFingerprint {
         id: game.id.clone(),
@@ -201,7 +190,6 @@ pub(crate) fn fingerprint_of(game: &Game) -> AssetFingerprint {
         shots: shot_row(game),
     }
 }
-
 
 pub(crate) fn decode_detail_assets(
     fp: AssetFingerprint,
@@ -253,7 +241,6 @@ pub(crate) fn decode_detail_assets(
     })
 }
 
-
 pub(crate) fn build_cached_detail(decoded: DecodedDetail) -> CachedDetail {
     let (hero, has_hero) = match decoded.hero {
         Some(buf) => (buf.into_image(), true),
@@ -285,11 +272,8 @@ pub(crate) fn build_cached_detail(decoded: DecodedDetail) -> CachedDetail {
     }
 }
 
-
 pub(crate) fn remember_cover(path: String, image: slint::Image, accent: Option<IconAccent>) {
     COVER_CACHE.with(|cache| {
         cache.borrow_mut().insert(path, (image, true, accent));
     });
 }
-
-

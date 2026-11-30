@@ -9,13 +9,12 @@ use crate::app_state::*;
 use crate::MainWindow;
 
 pub(crate) fn cancel_install(state: &Arc<Mutex<AppState>>) -> Option<i32> {
-    let slot = state.lock().expect("library").install.as_ref().map(|slot| {
-        (
-            slot.cancel.clone(),
-            slot.pgid.clone(),
-            slot.previous_mode,
-        )
-    });
+    let slot = state
+        .lock()
+        .expect("library")
+        .install
+        .as_ref()
+        .map(|slot| (slot.cancel.clone(), slot.pgid.clone(), slot.previous_mode));
     let Some((cancel, pgid, previous_mode)) = slot else {
         return None;
     };
@@ -24,7 +23,6 @@ pub(crate) fn cancel_install(state: &Arc<Mutex<AppState>>) -> Option<i32> {
     arcana::launch::stop_process_group(id, None);
     Some(previous_mode)
 }
-
 
 fn clear_install(state: &Arc<Mutex<AppState>>, cancel: &Arc<AtomicBool>) {
     let mut app = state.lock().expect("library");
@@ -37,8 +35,11 @@ fn clear_install(state: &Arc<Mutex<AppState>>, cancel: &Arc<AtomicBool>) {
     }
 }
 
-
-pub(crate) fn confirm_client(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, source: i32) {
+pub(crate) fn confirm_client(
+    ui: &slint::Weak<MainWindow>,
+    state: &Arc<Mutex<AppState>>,
+    source: i32,
+) {
     let Some(window) = ui.upgrade() else {
         return;
     };
@@ -101,32 +102,31 @@ pub(crate) fn confirm_client(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<App
         let ui_dl = ui_worker.clone();
         let label = client.title.to_string();
         let download = std::thread::spawn(move || {
-            let result =
-                arcana::stores::fetch_installer(client, &cancel_dl, |received, total| {
-                    *snap_dl.lock().expect("snap") = (received, total);
-                    if !reveal_dl.load(Ordering::Relaxed) {
+            let result = arcana::stores::fetch_installer(client, &cancel_dl, |received, total| {
+                *snap_dl.lock().expect("snap") = (received, total);
+                if !reveal_dl.load(Ordering::Relaxed) {
+                    return;
+                }
+                let reveal_ui = reveal_dl.clone();
+                let ui_paint = ui_dl.clone();
+                let label = label.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if !reveal_ui.load(Ordering::Relaxed) {
                         return;
                     }
-                    let reveal_ui = reveal_dl.clone();
-                    let ui_paint = ui_dl.clone();
-                    let label = label.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if !reveal_ui.load(Ordering::Relaxed) {
-                            return;
-                        }
-                        let Some(window) = ui_paint.upgrade() else {
-                            return;
-                        };
-                        crate::fetch::paint_transfer(
-                            &window,
-                            &arcana::runtime::FetchEvent::Download {
-                                label,
-                                received,
-                                total,
-                            },
-                        );
-                    });
+                    let Some(window) = ui_paint.upgrade() else {
+                        return;
+                    };
+                    crate::fetch::paint_transfer(
+                        &window,
+                        &arcana::runtime::FetchEvent::Download {
+                            label,
+                            received,
+                            total,
+                        },
+                    );
                 });
+            });
             done_dl.store(true, Ordering::Relaxed);
             result
         });
@@ -235,7 +235,9 @@ pub(crate) fn confirm_client(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<App
                                     Err(arcana::stores::InstallStop::Download) => {
                                         ClientFinish::Download
                                     }
-                                    Err(arcana::stores::InstallStop::Failed) => ClientFinish::Failed,
+                                    Err(arcana::stores::InstallStop::Failed) => {
+                                        ClientFinish::Failed
+                                    }
                                     Ok(()) => {
                                         let game = {
                                             let app = state_worker.lock().expect("library");
@@ -275,7 +277,9 @@ pub(crate) fn confirm_client(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<App
             window.set_add_busy(false);
             window.set_add_status(SharedString::new());
             match outcome {
-                ClientFinish::Ready(game) => crate::add_game::commit_new_game(&ui_done, &state_done, game),
+                ClientFinish::Ready(game) => {
+                    crate::add_game::commit_new_game(&ui_done, &state_done, game)
+                }
                 ClientFinish::Cancelled => {
                     if window.get_mode() == MODE_LAUNCHING {
                         window.set_mode(previous_mode);
@@ -306,7 +310,6 @@ pub(crate) fn confirm_client(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<App
     });
 }
 
-
 enum ClientFinish {
     Ready(arcana::model::Game),
     Cancelled,
@@ -316,5 +319,3 @@ enum ClientFinish {
     Umu,
     Prefix,
 }
-
-

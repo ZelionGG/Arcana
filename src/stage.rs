@@ -181,10 +181,6 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<App
     });
 }
 
-
-
-
-
 pub(crate) fn apply_play_accent(ui: &MainWindow, accent: Option<IconAccent>) {
     if let Some(acc) = accent {
         ui.set_play_bg(slint::Color::from_rgb_u8(acc.bg[0], acc.bg[1], acc.bg[2]));
@@ -208,14 +204,6 @@ pub(crate) fn apply_play_accent(ui: &MainWindow, accent: Option<IconAccent>) {
 thread_local! {
     static SHOWN_HERO_KEY: RefCell<Option<String>> = const { RefCell::new(None) };
 }
-
-
-
-
-
-
-
-
 
 pub(crate) fn set_hero_smooth(
     ui: &MainWindow,
@@ -431,7 +419,6 @@ pub(crate) fn sync_selection(ui: &MainWindow, state: &Arc<Mutex<AppState>>, coal
     loader.set_tasks(Some((fp, coalesce)), prefetch);
 }
 
-
 pub(crate) fn spawn_detail_loader(
     ui: slint::Weak<MainWindow>,
     state: Arc<Mutex<AppState>>,
@@ -522,7 +509,6 @@ pub(crate) fn spawn_detail_loader(
     });
 }
 
-
 fn publish_shots(ui: &MainWindow, shots: Vec<slint::Image>, videos: Vec<bool>) {
     ui.set_current_shots(ModelRc::new(VecModel::from(shots)));
     ui.set_shot_is_video(ModelRc::new(VecModel::from(videos)));
@@ -535,7 +521,6 @@ fn clear_shots(ui: &MainWindow) {
 pub(crate) fn clear_shown_hero() {
     SHOWN_HERO_KEY.with(|slot| *slot.borrow_mut() = None);
 }
-
 
 pub(crate) fn start_clock(
     ui: slint::Weak<MainWindow>,

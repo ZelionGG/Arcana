@@ -28,7 +28,6 @@ fn draft_initial(title: &str) -> (SharedString, i32) {
     }
 }
 
-
 pub(crate) fn open_add_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     crate::art_panel::purge_visuals_ram(ui, state);
     let (has_key, placeholder, lang) = {
@@ -103,7 +102,6 @@ pub(crate) fn open_add_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.set_mode(MODE_ADD);
 }
 
-
 fn linked_art_query(linked: bool, next_title: &str, query: &str) -> Option<String> {
     let next = next_title.trim();
     if !linked || next.is_empty() || next == query.trim() {
@@ -113,12 +111,10 @@ fn linked_art_query(linked: bool, next_title: &str, query: &str) -> Option<Strin
     }
 }
 
-
 fn title_blur_searches(query: &str, last_searched: &str) -> bool {
     let query = query.trim();
     !query.is_empty() && query != last_searched.trim()
 }
-
 
 fn set_art_query_quietly(ui: &MainWindow, state: &Arc<Mutex<AppState>>, query: &str, link: bool) {
     {
@@ -139,7 +135,6 @@ fn set_art_query_quietly(ui: &MainWindow, state: &Arc<Mutex<AppState>>, query: &
     }
 }
 
-
 pub(crate) fn handle_edit_new_title(ui: &MainWindow, state: &Arc<Mutex<AppState>>, text: &str) {
     ui.set_new_title(text.into());
     let trimmed = text.trim();
@@ -156,7 +151,11 @@ pub(crate) fn handle_edit_new_title(ui: &MainWindow, state: &Arc<Mutex<AppState>
             .is_some_and(|session| session.art_query_linked);
         (fallback, linked, ui.get_art_query().to_string())
     };
-    let shown = if trimmed.is_empty() { fallback } else { trimmed };
+    let shown = if trimmed.is_empty() {
+        fallback
+    } else {
+        trimmed
+    };
     ui.set_current_title(shown.into());
     let mut card = ui.get_draft_card();
     card.title = shown.into();
@@ -169,7 +168,6 @@ pub(crate) fn handle_edit_new_title(ui: &MainWindow, state: &Arc<Mutex<AppState>
     }
 }
 
-
 pub(crate) fn handle_edit_art_query(state: &Arc<Mutex<AppState>>) {
     let mut app = state.lock().expect("library");
     let Some(session) = app.visuals.as_mut() else {
@@ -180,7 +178,6 @@ pub(crate) fn handle_edit_art_query(state: &Arc<Mutex<AppState>>) {
     }
     session.art_query_linked = false;
 }
-
 
 pub(crate) fn handle_title_blur(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let query = ui.get_art_query().to_string();
@@ -195,7 +192,6 @@ pub(crate) fn handle_title_blur(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         crate::art_panel::start_art_search(ui, state, query.trim().to_string());
     }
 }
-
 
 fn source_labels(lang: &str) -> Vec<String> {
     let mut labels = vec![
@@ -217,14 +213,12 @@ fn source_labels(lang: &str) -> Vec<String> {
     labels
 }
 
-
 fn pop_char(text: &mut String) {
     let mut chars = text.chars();
     chars.next_back();
     let keep = chars.as_str().len();
     text.truncate(keep);
 }
-
 
 fn typed_char(key: &str) -> Option<char> {
     let mut chars = key.chars();
@@ -234,7 +228,6 @@ fn typed_char(key: &str) -> Option<char> {
     }
     Some(ch)
 }
-
 
 fn steam_icon(path: Option<&std::path::Path>) -> (slint::Image, bool) {
     let Some(path) = path else {
@@ -258,7 +251,6 @@ fn steam_icon(path: Option<&std::path::Path>) -> (slint::Image, bool) {
     (image, true)
 }
 
-
 fn steam_options(picks: &SteamPicks) -> Vec<SteamOption> {
     picks
         .shown
@@ -276,7 +268,6 @@ fn steam_options(picks: &SteamPicks) -> Vec<SteamOption> {
         .collect()
 }
 
-
 fn steam_highlight(picks: &SteamPicks) -> i32 {
     let Some(chosen) = picks.chosen else {
         return 0;
@@ -287,7 +278,6 @@ fn steam_highlight(picks: &SteamPicks) -> i32 {
         .position(|slot| *slot == chosen)
         .unwrap_or(0) as i32
 }
-
 
 fn publish_steam(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let (options, highlight, filter, empty) = {
@@ -305,7 +295,6 @@ fn publish_steam(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.set_steam_empty(empty);
 }
 
-
 fn clear_steam_choice(ui: &MainWindow) {
     ui.set_steam_chosen_name(SharedString::new());
     ui.set_steam_chosen_mark(SharedString::new());
@@ -313,14 +302,12 @@ fn clear_steam_choice(ui: &MainWindow) {
     ui.set_steam_chosen_has_icon(false);
 }
 
-
 fn reset_steam_picker(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     state.lock().expect("library").steam_picks = SteamPicks::default();
     STEAM_ICONS.with(|icons| icons.borrow_mut().clear());
     publish_steam(ui, state);
     clear_steam_choice(ui);
 }
-
 
 fn load_steam_games(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let roots = arcana::steam_library::steam_roots();
@@ -346,7 +333,6 @@ fn load_steam_games(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     publish_steam(ui, state);
     clear_steam_choice(ui);
 }
-
 
 pub(crate) fn apply_add_source(ui: &MainWindow, state: &Arc<Mutex<AppState>>, source: i32) {
     let locked_source = state
@@ -381,7 +367,6 @@ pub(crate) fn apply_add_source(ui: &MainWindow, state: &Arc<Mutex<AppState>>, so
     crate::art_panel::set_art_hint(state, None, "");
 }
 
-
 fn refill_steam(picks: &mut SteamPicks) {
     let needle = picks.filter.trim().to_lowercase();
     picks.shown = picks
@@ -392,7 +377,6 @@ fn refill_steam(picks: &mut SteamPicks) {
         .map(|(index, _)| index)
         .collect();
 }
-
 
 pub(crate) fn type_steam_key(ui: &MainWindow, state: &Arc<Mutex<AppState>>, key: &str) {
     {
@@ -410,7 +394,6 @@ pub(crate) fn type_steam_key(ui: &MainWindow, state: &Arc<Mutex<AppState>>, key:
     publish_steam(ui, state);
 }
 
-
 pub(crate) fn open_steam_menu(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let mut app = state.lock().expect("library");
@@ -420,7 +403,6 @@ pub(crate) fn open_steam_menu(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     }
     publish_steam(ui, state);
 }
-
 
 pub(crate) fn pick_steam_game(ui: &MainWindow, state: &Arc<Mutex<AppState>>, index: i32) {
     if index < 0 {
@@ -448,11 +430,9 @@ pub(crate) fn pick_steam_game(ui: &MainWindow, state: &Arc<Mutex<AppState>>, ind
     crate::art_panel::start_art_search(ui, state, row.name);
 }
 
-
 pub(crate) fn cancel_add(state: &Arc<Mutex<AppState>>) {
     let _ = crate::install_client::cancel_install(state);
 }
-
 
 pub(crate) fn confirm_add(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let Some(window) = ui.upgrade() else {
@@ -472,7 +452,6 @@ pub(crate) fn confirm_add(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppSta
         crate::install_client::confirm_client(ui, state, source);
     }
 }
-
 
 fn confirm_linux(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let Some(window) = ui.upgrade() else {
@@ -497,7 +476,6 @@ fn confirm_linux(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     commit_new_game(ui, state, game);
 }
 
-
 pub(crate) fn runtime_labels(lang: &str) -> Vec<String> {
     let disabled = if lang == "fr" {
         "Désactivé"
@@ -513,7 +491,6 @@ pub(crate) fn runtime_labels(lang: &str) -> Vec<String> {
     ]
 }
 
-
 pub(crate) fn runtime_at(index: i32) -> &'static str {
     arcana::model::linux_runtimes()
         .get(index.max(0) as usize)
@@ -521,14 +498,12 @@ pub(crate) fn runtime_at(index: i32) -> &'static str {
         .unwrap_or("umu-steamrt4")
 }
 
-
 pub(crate) fn runtime_index(value: &str) -> i32 {
     arcana::model::linux_runtimes()
         .iter()
         .position(|item| *item == value)
         .unwrap_or(0) as i32
 }
-
 
 fn confirm_exe(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let Some(window) = ui.upgrade() else {
@@ -557,16 +532,13 @@ fn confirm_exe(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     commit_new_game(ui, state, game);
 }
 
-
 fn confirm_steam(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let Some(window) = ui.upgrade() else {
         return;
     };
     let row = {
         let picks = &state.lock().expect("library").steam_picks;
-        picks
-            .chosen
-            .and_then(|slot| picks.games.get(slot).cloned())
+        picks.chosen.and_then(|slot| picks.games.get(slot).cloned())
     };
     let Some(row) = row else {
         window.set_notice(NOTICE_NEED_STEAM);
@@ -587,8 +559,11 @@ fn confirm_steam(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     commit_new_game(ui, state, game);
 }
 
-
-pub(crate) fn commit_new_game(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, mut game: Game) {
+pub(crate) fn commit_new_game(
+    ui: &slint::Weak<MainWindow>,
+    state: &Arc<Mutex<AppState>>,
+    mut game: Game,
+) {
     let Some(window) = ui.upgrade() else {
         return;
     };
@@ -608,8 +583,7 @@ pub(crate) fn commit_new_game(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<Ap
 
     {
         let mut app = state.lock().expect("library");
-        if game.kind == arcana::model::GameKind::Umu
-            || game.kind == arcana::model::GameKind::Native
+        if game.kind == arcana::model::GameKind::Umu || game.kind == arcana::model::GameKind::Native
         {
             game.gamemode = app.settings.default_gamemode;
             game.mangohud = app.settings.default_mangohud;
@@ -719,9 +693,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_pick_exe(move || {
-        let linux = ui_weak
-            .upgrade()
-            .is_some_and(|ui| ui.get_add_source() == 1);
+        let linux = ui_weak.upgrade().is_some_and(|ui| ui.get_add_source() == 1);
         let mut dialog = rfd::FileDialog::new();
         if !linux {
             dialog = dialog
@@ -763,7 +735,6 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     });
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::{linked_art_query, title_blur_searches};
@@ -787,5 +758,3 @@ mod tests {
         assert!(!title_blur_searches(" Baldur ", "Baldur"));
     }
 }
-
-

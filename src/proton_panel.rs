@@ -21,7 +21,6 @@ fn latest_row(variant: usize) -> Option<arcana::proton_manager::ReleaseRow> {
     })
 }
 
-
 fn proton_labels(rows: &[arcana::proton_manager::ReleaseRow]) -> Vec<String> {
     rows.iter()
         .map(|row| {
@@ -33,7 +32,6 @@ fn proton_labels(rows: &[arcana::proton_manager::ReleaseRow]) -> Vec<String> {
         })
         .collect()
 }
-
 
 fn show_proton_progress(ui: &slint::Weak<MainWindow>, event: arcana::proton_manager::InstallEvent) {
     let ui = ui.clone();
@@ -62,7 +60,6 @@ fn show_proton_progress(ui: &slint::Weak<MainWindow>, event: arcana::proton_mana
         }
     });
 }
-
 
 pub(crate) fn request_proton_list(
     ui: slint::Weak<MainWindow>,
@@ -98,7 +95,6 @@ pub(crate) fn request_proton_list(
     });
 }
 
-
 pub(crate) fn reload_protons(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let system = arcana::proton::system_proton();
     let dirs = arcana::proton::compatibility_dirs();
@@ -107,8 +103,11 @@ pub(crate) fn reload_protons(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.set_protons(string_model(&protons));
 }
 
-
-pub(crate) fn install_proton(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, index: i32) {
+pub(crate) fn install_proton(
+    ui: &slint::Weak<MainWindow>,
+    state: &Arc<Mutex<AppState>>,
+    index: i32,
+) {
     let Some(window) = ui.upgrade() else {
         return;
     };
@@ -167,8 +166,11 @@ pub(crate) fn install_proton(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<App
     });
 }
 
-
-pub(crate) fn remove_proton(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, index: i32) {
+pub(crate) fn remove_proton(
+    ui: &slint::Weak<MainWindow>,
+    state: &Arc<Mutex<AppState>>,
+    index: i32,
+) {
     let Some(window) = ui.upgrade() else {
         return;
     };
@@ -204,7 +206,6 @@ pub(crate) fn remove_proton(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppS
     );
 }
 
-
 pub(crate) fn backup_library(ui: &slint::Weak<MainWindow>) {
     let Some(window) = ui.upgrade() else {
         return;
@@ -224,7 +225,6 @@ pub(crate) fn backup_library(ui: &slint::Weak<MainWindow>) {
         }
     }
 }
-
 
 pub(crate) fn restore_library(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let Some(window) = ui.upgrade() else {

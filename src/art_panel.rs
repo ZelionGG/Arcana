@@ -36,7 +36,6 @@ fn slot_from_tab(tab: usize) -> ArtSlot {
     }
 }
 
-
 pub(crate) fn purge_visuals_ram(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     {
         let mut app = state.lock().expect("library");
@@ -88,7 +87,6 @@ pub(crate) fn close_active_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) 
         publish(ui, state);
     }
 }
-
 
 fn open_visuals_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     purge_visuals_ram(ui, state);
@@ -154,7 +152,6 @@ fn open_visuals_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     sync_art_gallery_ui(ui, state);
     start_art_search(ui, state, setup.1);
 }
-
 
 fn choice_mode_code(dec: &SlotDecision) -> (i32, String) {
     match dec {
@@ -938,7 +935,6 @@ fn save_visuals(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     spawn_wallpapers(ui.clone(), state.clone());
 }
 
-
 pub(crate) fn set_art_hint(state: &Arc<Mutex<AppState>>, app_id: Option<String>, title: &str) {
     let mut app = state.lock().expect("library");
     if let Some(session) = app.visuals.as_mut() {
@@ -946,34 +942,6 @@ pub(crate) fn set_art_hint(state: &Arc<Mutex<AppState>>, app_id: Option<String>,
         session.original_title = title.to_string();
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let ui_state = state.clone();

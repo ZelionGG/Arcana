@@ -95,8 +95,7 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
             };
         }
         if game.kind == GameKind::Native {
-            game.runtime =
-                crate::add_game::runtime_at(window.get_edit_runtime_index()).to_string();
+            game.runtime = crate::add_game::runtime_at(window.get_edit_runtime_index()).to_string();
         }
         if !steam {
             game.gamemode = window.get_edit_gamemode();
@@ -151,7 +150,6 @@ fn kept_title(edited: &str, current: &str) -> String {
     }
 }
 
-
 fn apply_renamed_title(game: &mut Game, edited: &str) -> bool {
     let next = kept_title(edited, &game.title);
     if next == game.title {
@@ -160,7 +158,6 @@ fn apply_renamed_title(game: &mut Game, edited: &str) -> bool {
     game.title = next;
     true
 }
-
 
 fn shortcut_refresh_failed(game: &Game) -> bool {
     let applications = paths::applications_dir();
@@ -179,7 +176,6 @@ fn shortcut_refresh_failed(game: &Game) -> bool {
         }
     }
 }
-
 
 struct LaunchPaths {
     path: String,
@@ -299,9 +295,6 @@ fn confirm_remove(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, dr
     }
 }
 
-
-
-
 fn create_shortcut(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let Some(window) = ui.upgrade() else {
         return;
@@ -400,18 +393,6 @@ fn run_tool(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, tool: Pr
     );
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
 fn pick_game_exe(ui: &MainWindow) {
     let current = ui.get_edit_path().to_string();
     let mut dialog = rfd::FileDialog::new()
@@ -441,7 +422,6 @@ fn pick_game_prefix(ui: &MainWindow) {
         ui.set_edit_prefix(dir.to_string_lossy().to_string().into());
     }
 }
-
 
 pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let ui_state = state.clone();
@@ -595,5 +575,3 @@ mod tests {
         assert_eq!(game.id, id);
     }
 }
-
-
