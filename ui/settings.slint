@@ -4,7 +4,12 @@ import {
     DialogButton, FieldBlock, SettingsCard, SheetClose, ToggleRow,
 } from "chrome.slint";
 
-export component SettingsScreen {
+export component SettingsScreen inherits Rectangle {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    visible: root.settings-t > 0.001;
+
     in-out property <string> edit-sgdb-key;
     in-out property <bool> edit-sgdb-nsfw;
     in property <color> ink;

@@ -317,10 +317,26 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
         button: PointerEventButton::Left,
     });
     assert_eq!(ui.get_mode(), 4);
+    advance_ms(300);
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);
     });
+    // The page fills the window. A shelf pixel under the scrim goes dark, and the
+    // first card paints its own panel instead of leaving the hero bare.
+    let settings_scrim = fb[250 * 1360 + 100];
+    assert!(
+        settings_scrim.r < 50 && settings_scrim.g < 50 && settings_scrim.b < 50,
+        "settings must cover the shelf, got {settings_scrim:?}"
+    );
+    let settings_card = fb[90 * 1360 + 40];
+    assert!(
+        settings_card.r < 45
+            && settings_card.g + 8 >= settings_card.r
+            && settings_card.b + 8 >= settings_card.r,
+        "settings cards must fill the page, got {settings_card:?}"
+    );
     ui.set_mode(0);
+    advance_ms(300);
 
     // 12. Right-side Visuals panel (`mode == 5`) and Add-Game draft stage (`mode == 2`)
     // keep the left stage unveiled, render source-badged thumbnails, and purge RAM on close.
