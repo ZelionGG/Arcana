@@ -55,6 +55,9 @@ pub(crate) fn open_add_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             ],
             manual_locked: [false; 3],
             settled_hd: [Option::None, Option::None, Option::None],
+            art_query_linked: false,
+            art_query_searched: String::new(),
+            art_query_mirroring: false,
         });
         (has_key, placeholder, lang)
     };
@@ -101,21 +104,59 @@ pub(crate) fn open_add_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
 }
 
 
+fn linked_art_query(linked: bool, next_title: &str, query: &str) -> Option<String> {
+    let next = next_title.trim();
+    if !linked || next.is_empty() || next == query.trim() {
+        None
+    } else {
+        Some(next.to_string())
+    }
+}
+
+
+fn title_blur_searches(query: &str, last_searched: &str) -> bool {
+    let query = query.trim();
+    !query.is_empty() && query != last_searched.trim()
+}
+
+
+fn set_art_query_quietly(ui: &MainWindow, state: &Arc<Mutex<AppState>>, query: &str, link: bool) {
+    {
+        let mut app = state.lock().expect("library");
+        if let Some(session) = app.visuals.as_mut() {
+            session.art_query_mirroring = true;
+        }
+    }
+    ui.set_art_query(query.into());
+    {
+        let mut app = state.lock().expect("library");
+        if let Some(session) = app.visuals.as_mut() {
+            session.art_query_mirroring = false;
+            if link {
+                session.art_query_linked = true;
+            }
+        }
+    }
+}
+
+
 pub(crate) fn handle_edit_new_title(ui: &MainWindow, state: &Arc<Mutex<AppState>>, text: &str) {
+    ui.set_new_title(text.into());
     let trimmed = text.trim();
-    let fallback = {
+    let (fallback, linked, query) = {
         let app = state.lock().expect("library");
-        if app.lang == "fr" {
+        let fallback = if app.lang == "fr" {
             "Nouveau jeu"
         } else {
             "New game"
-        }
+        };
+        let linked = app
+            .visuals
+            .as_ref()
+            .is_some_and(|session| session.art_query_linked);
+        (fallback, linked, ui.get_art_query().to_string())
     };
-    let shown = if trimmed.is_empty() {
-        fallback
-    } else {
-        trimmed
-    };
+    let shown = if trimmed.is_empty() { fallback } else { trimmed };
     ui.set_current_title(shown.into());
     let mut card = ui.get_draft_card();
     card.title = shown.into();
@@ -123,6 +164,36 @@ pub(crate) fn handle_edit_new_title(ui: &MainWindow, state: &Arc<Mutex<AppState>
     card.initial = init;
     card.initial_len = init_len;
     ui.set_draft_card(card);
+    if let Some(next) = linked_art_query(linked, text, &query) {
+        set_art_query_quietly(ui, state, &next, false);
+    }
+}
+
+
+pub(crate) fn handle_edit_art_query(state: &Arc<Mutex<AppState>>) {
+    let mut app = state.lock().expect("library");
+    let Some(session) = app.visuals.as_mut() else {
+        return;
+    };
+    if session.art_query_mirroring {
+        return;
+    }
+    session.art_query_linked = false;
+}
+
+
+pub(crate) fn handle_title_blur(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+    let query = ui.get_art_query().to_string();
+    let last = state
+        .lock()
+        .expect("library")
+        .visuals
+        .as_ref()
+        .map(|session| session.art_query_searched.clone())
+        .unwrap_or_default();
+    if title_blur_searches(&query, &last) {
+        crate::art_panel::start_art_search(ui, state, query.trim().to_string());
+    }
 }
 
 
@@ -299,9 +370,10 @@ pub(crate) fn apply_add_source(ui: &MainWindow, state: &Arc<Mutex<AppState>>, so
             return;
         };
         ui.set_new_path(SharedString::new());
-        ui.set_new_title(client.title.into());
-        handle_edit_new_title(ui, state, client.title);
-        ui.set_art_query(client.title.into());
+        if ui.get_new_title().trim().is_empty() {
+            handle_edit_new_title(ui, state, client.title);
+        }
+        set_art_query_quietly(ui, state, client.title, true);
         crate::art_panel::set_art_hint(state, None, client.title);
         crate::art_panel::start_art_search(ui, state, client.title.to_string());
         return;
@@ -368,9 +440,10 @@ pub(crate) fn pick_steam_game(ui: &MainWindow, state: &Arc<Mutex<AppState>>, ind
     ui.set_steam_chosen_mark(row.mark.into());
     ui.set_steam_chosen_icon(icon);
     ui.set_steam_chosen_has_icon(has_icon);
-    ui.set_new_title(row.name.clone().into());
-    handle_edit_new_title(ui, state, &row.name);
-    ui.set_art_query(row.name.clone().into());
+    if ui.get_new_title().trim().is_empty() {
+        handle_edit_new_title(ui, state, &row.name);
+    }
+    set_art_query_quietly(ui, state, &row.name, true);
     crate::art_panel::set_art_hint(state, Some(row.app_id), &row.name);
     crate::art_panel::start_art_search(ui, state, row.name);
 }
@@ -631,6 +704,19 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     });
 
     let ui_state = state.clone();
+    ui.on_edit_art_query(move |_text| {
+        handle_edit_art_query(&ui_state);
+    });
+
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    ui.on_blur_new_title(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            handle_title_blur(&ui, &ui_state);
+        }
+    });
+
+    let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_pick_exe(move || {
         let linux = ui_weak
@@ -655,25 +741,51 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             .unwrap_or("")
             .to_string();
         ui.set_new_path(file.to_string_lossy().to_string().into());
-        if ui.get_new_title().is_empty() && !stem.is_empty() {
-            ui.set_new_title(stem.clone().into());
+        if ui.get_new_title().trim().is_empty() && !stem.is_empty() {
             handle_edit_new_title(&ui, &ui_state, &stem);
         }
-        let query = if ui.get_art_query().trim().is_empty() {
-            let q = if !ui.get_new_title().is_empty() {
-                ui.get_new_title().to_string()
+        let query_was_empty = ui.get_art_query().trim().is_empty();
+        let query = if query_was_empty {
+            if !ui.get_new_title().trim().is_empty() {
+                ui.get_new_title().trim().to_string()
             } else {
                 stem
-            };
-            ui.set_art_query(q.clone().into());
-            q
+            }
         } else {
             ui.get_art_query().to_string()
         };
+        if query_was_empty && !query.trim().is_empty() {
+            set_art_query_quietly(&ui, &ui_state, query.trim(), true);
+        }
         if !query.trim().is_empty() {
-            crate::art_panel::start_art_search(&ui, &ui_state, query);
+            crate::art_panel::start_art_search(&ui, &ui_state, query.trim().to_string());
         }
     });
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::{linked_art_query, title_blur_searches};
+
+    #[test]
+    fn linked_art_query_follows_a_title_until_it_is_edited() {
+        assert_eq!(
+            linked_art_query(true, " Baldur ", "setup").as_deref(),
+            Some("Baldur")
+        );
+        assert_eq!(linked_art_query(true, "  ", "setup"), None);
+        assert_eq!(linked_art_query(false, "Baldur", "custom"), None);
+        assert_eq!(linked_art_query(true, "setup", " setup "), None);
+    }
+
+    #[test]
+    fn title_blur_searches_only_when_the_query_changed() {
+        assert!(title_blur_searches("Baldur", "setup"));
+        assert!(!title_blur_searches("setup", "setup"));
+        assert!(!title_blur_searches("  ", "setup"));
+        assert!(!title_blur_searches(" Baldur ", "Baldur"));
+    }
 }
 
 

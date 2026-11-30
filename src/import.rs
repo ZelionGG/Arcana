@@ -400,14 +400,30 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<(), String> {
     fs::write(path, bytes).map_err(|error| error.to_string())
 }
 
+pub fn shortcut_path(applications_dir: &Path, id: &str) -> PathBuf {
+    applications_dir.join(format!("arcana-{}.desktop", sanitize_file_name(id)))
+}
+
+pub fn rewrite_shortcut_if_present(
+    game: &Game,
+    applications_dir: &Path,
+    executable: &Path,
+) -> Result<bool, String> {
+    let destination = shortcut_path(applications_dir, &game.id);
+    if !destination.is_file() {
+        return Ok(false);
+    }
+    write_shortcut(game, applications_dir, executable)?;
+    Ok(true)
+}
+
 pub fn write_shortcut(
     game: &Game,
     applications_dir: &Path,
     executable: &Path,
 ) -> Result<PathBuf, String> {
     fs::create_dir_all(applications_dir).map_err(|error| error.to_string())?;
-    let file_name = format!("arcana-{}.desktop", sanitize_file_name(&game.id));
-    let destination = applications_dir.join(file_name);
+    let destination = shortcut_path(applications_dir, &game.id);
     let icon = if !game.icon.is_empty() {
         &game.icon
     } else {
@@ -563,7 +579,7 @@ pub fn forget_game_files(
         ] {
             let _ = fs::remove_file(artwork_dir.join(name));
         }
-        let shortcut = applications_dir.join(format!("arcana-{}.desktop", sanitize_file_name(id)));
+        let shortcut = shortcut_path(applications_dir, id);
         let _ = fs::remove_file(shortcut);
     }
     let Some(prefix) = prefix else {
@@ -804,6 +820,74 @@ mod tests {
         assert!(short.components().count() < 3);
         assert!(!forget_game_files("dota", &art, &apps, Some(short)));
         assert!(short.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn typed_title_wins_and_an_empty_title_uses_the_source_name() {
+        let ids = std::collections::HashSet::new();
+        let typed = new_game(
+            "  Hades II  ",
+            Path::new("/games/setup.exe"),
+            Path::new("/pfx"),
+            &ids,
+        );
+        assert_eq!(typed.title, "Hades II");
+        assert_eq!(typed.id, "hades-ii");
+        let from_file = new_game(" ", Path::new("/games/setup.exe"), Path::new("/pfx"), &ids);
+        assert_eq!(from_file.title, "setup");
+        assert_eq!(from_file.id, "setup");
+        let steam = new_steam_game(" ", "570", &ids);
+        assert_eq!(steam.title, "570");
+        let named = new_steam_game("Dota 2", "570", &ids);
+        assert_eq!(named.title, "Dota 2");
+        let linux = new_linux_game(" ", Path::new("/opt/celeste"), "", &ids);
+        assert_eq!(linux.title, "celeste");
+        let client = new_client_game(
+            "Battle.net",
+            "  ",
+            Path::new("/bnet.exe"),
+            Path::new("/pfx"),
+            "",
+            &ids,
+        );
+        assert_eq!(client.title, "Battle.net");
+        let client_named = new_client_game(
+            "Battle.net",
+            "Shop",
+            Path::new("/bnet.exe"),
+            Path::new("/pfx"),
+            "",
+            &ids,
+        );
+        assert_eq!(client_named.title, "Shop");
+        assert_eq!(client_named.id, "battlenet");
+    }
+
+    #[test]
+    fn rewrite_shortcut_updates_an_existing_name_and_skips_a_missing_file() {
+        let root = std::env::temp_dir().join(format!("arcana-rename-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let apps = root.join("apps");
+        fs::create_dir_all(&apps).unwrap();
+        let mut game = sample("dota", "/tmp/unused");
+        game.title = "Dota".into();
+        let exe = root.join("arcana");
+        assert!(!rewrite_shortcut_if_present(&game, &apps, &exe).unwrap());
+        assert!(!shortcut_path(&apps, "dota").exists());
+        write_shortcut(&game, &apps, &exe).unwrap();
+        game.title = "Dota 2".into();
+        assert!(rewrite_shortcut_if_present(&game, &apps, &exe).unwrap());
+        let path = shortcut_path(&apps, "dota");
+        let body = fs::read_to_string(&path).unwrap();
+        assert!(body.contains("Name=Dota 2\n"));
+        assert!(path.ends_with("arcana-dota.desktop"));
+        assert_eq!(
+            shortcut_path(Path::new("/apps"), "a b")
+                .file_name()
+                .and_then(|name| name.to_str()),
+            Some("arcana-a-b.desktop")
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }

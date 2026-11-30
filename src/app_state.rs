@@ -214,6 +214,9 @@ pub(crate) struct VisualsSession {
     pub(crate) decisions: [SlotDecision; 3],
     pub(crate) manual_locked: [bool; 3],
     pub(crate) settled_hd: [Option<(String, PreparedArt)>; 3],
+    pub(crate) art_query_linked: bool,
+    pub(crate) art_query_searched: String,
+    pub(crate) art_query_mirroring: bool,
 }
 
 #[derive(Clone)]

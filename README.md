@@ -28,10 +28,11 @@ Running Arcana also adds Arcana itself to the application menu.
 - Play a game. Stop it, and confirm before it actually stops. Cancel a launch while the launch screen is up.
 - See the current session, the total playtime, the last time you played, the release year, and the genres. For a Steam game, the total is the playtime Steam keeps on this machine.
 - Switch the window to fullscreen.
-- Add a Windows executable and give it a title.
+- Add a Windows executable and give it a title. Leaving the title empty uses the file name.
 - Launch a Steam game through Steam.
 - For a game that is not from Steam, choose a Proton build, set launch arguments, and set a command to run before launch.
 - For a Windows game, change the executable and the prefix folder from Options. The previous prefix folder stays on disk.
+- Rename a game from Options. The id, the prefix folder, and the shortcut file name stay the same.
 - Turn on GameMode, MangoHud, or Gamescope for that same game.
 - Give a game a category, or hide it from the main row.
 - Create a menu shortcut for a game.

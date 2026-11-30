@@ -39,6 +39,7 @@ export component SheetScreen inherits Rectangle {
     in-out property <bool> edit-hidden;
     in-out property <bool> edit-mangohud;
     in-out property <string> edit-path;
+    in-out property <string> edit-title;
     in property <bool> edit-path-missing;
     in-out property <string> edit-prefix;
     in-out property <string> edit-prelaunch;
@@ -50,7 +51,7 @@ export component SheetScreen inherits Rectangle {
     in property <int> mode;
     in property <color> muted;
     in property <string> new-path;
-    in property <string> new-title;
+    in-out property <string> new-title;
     in property <bool> panel-is-add;
     in property <float> panel-t;
     in property <[string]> protons;
@@ -71,6 +72,8 @@ export component SheetScreen inherits Rectangle {
     callback confirm-add();
     callback confirm-remove(bool);
     callback create-shortcut();
+    callback blur-new-title();
+    callback edit-art-query(string);
     callback edit-new-title(string);
     callback open-steam-menu();
     callback pick-art-item(int);
@@ -153,6 +156,13 @@ export component SheetScreen inherits Rectangle {
                     width: parent.width;
                     padding-right: 16px;
                     spacing: 16px;
+                    FieldBlock {
+                        label: @tr("Title");
+                        LineEdit {
+                            text: root.edit-title;
+                            edited(text) => { root.edit-title = text; }
+                        }
+                    }
                     if !root.current-steam && !root.current-native: FieldBlock {
                         label: @tr("Windows executable");
                         VerticalLayout {
@@ -495,7 +505,11 @@ export component SheetScreen inherits Rectangle {
                 Text { text: @tr("Title"); color: root.secondary; font-size: 12px; font-weight: 500; }
                 LineEdit {
                     text: root.new-title;
-                    edited(text) => { root.edit-new-title(text); }
+                    edited(text) => {
+                        root.new-title = text;
+                        root.edit-new-title(text);
+                    }
+                    blurred => { root.blur-new-title(); }
                 }
                 if root.add-status != "": Text {
                     text: root.add-status;
@@ -513,7 +527,10 @@ export component SheetScreen inherits Rectangle {
                     LineEdit {
                         horizontal-stretch: 1;
                         text: root.art-query;
-                        edited(text) => { root.art-query = text; }
+                        edited(text) => {
+                            root.art-query = text;
+                            root.edit-art-query(text);
+                        }
                         accepted => { root.search-art(); }
                     }
                     DialogButton {

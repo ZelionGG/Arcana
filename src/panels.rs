@@ -4,7 +4,7 @@ use slint::ComponentHandle;
 
 use arcana::import::{self, save_library};
 use arcana::launch::{plan_tool_with, spawn, PrefixTool};
-use arcana::model::GameKind;
+use arcana::model::{Game, GameKind};
 use arcana::paths;
 
 use crate::app_state::*;
@@ -37,6 +37,7 @@ fn open_options(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.set_edit_gamemode(game.gamemode);
     ui.set_edit_mangohud(game.mangohud);
     ui.set_edit_gamescope(game.gamescope);
+    ui.set_edit_title(game.title.clone().into());
     ui.set_edit_path(game.path.clone().into());
     ui.set_edit_prefix(game.prefix.clone().into());
     ui.set_edit_path_missing(exe_missing(&game.path));
@@ -65,6 +66,7 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let steam = window.get_current_steam();
     let edited_path = window.get_edit_path().to_string();
     let edited_prefix = window.get_edit_prefix().to_string();
+    let edited_title = window.get_edit_title().to_string();
     window.set_edit_path_missing(exe_missing(&edited_path));
     let decision = {
         let mut app = state.lock().expect("library");
@@ -114,22 +116,70 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
             game.path = decision.path;
             game.prefix = decision.prefix;
         }
+        let title_changed = apply_renamed_title(game, &edited_title);
+        let shown = game.title.clone();
+        if edited_title != shown {
+            window.set_edit_title(shown.into());
+        }
+        let shortcut_failed = title_changed && shortcut_refresh_failed(game);
         let keep_open = decision.keep_open;
         let running_notice = decision.running_notice;
         let _ = save_library(&app.library_path, &app.library);
-        (keep_open, running_notice)
+        (keep_open, running_notice, shortcut_failed)
     };
-    let (keep_open, running_notice) = decision;
+    let (keep_open, running_notice, shortcut_failed) = decision;
+    if shortcut_failed {
+        window.set_notice(NOTICE_SHORTCUT_FAIL);
+    }
     if keep_open {
         publish(&window, state);
         return;
     }
-    if running_notice {
+    if running_notice && !shortcut_failed {
         window.set_notice(NOTICE_PATHS);
     }
     window.set_mode(MODE_SHELF);
     publish(&window, state);
 }
+
+fn kept_title(edited: &str, current: &str) -> String {
+    let trimmed = edited.trim();
+    if trimmed.is_empty() {
+        current.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+
+fn apply_renamed_title(game: &mut Game, edited: &str) -> bool {
+    let next = kept_title(edited, &game.title);
+    if next == game.title {
+        return false;
+    }
+    game.title = next;
+    true
+}
+
+
+fn shortcut_refresh_failed(game: &Game) -> bool {
+    let applications = paths::applications_dir();
+    if !import::shortcut_path(&applications, &game.id).is_file() {
+        return false;
+    }
+    let Ok(executable) = std::env::current_exe() else {
+        eprintln!("arcana executable missing, shortcut name stays unchanged");
+        return true;
+    };
+    match import::rewrite_shortcut_if_present(game, &applications, &executable) {
+        Ok(_) => false,
+        Err(error) => {
+            eprintln!("{error}");
+            true
+        }
+    }
+}
+
 
 struct LaunchPaths {
     path: String,
@@ -447,7 +497,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
 
 #[cfg(test)]
 mod tests {
-    use super::launch_paths;
+    use super::{apply_renamed_title, kept_title, launch_paths};
 
     #[test]
     fn launch_paths_follow_the_options_rules() {
@@ -519,6 +569,30 @@ mod tests {
         assert_eq!(steam.prefix, "");
         assert!(!steam.keep_open);
         assert!(!steam.running_notice);
+    }
+
+    #[test]
+    fn renamed_title_keeps_the_id_and_a_blank_title_keeps_the_name() {
+        assert_eq!(kept_title("  Hades  ", "setup"), "Hades");
+        assert_eq!(kept_title("   ", "setup"), "setup");
+        assert_eq!(kept_title("", "setup"), "setup");
+
+        let mut game = arcana::import::new_game(
+            "setup",
+            std::path::Path::new("/games/setup.exe"),
+            std::path::Path::new("/pfx"),
+            &Default::default(),
+        );
+        let id = game.id.clone();
+        let prefix = game.prefix.clone();
+        assert!(apply_renamed_title(&mut game, "  Hades  "));
+        assert_eq!(game.title, "Hades");
+        assert_eq!(game.id, id);
+        assert_eq!(game.prefix, prefix);
+        assert!(!apply_renamed_title(&mut game, "   "));
+        assert_eq!(game.title, "Hades");
+        assert!(!apply_renamed_title(&mut game, "Hades"));
+        assert_eq!(game.id, id);
     }
 }
 

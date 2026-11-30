@@ -691,6 +691,7 @@ export component MainWindow inherits Window {
     in-out property <bool> edit-mangohud: false;
     in-out property <bool> edit-gamescope: false;
     in-out property <string> edit-path: "";
+    in-out property <string> edit-title: "";
     in-out property <string> edit-prefix: "";
     in-out property <bool> edit-path-missing: false;
     in-out property <string> edit-arguments: "";
@@ -785,6 +786,8 @@ export component MainWindow inherits Window {
     callback pick-game-exe();
     callback pick-game-prefix();
     callback refresh-exe-warning();
+    callback blur-new-title();
+    callback edit-art-query(string);
     callback edit-new-title(string);
     callback pick-add-source(int);
     callback type-steam(string);
@@ -2604,6 +2607,7 @@ export component MainWindow inherits Window {
         edit-hidden <=> root.edit-hidden;
         edit-mangohud <=> root.edit-mangohud;
         edit-path <=> root.edit-path;
+        edit-title <=> root.edit-title;
         edit-path-missing: root.edit-path-missing;
         edit-prefix <=> root.edit-prefix;
         edit-prelaunch <=> root.edit-prelaunch;
@@ -2615,7 +2619,7 @@ export component MainWindow inherits Window {
         mode: root.mode;
         muted: root.muted;
         new-path: root.new-path;
-        new-title: root.new-title;
+        new-title <=> root.new-title;
         panel-is-add: root.panel-is-add;
         panel-t: root.panel-t;
         protons: root.protons;
@@ -2636,6 +2640,8 @@ export component MainWindow inherits Window {
         confirm-add => { root.confirm-add(); }
         confirm-remove(value) => { root.confirm-remove(value); }
         create-shortcut => { root.create-shortcut(); }
+        blur-new-title => { root.blur-new-title(); }
+        edit-art-query(value) => { root.edit-art-query(value); }
         edit-new-title(value) => { root.edit-new-title(value); }
         open-steam-menu => { root.open-steam-menu(); }
         pick-art-item(value) => { root.pick-art-item(value); }

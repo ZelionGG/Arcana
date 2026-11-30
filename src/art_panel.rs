@@ -137,6 +137,9 @@ fn open_visuals_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
                 game.logo_mode != ArtMode::Auto,
             ],
             settled_hd: [Option::None, Option::None, Option::None],
+            art_query_linked: false,
+            art_query_searched: String::new(),
+            art_query_mirroring: false,
         });
         (has_key, game.title)
     };
@@ -585,6 +588,13 @@ fn handle_pick_local_art(ui_weak: &slint::Weak<MainWindow>, state: &Arc<Mutex<Ap
 }
 
 pub(crate) fn start_art_search(ui: &MainWindow, state: &Arc<Mutex<AppState>>, query: String) {
+    {
+        let mut app = state.lock().expect("library");
+        let Some(session) = app.visuals.as_mut() else {
+            return;
+        };
+        session.art_query_searched = query.trim().to_string();
+    }
     let setup = {
         let app = state.lock().expect("library");
         let Some(ref session) = app.visuals else {
