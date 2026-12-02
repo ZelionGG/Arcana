@@ -130,6 +130,26 @@ pub fn steam_session_is_running(app_id: &str) -> bool {
     steam_game_is_running(app_id) || steam_launch_is_alive(app_id)
 }
 
+/// `(seen_game, still_running)`.
+/// The reaper keeps a session up across a handoff, but it is not the game.
+/// Steam may still be preparing Proton after that reaper exits. Treating the
+/// reaper as a finished game would shut the client down mid-launch.
+pub fn steam_session_flags(
+    seen_game: bool,
+    game_running: bool,
+    launch_alive: bool,
+) -> (bool, bool) {
+    (seen_game || game_running, game_running || launch_alive)
+}
+
+pub fn steam_session_poll(app_id: &str, seen_game: bool) -> (bool, bool) {
+    steam_session_flags(
+        seen_game,
+        steam_game_is_running(app_id),
+        steam_launch_is_alive(app_id),
+    )
+}
+
 fn steam_launch_is_alive(app_id: &str) -> bool {
     #[cfg(unix)]
     {
@@ -943,6 +963,35 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
             true,
             Duration::ZERO,
             launch_wait,
+        ));
+
+        // A launch reaper that exits before any game exe is still preparation.
+        let (seen, running) = steam_session_flags(false, false, true);
+        assert!(!seen);
+        assert!(running);
+        assert!(!steam_session_should_finish(
+            seen,
+            running,
+            gone_for,
+            Duration::from_secs(15),
+        ));
+        let (seen, running) = steam_session_flags(false, false, false);
+        assert!(!seen);
+        assert!(!steam_session_should_finish(
+            seen,
+            running,
+            Duration::ZERO,
+            Duration::from_secs(15),
+        ));
+        // Once the exe has been seen, the reaper still bridges the handoff.
+        let (seen, running) = steam_session_flags(true, false, true);
+        assert!(seen);
+        assert!(running);
+        assert!(!steam_session_should_finish(
+            seen,
+            running,
+            gone_for,
+            Duration::from_secs(30),
         ));
     }
 

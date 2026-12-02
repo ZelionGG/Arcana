@@ -8,7 +8,7 @@ use slint::ComponentHandle;
 use arcana::import::{self, load_or_import, save_library};
 use arcana::launch::{
     any_steam_game_running, plan_game_with, shutdown_steam, spawn, steam_client_is_running,
-    steam_session_is_running, steam_session_should_finish, LaunchDefaults, ToolPaths,
+    steam_session_poll, steam_session_should_finish, LaunchDefaults, ToolPaths,
     STEAM_SESSION_POLL,
 };
 use arcana::model::{category_names, AppSettings, GameKind, LibraryFilter};
@@ -217,9 +217,9 @@ fn wait_steam_session(app_id: &str, child: &mut std::process::Child) {
     let mut absent_since: Option<Instant> = None;
     loop {
         let _ = child.try_wait();
-        let running = steam_session_is_running(app_id);
+        let (seen_now, running) = steam_session_poll(app_id, seen);
+        seen = seen_now;
         if running {
-            seen = true;
             absent_since = None;
         } else if seen {
             absent_since.get_or_insert_with(Instant::now);

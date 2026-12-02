@@ -8,7 +8,7 @@ use arcana::import::save_library;
 use arcana::launch::{
     any_steam_game_running, is_umu_exe_running, kill_marked_processes, plan_game_with,
     shutdown_steam, spawn, steam_client_is_running, steam_game_is_running, steam_game_is_showing,
-    steam_session_is_running, steam_session_should_finish, stop_process_group, stop_steam_game,
+    steam_session_poll, steam_session_should_finish, stop_process_group, stop_steam_game,
     STEAM_SESSION_POLL,
 };
 use arcana::model::GameKind;
@@ -600,9 +600,9 @@ fn watch_steam_game(
                 finish_session(id, ui, state);
                 return;
             }
-            let running = steam_session_is_running(&app_id);
+            let (seen_now, running) = steam_session_poll(&app_id, seen);
+            seen = seen_now;
             if running {
-                seen = true;
                 absent_since = None;
             } else if seen {
                 absent_since.get_or_insert_with(Instant::now);
