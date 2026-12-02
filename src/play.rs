@@ -691,6 +691,22 @@ fn owned_steam_shutdown(app: &mut AppState) -> Option<std::path::PathBuf> {
     Some(app.tools.steam.clone())
 }
 
+pub(crate) fn consume_start_fullscreen(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+    let apply = {
+        let mut app = state.lock().expect("library");
+        if !app.fullscreen_pending {
+            false
+        } else {
+            app.fullscreen_pending = false;
+            app.fullscreen = true;
+            true
+        }
+    };
+    if apply {
+        ui.window().set_fullscreen(true);
+    }
+}
+
 pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();

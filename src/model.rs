@@ -136,6 +136,8 @@ pub struct AppSettings {
     #[serde(default)]
     pub start_minimized: bool,
     #[serde(default)]
+    pub start_fullscreen: bool,
+    #[serde(default)]
     pub autostart: bool,
     #[serde(default)]
     pub auto_create_shortcuts: bool,
@@ -182,6 +184,7 @@ impl Default for AppSettings {
             quit_steam_on_close: true,
             system_tray: false,
             start_minimized: false,
+            start_fullscreen: false,
             autostart: false,
             auto_create_shortcuts: false,
             preview_volume: default_preview_volume(),

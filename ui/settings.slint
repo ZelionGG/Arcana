@@ -40,6 +40,7 @@ export component SettingsScreen inherits Rectangle {
     in property <string> set-logs-size;
     in-out property <bool> set-mangohud;
     in-out property <bool> set-minimized;
+    in-out property <bool> set-start-fullscreen;
     in-out property <string> set-prefix;
     in property <string> set-prefix-hint;
     in-out property <int> set-proton-index;
@@ -185,6 +186,13 @@ export component SettingsScreen inherits Rectangle {
                                 }
                                 ToggleRow { label: @tr("System tray"); checked <=> root.set-tray; }
                                 if root.set-tray: ToggleRow { label: @tr("Start minimized"); checked <=> root.set-minimized; }
+                                ToggleRow { label: @tr("Start in fullscreen"); checked <=> root.set-start-fullscreen; }
+                                if root.set-tray && root.set-minimized: Text {
+                                    text: @tr("When Arcana also starts minimized, it stays hidden. Fullscreen applies the first time the window is shown.");
+                                    color: root.muted;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
                                 ToggleRow { label: @tr("Start with the session"); checked <=> root.set-autostart; }
                                 ToggleRow { label: @tr("Create shortcuts automatically"); checked <=> root.set-shortcuts; }
                             }

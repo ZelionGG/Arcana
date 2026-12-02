@@ -397,6 +397,12 @@ msgstr "System tray"
 msgid "Start minimized"
 msgstr "Start minimized"
 
+msgid "Start in fullscreen"
+msgstr "Start in fullscreen"
+
+msgid "When Arcana also starts minimized, it stays hidden. Fullscreen applies the first time the window is shown."
+msgstr "When Arcana also starts minimized, it stays hidden. Fullscreen applies the first time the window is shown."
+
 msgid "Start with the session"
 msgstr "Start with the session"
 

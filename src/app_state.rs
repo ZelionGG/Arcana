@@ -283,6 +283,9 @@ pub(crate) struct AppState {
     pub(crate) protons: Vec<String>,
     pub(crate) tools: ToolPaths,
     pub(crate) fullscreen: bool,
+    /// The startup fullscreen setting still has to be applied the first time
+    /// the window is shown. F11 owns the session after that.
+    pub(crate) fullscreen_pending: bool,
     pub(crate) lang: &'static str,
     pub(crate) loader: Arc<DetailLoader>,
     pub(crate) vis_async: Arc<VisualsAsync>,

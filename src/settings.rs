@@ -63,6 +63,7 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.set_set_quit_steam(settings.quit_steam_on_close);
     ui.set_set_tray(settings.system_tray);
     ui.set_set_minimized(settings.start_minimized);
+    ui.set_set_start_fullscreen(settings.start_fullscreen);
     ui.set_set_autostart(settings.autostart);
     ui.set_set_shortcuts(settings.auto_create_shortcuts);
     ui.set_set_logs_size(format_bytes(arcana::backup::logs_bytes()).into());
@@ -111,6 +112,7 @@ fn draft_settings(window: &MainWindow, state: &Arc<Mutex<AppState>>) -> AppSetti
         quit_steam_on_close: window.get_set_quit_steam(),
         system_tray: window.get_set_tray(),
         start_minimized: window.get_set_minimized() && window.get_set_tray(),
+        start_fullscreen: window.get_set_start_fullscreen(),
         autostart: window.get_set_autostart(),
         auto_create_shortcuts: window.get_set_shortcuts(),
         preview_volume: app.settings.preview_volume,

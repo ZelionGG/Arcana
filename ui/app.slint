@@ -742,6 +742,7 @@ export component MainWindow inherits Window {
     in-out property <bool> set-quit-steam: true;
     in-out property <bool> set-tray: false;
     in-out property <bool> set-minimized: false;
+    in-out property <bool> set-start-fullscreen: false;
     in-out property <bool> set-autostart: false;
     in-out property <bool> set-shortcuts: false;
     in-out property <string> set-logs-size: "0 B";
@@ -2696,6 +2697,7 @@ export component MainWindow inherits Window {
         set-logs-size: root.set-logs-size;
         set-mangohud <=> root.set-mangohud;
         set-minimized <=> root.set-minimized;
+        set-start-fullscreen <=> root.set-start-fullscreen;
         set-prefix <=> root.set-prefix;
         set-prefix-hint: root.set-prefix-hint;
         set-proton-index <=> root.set-proton-index;

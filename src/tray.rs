@@ -26,11 +26,11 @@ pub(crate) fn apply(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         }
     });
     #[cfg(target_os = "linux")]
-    sync_icon(ui, tray);
+    sync_icon(ui, state, tray);
 }
 
 #[cfg(target_os = "linux")]
-fn sync_icon(ui: &MainWindow, enabled: bool) {
+fn sync_icon(ui: &MainWindow, state: &Arc<Mutex<AppState>>, enabled: bool) {
     use std::sync::Mutex as StdMutex;
     static HANDLE: StdMutex<Option<ksni::blocking::Handle<ArcanaTray>>> = StdMutex::new(None);
     let mut slot = HANDLE.lock().expect("tray");
@@ -43,7 +43,12 @@ fn sync_icon(ui: &MainWindow, enabled: bool) {
     if slot.is_some() {
         return;
     }
-    if let Ok(service) = (ArcanaTray { ui: ui.as_weak() }).spawn() {
+    if let Ok(service) = (ArcanaTray {
+        ui: ui.as_weak(),
+        state: state.clone(),
+    })
+    .spawn()
+    {
         *slot = Some(service);
     }
 }
@@ -51,6 +56,7 @@ fn sync_icon(ui: &MainWindow, enabled: bool) {
 #[cfg(target_os = "linux")]
 struct ArcanaTray {
     ui: slint::Weak<MainWindow>,
+    state: Arc<Mutex<AppState>>,
 }
 
 #[cfg(target_os = "linux")]
@@ -78,8 +84,10 @@ impl ksni::Tray for ArcanaTray {
                 label: "Show".into(),
                 activate: Box::new(|tray: &mut Self| {
                     let ui = tray.ui.clone();
+                    let state = tray.state.clone();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = ui.upgrade() {
+                            crate::play::consume_start_fullscreen(&ui, &state);
                             let _ = ui.window().show();
                         }
                     });

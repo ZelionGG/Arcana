@@ -397,6 +397,12 @@ msgstr "Icône dans la barre"
 msgid "Start minimized"
 msgstr "Démarrer réduit"
 
+msgid "Start in fullscreen"
+msgstr "Démarrer en plein écran"
+
+msgid "When Arcana also starts minimized, it stays hidden. Fullscreen applies the first time the window is shown."
+msgstr "Si Arcana démarre aussi réduit, il reste caché. Le plein écran s'applique la première fois que la fenêtre s'affiche."
+
 msgid "Start with the session"
 msgstr "Démarrer avec la session"
 

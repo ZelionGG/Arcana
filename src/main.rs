@@ -299,6 +299,7 @@ fn run_ui(hidden: bool) -> Result<(), String> {
     let _ = import::sync_autostart(&settings);
     let gamepad = settings.gamepad_navigation;
     let start_hidden = hidden && settings.system_tray;
+    let start_fullscreen = settings.start_fullscreen;
     let loader = DetailLoader::new();
     let vis_async = VisualsAsync::new();
     let state = Arc::new(Mutex::new(AppState {
@@ -319,6 +320,7 @@ fn run_ui(hidden: bool) -> Result<(), String> {
         protons: protons.clone(),
         tools: discover_tools(),
         fullscreen: false,
+        fullscreen_pending: start_fullscreen,
         lang,
         loader: loader.clone(),
         vis_async,
@@ -359,6 +361,8 @@ fn run_ui(hidden: bool) -> Result<(), String> {
     tray::apply(&ui, &state);
     if start_hidden {
         let _ = ui.window().hide();
+    } else {
+        play::consume_start_fullscreen(&ui, &state);
     }
     ui.run().map_err(|error| error.to_string())?;
     drop(timer);
