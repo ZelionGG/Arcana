@@ -1,9 +1,15 @@
 import { IconDisplay, IconSet } from "@lucide";
 import { LineEdit } from "fields.slint";
-import { ArtItem, SheetClose, StageButton, SteamOption } from "chrome.slint";
+import { ArtItem, Keycap, SheetClose, StageButton, SteamOption } from "chrome.slint";
 import { LaunchScreen } from "launch.slint";
+import { OnboardingChoice, OnboardingScreen } from "onboarding.slint";
 import { SettingsScreen } from "settings.slint";
 import { SheetScreen } from "sheet.slint";
+
+// Mona Sans: Regular / Medium / SemiBold for font-weight 400 / 500 / 600.
+import "../assets/fonts/MonaSans-Regular.otf";
+import "../assets/fonts/MonaSans-Medium.otf";
+import "../assets/fonts/MonaSans-SemiBold.otf";
 
 export struct GameCard {
     id: string,
@@ -15,6 +21,7 @@ export struct GameCard {
     locked: bool,
     running: bool,
     favorite: bool,
+    loading: bool,
 }
 
 export struct ShelfTile {
@@ -82,6 +89,7 @@ component CardFace inherits Rectangle {
         source: root.card.cover;
         image-fit: cover;
         image-rendering: smooth;
+        opacity: root.card.loading ? 0.45 : 1.0;
     }
     if !root.card.has-cover: Text {
         text: root.card.initial;
@@ -91,6 +99,25 @@ component CardFace inherits Rectangle {
         letter-spacing: 0.8px;
         horizontal-alignment: center;
         vertical-alignment: center;
+        opacity: root.card.loading ? 0.45 : 1.0;
+    }
+    if root.card.loading: Rectangle {
+        property <float> sweep: 0.5 - 0.5 * cos(360deg * animation-tick() / 1.4s);
+        width: parent.width * 0.48;
+        height: 4px;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 20px;
+        border-radius: 2px;
+        background: #ffffff1a;
+        clip: true;
+
+        Rectangle {
+            width: parent.width * 0.42;
+            height: 100%;
+            x: (parent.width - self.width) * parent.sweep;
+            border-radius: 2px;
+            background: #f8a832;
+        }
     }
     if root.card.locked: Rectangle {
         width: 100%;
@@ -389,29 +416,6 @@ component PrimaryStageButton inherits Rectangle {
 
 
 
-component Keycap inherits Rectangle {
-    in property <string> label;
-    in property <bool> interactive: false;
-    callback clicked();
-    height: 20px;
-    width: max(20px, inner.preferred-width);
-    border-radius: 5px;
-    background: #efe9deeb;
-    inner := HorizontalLayout {
-        padding-left: 6px;
-        padding-right: 6px;
-        alignment: center;
-        Text {
-            text: root.label;
-            color: #19191b;
-            font-size: 11px;
-            font-weight: 500;
-            vertical-alignment: center;
-        }
-    }
-    if root.interactive: TouchArea { clicked => { root.clicked(); } }
-}
-
 component RailArrow inherits Rectangle {
     in property <bool> left-dir: false;
     in property <bool> shown: false;
@@ -526,7 +530,7 @@ component SlideTile inherits Rectangle {
     property <float> edge-alpha: self.vis-w >= root.tile-size - 0.5px
         ? 1.0
         : clamp(0.15 + 0.75 * (self.vis-w / root.tile-size), 0.0, 0.9);
-    property <bool> hovered: self.in-rail && !root.leaving && root.mode == 0 && card-touch.has-hover;
+    property <bool> hovered: self.in-rail && !root.leaving && root.mode == 0 && !root.card.loading && card-touch.has-hover;
     property <length> grow: (self.hovered && self.vis-w >= root.tile-size * 0.75) ? 5px : 0px;
     property <length> fade-shrink: (1.0 - self.presence) * 5px;
     property <length> delta: self.grow - self.fade-shrink;
@@ -600,7 +604,7 @@ component SlideTile inherits Rectangle {
         }
     }
     card-touch := TouchArea {
-        enabled: root.mode == 0 && !root.leaving && parent.in-rail;
+        enabled: root.mode == 0 && !root.leaving && parent.in-rail && !root.card.loading;
         clicked => { root.chosen(root.logical); }
         scroll-event(event) => { return root.scrolled(event); }
         changed has-hover => {
@@ -620,12 +624,14 @@ component SlideTile inherits Rectangle {
 
 
 export component MainWindow inherits Window {
-    min-width: 960px;
+    min-width: 1280px;
+    min-height: 720px;
     preferred-width: 1360px;
     preferred-height: 800px;
     title: "Arcana";
     icon: @image-url("../assets/arcana.png");
     background: #0f0f10;
+    default-font-family: "Mona Sans";
     default-font-size: 16px;
 
     in-out property <[GameCard]> cards;
@@ -743,6 +749,41 @@ export component MainWindow inherits Window {
     in-out property <bool> set-tray: false;
     in-out property <bool> set-minimized: false;
     in-out property <bool> set-start-fullscreen: false;
+    in-out property <bool> onboarding-open: false;
+    in-out property <bool> onboarding-finishing: false;
+    in-out property <int> onboarding-step: 0;
+    in-out property <int> onboarding-dot-index: 0;
+    in-out property <int> onboarding-dot-count: 2;
+    in-out property <bool> onboarding-can-go-back: false;
+    in-out property <int> onboarding-lang-index: 0;
+    in-out property <bool> onboarding-skip-confirm: false;
+    in-out property <int> onboarding-intro-stage: 3;
+    in-out property <int> onboarding-slide-dir: 1;
+    in-out property <float> onboarding-slide-t: 1.0;
+    in-out property <bool> onboarding-slide-anim: false;
+    in-out property <int> onboarding-faugus-count: 0;
+    in-out property <int> onboarding-faugus-selected-count: 0;
+    in-out property <int> onboarding-faugus-mode: 0;
+    in-out property <string> onboarding-faugus-query: "";
+    in-out property <bool> onboarding-faugus-filtering: false;
+    in-out property <bool> onboarding-faugus-shown-all: false;
+    in-out property <[OnboardingChoice]> onboarding-faugus-items;
+    in-out property <int> onboarding-steam-count: 0;
+    in-out property <int> onboarding-steam-selected-count: 0;
+    in-out property <string> onboarding-steam-query: "";
+    in-out property <bool> onboarding-steam-filtering: false;
+    in-out property <bool> onboarding-steam-shown-all: false;
+    in-out property <[OnboardingChoice]> onboarding-steam-items;
+    in-out property <bool> onboarding-search-focused: false;
+    in-out property <bool> onboarding-env-steam-ok: false;
+    in-out property <bool> onboarding-env-umu-ok: false;
+    in-out property <int> onboarding-env-proton-count: 0;
+    in-out property <bool> onboarding-proton-busy: false;
+    in-out property <int> onboarding-proton-phase: 0;
+    in-out property <bool> onboarding-proton-known: false;
+    in-out property <float> onboarding-proton-progress: 0;
+    in-out property <string> onboarding-proton-amount: "";
+    in-out property <string> onboarding-proton-status: "";
     in-out property <bool> set-autostart: false;
     in-out property <bool> set-shortcuts: false;
     in-out property <string> set-logs-size: "0 B";
@@ -782,6 +823,22 @@ export component MainWindow inherits Window {
     callback close-panel();
     callback save-options();
     callback save-settings();
+    callback onboarding-pick-lang(int);
+    callback onboarding-next-step();
+    callback onboarding-prev-step();
+    callback onboarding-request-skip();
+    callback onboarding-cancel-skip();
+    callback onboarding-confirm-skip();
+    callback onboarding-pick-faugus-mode(int);
+    callback onboarding-toggle-faugus-item(int);
+    callback onboarding-toggle-faugus-all();
+    callback onboarding-edit-faugus-query(string);
+    callback onboarding-toggle-steam-item(int);
+    callback onboarding-toggle-steam-all();
+    callback onboarding-edit-steam-query(string);
+    callback onboarding-clear-search();
+    callback onboarding-install-proton();
+    callback onboarding-finish();
     callback save-visuals();
     callback confirm-add();
     callback pick-exe();
@@ -1216,6 +1273,8 @@ export component MainWindow inherits Window {
         }
     }
 
+    in-out property <bool> onboarding-restore-keys: false;
+
     // The search field is the focused item while it is open. Hiding it drops
     // that focus, and the next shortcut is discarded with it.
     changed search-open => {
@@ -1232,6 +1291,35 @@ export component MainWindow inherits Window {
         root.viewport-resized();
     }
 
+    // Leaving a list step destroys the search field. If it still held the
+    // keyboard, later Enter and arrows would reach nobody.
+    changed onboarding-step => {
+        if (root.onboarding-open) {
+            keys.focus();
+        }
+    }
+
+    changed onboarding-restore-keys => {
+        if (root.onboarding-restore-keys) {
+            root.onboarding-restore-keys = false;
+            if (root.onboarding-open) {
+                keys.focus();
+            }
+        }
+    }
+
+    function handle-onboarding-escape() {
+        if root.onboarding-search-focused && (root.onboarding-step == 1 ? root.onboarding-faugus-query : root.onboarding-steam-query) != "" {
+            root.onboarding-clear-search();
+        } else if root.onboarding-skip-confirm {
+            root.onboarding-cancel-skip();
+        } else if root.onboarding-can-go-back && !root.onboarding-proton-busy {
+            root.onboarding-prev-step();
+        } else if root.onboarding-step == 0 {
+            root.onboarding-request-skip();
+        }
+    }
+
     keys := FocusScope {
         x: 0px;
         y: 0px;
@@ -1242,6 +1330,37 @@ export component MainWindow inherits Window {
             if event.text == Key.F11 {
                 root.toggle-fullscreen();
                 accept
+            } else if root.onboarding-open {
+                if root.onboarding-finishing {
+                    accept
+                } else if event.text == Key.Escape {
+                    root.handle-onboarding-escape();
+                    accept
+                } else if root.onboarding-search-focused && (event.text == Key.Return || event.text == Key.Tab) {
+                    keys.focus();
+                    accept
+                } else if root.onboarding-search-focused {
+                    reject
+                } else if event.text == Key.Return {
+                    if root.onboarding-skip-confirm {
+                        root.onboarding-confirm-skip();
+                    } else if root.onboarding-step == 3 {
+                        if !root.onboarding-proton-busy {
+                            root.onboarding-finish();
+                        }
+                    } else {
+                        root.onboarding-next-step();
+                    }
+                    accept
+                } else if !root.onboarding-skip-confirm && root.onboarding-step == 1 && event.text == Key.LeftArrow {
+                    root.onboarding-pick-faugus-mode(max(0, root.onboarding-faugus-mode - 1));
+                    accept
+                } else if !root.onboarding-skip-confirm && root.onboarding-step == 1 && event.text == Key.RightArrow {
+                    root.onboarding-pick-faugus-mode(min(2, root.onboarding-faugus-mode + 1));
+                    accept
+                } else {
+                    accept
+                }
             } else if event.text == Key.Escape && root.mode == 6 {
                 root.cancel-launch();
                 accept
@@ -1263,7 +1382,9 @@ export component MainWindow inherits Window {
         }
 
         key-pressed(event) => {
-            if root.mode == 3 && event.text == Key.Return {
+            if root.onboarding-open {
+                accept
+            } else if root.mode == 3 && event.text == Key.Return {
                 root.close-panel();
                 accept
             } else if root.mode != 0 {
@@ -2722,6 +2843,61 @@ export component MainWindow inherits Window {
         remove-proton(value) => { root.remove-proton(value); }
         restore-library => { root.restore-library(); }
         save-settings => { root.save-settings(); }
+    }
+
+    OnboardingScreen {
+        open: root.onboarding-open;
+        finishing: root.onboarding-finishing;
+        step: root.onboarding-step;
+        dot-index: root.onboarding-dot-index;
+        dot-count: root.onboarding-dot-count;
+        can-go-back: root.onboarding-can-go-back;
+        lang-index: root.onboarding-lang-index;
+        skip-confirm: root.onboarding-skip-confirm;
+        intro-stage: root.onboarding-intro-stage;
+        slide-dir: root.onboarding-slide-dir;
+        slide-t: root.onboarding-slide-t;
+        slide-anim: root.onboarding-slide-anim;
+        faugus-count: root.onboarding-faugus-count;
+        faugus-selected-count: root.onboarding-faugus-selected-count;
+        faugus-mode: root.onboarding-faugus-mode;
+        faugus-query <=> root.onboarding-faugus-query;
+        faugus-filtering: root.onboarding-faugus-filtering;
+        faugus-shown-all: root.onboarding-faugus-shown-all;
+        faugus-items: root.onboarding-faugus-items;
+        steam-count: root.onboarding-steam-count;
+        steam-selected-count: root.onboarding-steam-selected-count;
+        steam-query <=> root.onboarding-steam-query;
+        steam-filtering: root.onboarding-steam-filtering;
+        steam-shown-all: root.onboarding-steam-shown-all;
+        steam-items: root.onboarding-steam-items;
+        search-focused <=> root.onboarding-search-focused;
+        env-steam-ok: root.onboarding-env-steam-ok;
+        env-umu-ok: root.onboarding-env-umu-ok;
+        env-proton-count: root.onboarding-env-proton-count;
+        proton-busy: root.onboarding-proton-busy;
+        proton-phase: root.onboarding-proton-phase;
+        proton-known: root.onboarding-proton-known;
+        proton-progress: root.onboarding-proton-progress;
+        proton-amount: root.onboarding-proton-amount;
+        proton-status: root.onboarding-proton-status;
+        pick-lang(v) => { keys.focus(); root.onboarding-pick-lang(v); }
+        next-step => { keys.focus(); root.onboarding-next-step(); }
+        prev-step => { keys.focus(); root.onboarding-prev-step(); }
+        request-skip => { keys.focus(); root.onboarding-request-skip(); }
+        cancel-skip => { keys.focus(); root.onboarding-cancel-skip(); }
+        confirm-skip => { keys.focus(); root.onboarding-confirm-skip(); }
+        pick-faugus-mode(v) => { keys.focus(); root.onboarding-pick-faugus-mode(v); }
+        toggle-faugus-item(v) => { keys.focus(); root.onboarding-toggle-faugus-item(v); }
+        toggle-faugus-all => { keys.focus(); root.onboarding-toggle-faugus-all(); }
+        edit-faugus-query(v) => { root.onboarding-edit-faugus-query(v); }
+        toggle-steam-item(v) => { keys.focus(); root.onboarding-toggle-steam-item(v); }
+        toggle-steam-all => { keys.focus(); root.onboarding-toggle-steam-all(); }
+        edit-steam-query(v) => { root.onboarding-edit-steam-query(v); }
+        search-escape => { root.handle-onboarding-escape(); }
+        release-keys => { keys.focus(); }
+        install-default-proton => { keys.focus(); root.onboarding-install-proton(); }
+        finish => { keys.focus(); root.onboarding-finish(); }
     }
 
     if root.notice != 0: Rectangle {

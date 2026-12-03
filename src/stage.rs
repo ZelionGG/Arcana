@@ -114,7 +114,7 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<App
                         (s.to_string(), SendPixelBuf::from_raw(px), acc)
                     })
                 });
-            let (did_change, refresh_selected) = {
+            let (did_change, was_loading, refresh_selected) = {
                 let mut app = state.lock().expect("library");
                 if had_art_req {
                     app.attempted_auto.insert((
@@ -123,14 +123,15 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<App
                         settings.steamgriddb_nsfw,
                     ));
                 }
+                let was_loading = app.loading_art.remove(&id);
                 let changed = arcana::wallpaper::remember_metadata(&mut app.library, &id, fetched);
                 if changed {
                     let _ = save_library(&app.library_path, &app.library);
                 }
                 let is_sel = selected_id(&app).as_deref() == Some(id.as_str());
-                (changed, changed && is_sel)
+                (changed, was_loading, changed && is_sel)
             };
-            if !did_change {
+            if !did_change && !was_loading {
                 continue;
             }
             let state = state.clone();
@@ -139,35 +140,40 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<App
                 let Some(window) = ui.upgrade() else {
                     return;
                 };
-                forget_details_for(&id);
+                if did_change {
+                    forget_details_for(&id);
+                }
                 let previewing = matches!(window.get_mode(), MODE_ADD | MODE_VISUALS);
                 if let Some((tile_path, send_buf, acc)) = decoded_tile {
                     remember_cover(tile_path, send_buf.into_image(), acc);
-                    if !previewing {
-                        let scale = window.window().scale_factor();
-                        let row_target = {
-                            let app = state.lock().expect("library");
-                            app.visible_ids
-                                .iter()
-                                .position(|vid| vid == &id)
-                                .and_then(|row| {
-                                    let running = app.live.contains_key(&id);
-                                    app.library
-                                        .games
-                                        .iter()
-                                        .find(|g| g.id == id)
-                                        .cloned()
-                                        .map(|fresh| (row, row == app.selected, fresh, running))
-                                })
-                        };
-                        if let Some((row, row_is_sel, fresh_game, running)) = row_target {
-                            let cards_model = window.get_cards();
-                            if row < cards_model.row_count() {
-                                cards_model
-                                    .set_row_data(row, card_from(&fresh_game, running, scale));
-                                if row_is_sel {
-                                    window.invoke_sync_shown_card();
-                                }
+                }
+                if !previewing && (did_change || was_loading) {
+                    let scale = window.window().scale_factor();
+                    let row_target = {
+                        let app = state.lock().expect("library");
+                        app.visible_ids
+                            .iter()
+                            .position(|vid| vid == &id)
+                            .and_then(|row| {
+                                let running = app.live.contains_key(&id);
+                                let loading = app.loading_art.contains(&id);
+                                app.library
+                                    .games
+                                    .iter()
+                                    .find(|g| g.id == id)
+                                    .cloned()
+                                    .map(|fresh| (row, row == app.selected, fresh, running, loading))
+                            })
+                    };
+                    if let Some((row, row_is_sel, fresh_game, running, loading)) = row_target {
+                        let cards_model = window.get_cards();
+                        if row < cards_model.row_count() {
+                            cards_model.set_row_data(
+                                row,
+                                card_from(&fresh_game, running, loading, scale),
+                            );
+                            if row_is_sel {
+                                window.invoke_sync_shown_card();
                             }
                         }
                     }

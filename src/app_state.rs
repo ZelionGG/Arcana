@@ -265,11 +265,28 @@ pub(crate) struct InstallSlot {
     pub(crate) previous_mode: i32,
 }
 
+#[derive(Default)]
+pub(crate) struct OnboardingState {
+    pub(crate) active: bool,
+    pub(crate) finishing: bool,
+    pub(crate) step: i32,
+    pub(crate) faugus_entries: Vec<arcana::import::FaugusEntry>,
+    pub(crate) faugus_checked: Vec<bool>,
+    pub(crate) faugus_mode: i32,
+    pub(crate) faugus_query: String,
+    pub(crate) steam_installed: Vec<arcana::steam_library::InstalledGame>,
+    pub(crate) steam_candidates: Vec<arcana::steam_library::InstalledGame>,
+    pub(crate) steam_checked: Vec<bool>,
+    pub(crate) steam_query: String,
+    pub(crate) proton_cancel: Option<Arc<AtomicBool>>,
+}
+
 pub(crate) struct AppState {
     pub(crate) library_path: PathBuf,
     pub(crate) settings_path: PathBuf,
     pub(crate) settings: AppSettings,
     pub(crate) attempted_auto: HashSet<(String, String, bool)>,
+    pub(crate) loading_art: HashSet<String>,
     pub(crate) library: arcana::model::Library,
     pub(crate) filter: LibraryFilter,
     pub(crate) search: String,
@@ -295,6 +312,7 @@ pub(crate) struct AppState {
     pub(crate) gpu_slots: Vec<String>,
     pub(crate) proton_rows: Vec<arcana::proton_manager::ReleaseRow>,
     pub(crate) proton_cancel: Option<Arc<AtomicBool>>,
+    pub(crate) onboarding: OnboardingState,
 }
 
 pub(crate) fn note_session(game: &mut Game, elapsed: u64) {

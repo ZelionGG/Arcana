@@ -113,6 +113,7 @@ fn draft_settings(window: &MainWindow, state: &Arc<Mutex<AppState>>) -> AppSetti
         system_tray: window.get_set_tray(),
         start_minimized: window.get_set_minimized() && window.get_set_tray(),
         start_fullscreen: window.get_set_start_fullscreen(),
+        onboarding_done: app.settings.onboarding_done,
         autostart: window.get_set_autostart(),
         auto_create_shortcuts: window.get_set_shortcuts(),
         preview_volume: app.settings.preview_volume,

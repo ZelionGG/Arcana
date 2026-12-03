@@ -26,6 +26,7 @@ mod app_state;
 mod art_panel;
 mod fetch;
 mod install_client;
+mod onboarding;
 mod panels;
 mod play;
 mod preview;
@@ -58,7 +59,8 @@ fn main() {
         return;
     }
     let hidden = args.iter().any(|arg| arg == "--hidden");
-    if let Err(error) = run_ui(hidden) {
+    let force_onboarding = args.iter().any(|arg| arg == "--onboarding");
+    if let Err(error) = run_ui(hidden, force_onboarding) {
         eprintln!("{error}");
         std::process::exit(1);
     }
@@ -280,13 +282,20 @@ fn ui_language(settings: &AppSettings) -> &'static str {
     }
 }
 
-fn run_ui(hidden: bool) -> Result<(), String> {
+fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     install_launcher();
     let settings_path = paths::settings_path();
     let settings = import::load_settings(&settings_path);
     let lang = ui_language(&settings);
     let _ = slint::select_bundled_translation(lang);
-    let (library_path, library) = open_library()?;
+    let library_path = paths::library_path();
+    let library_existed = library_path.is_file();
+    let show_onboarding = force_onboarding || (!library_existed && !settings.onboarding_done);
+    let (library_path, library) = if library_existed {
+        open_library()?
+    } else {
+        (library_path, arcana::model::Library::empty())
+    };
     let system = system_proton();
     let dirs = compatibility_dirs();
     let mut protons = list_proton_names(&dirs, system.as_deref());
@@ -307,6 +316,7 @@ fn run_ui(hidden: bool) -> Result<(), String> {
         settings_path,
         settings,
         attempted_auto: HashSet::new(),
+        loading_art: HashSet::new(),
         library,
         filter: LibraryFilter::All,
         search: String::new(),
@@ -330,6 +340,7 @@ fn run_ui(hidden: bool) -> Result<(), String> {
         gpu_slots: Vec::new(),
         proton_rows: Vec::new(),
         proton_cancel: None,
+        onboarding: app_state::OnboardingState::default(),
     }));
 
     let ui = MainWindow::new().map_err(|error| error.to_string())?;
@@ -354,6 +365,10 @@ fn run_ui(hidden: bool) -> Result<(), String> {
     proton_panel::attach(&ui, &state);
     art_panel::attach(&ui, &state);
     add_game::attach(&ui, &state);
+    onboarding::attach(&ui, &state);
+    if show_onboarding {
+        onboarding::start(&ui, &state);
+    }
     let timer = stage::start_clock(ui.as_weak(), state.clone());
     play::set_gamepad(gamepad);
     play::spawn_gamepad(ui.as_weak(), state.clone());

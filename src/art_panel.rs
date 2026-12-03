@@ -58,6 +58,7 @@ pub(crate) fn purge_visuals_ram(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         locked: false,
         running: false,
         favorite: false,
+        loading: false,
     });
 }
 
@@ -277,7 +278,7 @@ fn apply_stage_preview_image(
                 };
                 if let Some((row, is_sel, game, running)) = row_opt {
                     let scale = ui.window().scale_factor();
-                    let mut card = card_from(&game, running, scale);
+                    let mut card = card_from(&game, running, false, scale);
                     card.cover = image;
                     card.has_cover = true;
                     let model = ui.get_cards();
@@ -338,7 +339,7 @@ fn apply_stage_preview_clear(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slot
                 if let Some((row, is_sel, mut game, running)) = row_opt {
                     game.cover.clear();
                     let scale = ui.window().scale_factor();
-                    let card = card_from(&game, running, scale);
+                    let card = card_from(&game, running, false, scale);
                     let model = ui.get_cards();
                     if row < model.row_count() {
                         model.set_row_data(row, card);

@@ -430,3 +430,120 @@ msgstr "Ce Proton est encore utilisé."
 msgid "Extracting…"
 msgstr "Extraction…"
 
+msgid "Your Linux game library, ready to play."
+msgstr "Votre bibliothèque de jeux Linux, prête à jouer."
+
+msgid "Loading your library"
+msgstr "Chargement de votre bibliothèque"
+
+msgid "Get started"
+msgstr "Commencer"
+
+msgid "Skip"
+msgstr "Passer"
+
+msgid "Faugus library found"
+msgstr "Bibliothèque Faugus trouvée"
+
+msgid "1 game detected in your Faugus installation."
+msgstr "1 jeu détecté dans votre installation Faugus."
+
+msgid "{} games detected in your Faugus installation."
+msgstr "{} jeux détectés dans votre installation Faugus."
+
+msgid "Migrate all"
+msgstr "Tout migrer"
+
+msgid "Bring over all your games, prefixes, and settings. Faugus stays untouched."
+msgstr "Reprend tous vos jeux, préfixes et réglages. Faugus reste intact."
+
+msgid "Select what to migrate"
+msgstr "Choisir quoi migrer"
+
+msgid "Pick only the games you want to copy into Arcana."
+msgstr "Sélectionnez uniquement les jeux à copier dans Arcana."
+
+msgid "Start fresh"
+msgstr "Partir de zéro"
+
+msgid "Leave Faugus untouched and start without migrating."
+msgstr "Laissez Faugus intact et démarrez sans rien migrer."
+
+msgid "Select all"
+msgstr "Tout sélectionner"
+
+msgid "Select shown"
+msgstr "Tout sélectionner (affichés)"
+
+msgid "Steam games detected"
+msgstr "Jeux Steam détectés"
+
+msgid "Choose which installed Steam games to add to your Arcana shelf."
+msgstr "Choisissez les jeux Steam installés à ajouter à votre étagère Arcana."
+
+msgid "All set"
+msgstr "Tout est prêt"
+
+msgid "Here is what Arcana found on this machine."
+msgstr "Voici ce qu'Arcana a détecté sur cette machine."
+
+msgid "Detected"
+msgstr "Détecté"
+
+msgid "Not found"
+msgstr "Introuvable"
+
+msgid "Ready"
+msgstr "Prêt"
+
+msgid "Downloaded automatically on first launch"
+msgstr "Téléchargé automatiquement au 1er lancement"
+
+msgid "No version found"
+msgstr "Aucune version trouvée"
+
+msgid "1 version found"
+msgstr "1 version trouvée"
+
+msgid "{} versions found"
+msgstr "{} versions trouvées"
+
+msgid "Install Proton"
+msgstr "Installer Proton"
+
+msgid "Installing..."
+msgstr "Installation..."
+
+msgid "Downloading Proton..."
+msgstr "Téléchargement de Proton..."
+
+msgid "Extracting Proton..."
+msgstr "Extraction de Proton..."
+
+msgid "Keyboard"
+msgstr "Clavier"
+
+msgid "Controller"
+msgstr "Manette"
+
+msgid "Back"
+msgstr "Retour"
+
+msgid "Continue"
+msgstr "Continuer"
+
+msgid "Open Arcana"
+msgstr "Ouvrir Arcana"
+
+msgid "Skip setup?"
+msgstr "Passer la configuration ?"
+
+msgid "No Faugus or Steam games will be imported. Your library will start empty, and you can add games later."
+msgstr "Aucun jeu Faugus ni Steam ne sera récupéré. Votre bibliothèque démarrera vide et vous pourrez ajouter vos jeux plus tard."
+
+msgid "Go back"
+msgstr "Revenir"
+
+msgid "Skip anyway"
+msgstr "Passer quand même"
+

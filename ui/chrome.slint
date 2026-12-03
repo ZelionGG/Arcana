@@ -608,6 +608,29 @@ export component FieldBlock inherits VerticalLayout {
 }
 
 
+export component Keycap inherits Rectangle {
+    in property <string> label;
+    in property <bool> interactive: false;
+    callback clicked();
+    height: 20px;
+    width: max(20px, inner.preferred-width);
+    border-radius: 5px;
+    background: #efe9deeb;
+    inner := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: #19191b;
+            font-size: 11px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+    if root.interactive: TouchArea { clicked => { root.clicked(); } }
+}
+
 export component ToggleRow inherits Rectangle {
     in property <string> label;
     in-out property <bool> checked;

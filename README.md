@@ -16,7 +16,7 @@ You need a Linux desktop, Steam, and `umu-run` on your PATH. Proton builds that 
 
 Add a Windows executable to start the row, then press Play.
 
-The first time Arcana starts, if you do not have a library yet and Faugus does, Arcana takes that library. Games stay on this machine, under `~/.local/share/arcana`. A new prefix goes in `~/Games/Arcana`.
+The first time Arcana starts, an onboarding assistant walks you through picking your language, migrating all or part of an existing Faugus library, selecting installed Steam games, and checking Steam, umu, and Proton. Games stay on this machine, under `~/.local/share/arcana`. A new prefix goes in `~/Games/Arcana`.
 
 Running Arcana also adds Arcana itself to the application menu.
 

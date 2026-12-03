@@ -56,6 +56,7 @@ fn sample_card(idx: usize) -> GameCard {
         locked: false,
         running: false,
         favorite: false,
+        loading: false,
     }
 }
 
@@ -386,6 +387,7 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
         locked: false,
         running: false,
         favorite: false,
+        loading: false,
     });
     ui.set_draft_stage(true);
     ui.set_mode(2);
@@ -1163,6 +1165,7 @@ fn row_fade_keeps_departed_tiles_until_the_fade_ends() {
         settings_path: library_path.with_extension("settings.json"),
         settings: arcana::model::AppSettings::default(),
         attempted_auto: HashSet::new(),
+        loading_art: HashSet::new(),
         library: arcana::model::Library {
             version: 1,
             games: vec![
@@ -1194,6 +1197,7 @@ fn row_fade_keeps_departed_tiles_until_the_fade_ends() {
         gpu_slots: Vec::new(),
         proton_rows: Vec::new(),
         proton_cancel: None,
+        onboarding: OnboardingState::default(),
     }));
 
     publish(&ui, &state);
@@ -1619,6 +1623,7 @@ fn f_key_toggles_the_favorite() {
         settings_path: library_path.with_extension("settings.json"),
         settings: arcana::model::AppSettings::default(),
         attempted_auto: HashSet::new(),
+        loading_art: HashSet::new(),
         library: arcana::model::Library {
             version: 1,
             games: vec![row_game("amber", "Amber", true, "")],
@@ -1645,6 +1650,7 @@ fn f_key_toggles_the_favorite() {
         gpu_slots: Vec::new(),
         proton_rows: Vec::new(),
         proton_cancel: None,
+        onboarding: OnboardingState::default(),
     }));
     attach(&ui, &state);
     publish(&ui, &state);

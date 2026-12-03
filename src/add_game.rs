@@ -85,6 +85,7 @@ pub(crate) fn open_add_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         locked: false,
         running: false,
         favorite: false,
+        loading: false,
     });
     ui.set_draft_stage(true);
     ui.set_current_title(placeholder.into());

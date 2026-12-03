@@ -91,6 +91,55 @@ fn apply_pad(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, action:
         return;
     };
     if !ui.get_window_focused() {
+        // The shortcut scope lost focus to the search field. One press gives
+        // the keyboard back. The action waits for the next press.
+        if ui.get_onboarding_open() && ui.get_onboarding_search_focused() {
+            ui.set_onboarding_restore_keys(true);
+        }
+        return;
+    }
+    if ui.get_onboarding_open() {
+        if ui.get_onboarding_finishing() {
+            return;
+        }
+        match action {
+            PadAction::Fullscreen => {
+                let mut app = state.lock().expect("library");
+                app.fullscreen = !app.fullscreen;
+                let enabled = app.fullscreen;
+                drop(app);
+                ui.window().set_fullscreen(enabled);
+            }
+            PadAction::Back => {
+                if ui.get_onboarding_skip_confirm() {
+                    ui.invoke_onboarding_cancel_skip();
+                } else if ui.get_onboarding_can_go_back() && !ui.get_onboarding_proton_busy() {
+                    ui.invoke_onboarding_prev_step();
+                } else if ui.get_onboarding_step() == 0 {
+                    ui.invoke_onboarding_request_skip();
+                }
+            }
+            PadAction::Confirm => {
+                if ui.get_onboarding_skip_confirm() {
+                    ui.invoke_onboarding_confirm_skip();
+                } else if ui.get_onboarding_step() == 3 {
+                    if !ui.get_onboarding_proton_busy() {
+                        ui.invoke_onboarding_finish();
+                    }
+                } else {
+                    ui.invoke_onboarding_next_step();
+                }
+            }
+            PadAction::Left if !ui.get_onboarding_skip_confirm() && ui.get_onboarding_step() == 1 => {
+                let next = (ui.get_onboarding_faugus_mode() - 1).max(0);
+                ui.invoke_onboarding_pick_faugus_mode(next);
+            }
+            PadAction::Right if !ui.get_onboarding_skip_confirm() && ui.get_onboarding_step() == 1 => {
+                let next = (ui.get_onboarding_faugus_mode() + 1).min(2);
+                ui.invoke_onboarding_pick_faugus_mode(next);
+            }
+            _ => {}
+        }
         return;
     }
     match action {

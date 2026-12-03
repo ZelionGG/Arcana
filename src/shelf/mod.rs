@@ -341,7 +341,17 @@ fn place_selection(
 fn publish_gap(ui: &MainWindow, state: &Arc<Mutex<AppState>>, gap: SelectGap) {
     let scale = ui.window().scale_factor();
     let (bw, bh, pct) = window_viewport_bucket(ui);
-    let (visible, selected, search_active, library_empty, filters, live_ids, old_ids, new_ids) = {
+    let (
+        visible,
+        selected,
+        search_active,
+        library_empty,
+        filters,
+        live_ids,
+        loading_ids,
+        old_ids,
+        new_ids,
+    ) = {
         let mut app = state.lock().expect("library");
         app.loader.set_viewport(bw, bh, pct);
         app.categories = category_names(&app.library.games);
@@ -356,6 +366,7 @@ fn publish_gap(ui: &MainWindow, state: &Arc<Mutex<AppState>>, gap: SelectGap) {
         let new_ids: Vec<String> = visible.iter().map(|game| game.id.clone()).collect();
         app.visible_ids = new_ids.clone();
         let live_ids: HashSet<String> = app.live.keys().cloned().collect();
+        let loading_ids = app.loading_art.clone();
         let filters: Vec<SharedString> = app
             .categories
             .iter()
@@ -368,6 +379,7 @@ fn publish_gap(ui: &MainWindow, state: &Arc<Mutex<AppState>>, gap: SelectGap) {
             app.library.games.is_empty(),
             filters,
             live_ids,
+            loading_ids,
             old_ids,
             new_ids,
         )
@@ -379,7 +391,14 @@ fn publish_gap(ui: &MainWindow, state: &Arc<Mutex<AppState>>, gap: SelectGap) {
     preload_covers(&visible, scale);
     let cards: Vec<GameCard> = visible
         .iter()
-        .map(|game| card_from(game, live_ids.contains(&game.id), scale))
+        .map(|game| {
+            card_from(
+                game,
+                live_ids.contains(&game.id),
+                loading_ids.contains(&game.id),
+                scale,
+            )
+        })
         .collect();
     let filters = ModelRc::new(VecModel::from(filters));
     let animate = ui.get_row_seen() && old_ids != new_ids;
@@ -435,7 +454,7 @@ fn publish_gap(ui: &MainWindow, state: &Arc<Mutex<AppState>>, gap: SelectGap) {
     sync_selection(ui, state, false);
 }
 
-pub(crate) fn card_from(game: &Game, running: bool, scale: f32) -> GameCard {
+pub(crate) fn card_from(game: &Game, running: bool, loading: bool, scale: f32) -> GameCard {
     let (cover, has_cover) = cached_cover(&game.cover, scale);
     let initial = game_monogram(&game.title);
     let initial_len = initial.chars().count() as i32;
@@ -449,6 +468,7 @@ pub(crate) fn card_from(game: &Game, running: bool, scale: f32) -> GameCard {
         locked: game.is_locked(),
         running,
         favorite: game.favorite,
+        loading,
     }
 }
 
@@ -489,10 +509,11 @@ pub(crate) fn refresh_card_running(ui: &MainWindow, state: &AppState, game_id: &
         return;
     };
     let running = state.live.contains_key(game_id);
+    let loading = state.loading_art.contains(game_id);
     let scale = ui.window().scale_factor();
     let cards_model = ui.get_cards();
     if row < cards_model.row_count() {
-        cards_model.set_row_data(row, card_from(game, running, scale));
+        cards_model.set_row_data(row, card_from(game, running, loading, scale));
         if row == state.selected {
             ui.invoke_sync_shown_card();
         }

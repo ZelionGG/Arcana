@@ -138,6 +138,8 @@ pub struct AppSettings {
     #[serde(default)]
     pub start_fullscreen: bool,
     #[serde(default)]
+    pub onboarding_done: bool,
+    #[serde(default)]
     pub autostart: bool,
     #[serde(default)]
     pub auto_create_shortcuts: bool,
@@ -185,6 +187,7 @@ impl Default for AppSettings {
             system_tray: false,
             start_minimized: false,
             start_fullscreen: false,
+            onboarding_done: false,
             autostart: false,
             auto_create_shortcuts: false,
             preview_volume: default_preview_volume(),

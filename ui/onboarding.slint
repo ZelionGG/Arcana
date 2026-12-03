@@ -1,0 +1,1423 @@
+import { ScrollView } from "std-widgets.slint";
+import { Icon, IconDisplay, IconSet } from "@lucide";
+import { Keycap } from "chrome.slint";
+import { LineEdit } from "fields.slint";
+
+export struct OnboardingChoice {
+    title: string,
+    detail: string,
+    checked: bool,
+    source-index: int,
+}
+
+component PrimaryButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> gold: false;
+    callback clicked();
+
+    height: 44px;
+    min-width: 156px;
+    border-radius: 12px;
+    opacity: root.enabled ? 1.0 : 0.45;
+    background: root.gold
+        ? (touch.has-hover && root.enabled ? #f9b853 : #f8a832)
+        : (touch.has-hover && root.enabled ? #faf4ea : #efe9de);
+    animate background { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: #161513;
+            font-size: 14px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+component SecondaryButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 44px;
+    min-width: 112px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: touch.has-hover && root.enabled ? #ffffff2e : #ffffff18;
+    opacity: root.enabled ? 1.0 : 0.45;
+    background: touch.has-hover && root.enabled ? #252529 : #19191b;
+    animate background, border-color { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: #efe9de;
+            font-size: 14px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+component CheckBoxMark inherits Rectangle {
+    in property <bool> checked;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border-width: 1.5px;
+    border-color: root.checked ? #f8a832 : #ffffff36;
+    background: root.checked ? #f8a832 : #00000000;
+    animate background, border-color { duration: 120ms; }
+
+    if root.checked: Path {
+        x: 3px;
+        y: 3px;
+        width: 12px;
+        height: 12px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: #00000000;
+        stroke: #161513;
+        stroke-width: 3.2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: "M4 12 L10 18 L20 6";
+    }
+}
+
+component ListSearch inherits FocusScope {
+    in-out property <string> text;
+    callback edited(string);
+    callback focus-changed(bool);
+    callback escape-pressed();
+
+    height: 56px;
+    forward-focus: field;
+    focus-on-click: false;
+    focus-on-tab-navigation: false;
+
+    key-pressed(event) => {
+        if event.text == Key.Escape && root.text != "" {
+            root.text = "";
+            root.edited("");
+            accept
+        } else if event.text == Key.Escape {
+            root.escape-pressed();
+            accept
+        } else if event.text == Key.Return {
+            accept
+        } else {
+            reject
+        }
+    }
+
+    field := LineEdit {
+        x: 12px;
+        y: 8px;
+        width: parent.width - 24px;
+        height: 40px;
+        placeholder-text: @tr("Search");
+        text <=> root.text;
+        edited(value) => { root.edited(value); }
+        changed has-focus => { root.focus-changed(self.has-focus); }
+    }
+}
+
+component ChoiceRow inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> checked;
+    callback toggled();
+
+    height: 44px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    background: touch.has-hover ? #ffffff0a : transparent;
+
+    CheckBoxMark {
+        x: 16px;
+        y: 13px;
+        checked: root.checked;
+    }
+
+    Text {
+        x: 46px;
+        y: 0px;
+        width: parent.width - (root.detail == "" ? 62px : 108px);
+        height: 44px;
+        text: root.title;
+        color: #efe9de;
+        font-size: 14px;
+        font-weight: 500;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if root.detail != "": Text {
+        x: parent.width - 16px - self.width;
+        y: 0px;
+        height: 44px;
+        text: root.detail;
+        color: #9c968d;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+component ModeCard inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> selected;
+    callback clicked();
+
+    in property <length> card-width: 240px;
+    width: root.card-width;
+    horizontal-stretch: 0;
+    min-height: 148px;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: root.selected ? #f8a832 : (touch.has-hover ? #ffffff28 : #ffffff14);
+    background: !root.selected && touch.has-hover ? #1f1f22cc : #19191bcc;
+    animate background, border-color { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    if root.selected: Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: 13px;
+        background: #f8a83214;
+    }
+
+    Rectangle {
+        x: 20px;
+        y: 20px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: root.selected ? #f8a832 : #ffffff40;
+        background: #00000000;
+
+        if root.selected: Rectangle {
+            x: 4px;
+            y: 4px;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: #f8a832;
+        }
+    }
+
+    title-label := Text {
+        x: 46px;
+        y: 18px;
+        width: root.width - 66px;
+        max-height: 40px;
+        text: root.title;
+        color: #efe9de;
+        font-size: 15px;
+        font-weight: 600;
+        vertical-alignment: top;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+
+    title-rule := Rectangle {
+        x: 20px;
+        y: title-label.y + title-label.height + 8px;
+        width: parent.width - 40px;
+        height: 1px;
+        background: #ffffff18;
+    }
+
+    Text {
+        x: 20px;
+        y: title-rule.y + title-rule.height + 16px;
+        width: root.width - 40px;
+        height: 58px;
+        text: root.subtitle;
+        color: #9c968d;
+        font-size: 13px;
+        vertical-alignment: top;
+        wrap: word-wrap;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component StepDots inherits HorizontalLayout {
+    in property <int> count: 2;
+    in property <int> active: 0;
+    spacing: 10px;
+    alignment: center;
+
+    for i in root.count: Rectangle {
+        width: i == root.active ? 22px : 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: i == root.active ? #f8a832 : #ffffff2e;
+        animate width, background { duration: 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    }
+}
+
+component StatusDot inherits Rectangle {
+    in property <bool> ok;
+    width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    background: root.ok ? #4ecb71 : #f0a04a;
+}
+
+component ShortcutDivider inherits Rectangle {
+    width: 1px;
+    height: 14px;
+    background: #ffffff2e;
+}
+
+component Binding inherits Rectangle {
+    in property <string> action;
+    in property <length> slot-width: 112px;
+    width: root.slot-width;
+    height: 20px;
+
+    HorizontalLayout {
+        width: 100%;
+        height: 100%;
+        spacing: 8px;
+        alignment: center;
+        cross-axis-alignment: center;
+
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: center;
+            cross-axis-alignment: center;
+            @children
+        }
+
+        Text {
+            height: 20px;
+            text: root.action;
+            color: #cfc8bc;
+            font-size: 12px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component ShortcutLine inherits HorizontalLayout {
+    in property <string> source;
+    in property <Icon> glyph;
+    spacing: 12px;
+    alignment: center;
+    height: 28px;
+    cross-axis-alignment: center;
+
+    HorizontalLayout {
+        width: 108px;
+        height: 20px;
+        spacing: 6px;
+        alignment: end;
+        cross-axis-alignment: center;
+
+        IconDisplay {
+            icon: root.glyph;
+            size: 14px;
+            stroke: #9c968d;
+            stroke-width: 1.75;
+        }
+
+        Text {
+            text: root.source;
+            height: 20px;
+            color: #9c968d;
+            font-size: 12px;
+            font-weight: 500;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+        }
+    }
+
+    @children
+}
+
+export component OnboardingScreen inherits Rectangle {
+    width: 100%;
+    height: 100%;
+    background: #121214;
+    opacity: root.open ? 1.0 : 0.0;
+    animate opacity { duration: 240ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    visible: self.opacity > 0.01;
+
+    property <float> ui-scale: clamp(min(root.width / 1280px, root.height / 760px), 0.92, 1.3);
+    property <length> content-width: min(round(900 * root.ui-scale) * 1px, root.width - 96px);
+    property <length> card-width: round((root.content-width - 28px) / 3px) * 1px;
+    property <length> logo-home-w: round(180 * root.ui-scale) * 1px;
+    property <length> logo-home-h: round(170 * root.ui-scale) * 1px;
+    property <length> logo-top-w: round(68 * root.ui-scale) * 1px;
+    property <length> logo-top-h: round(64 * root.ui-scale) * 1px;
+    property <bool> home-layout: root.step == 0 || root.finishing;
+    property <length> logo-w: root.home-layout ? root.logo-home-w : root.logo-top-w;
+    property <length> logo-h: root.home-layout ? root.logo-home-h : root.logo-top-h;
+    property <length> welcome-stack: root.logo-home-h + round(20 * root.ui-scale) * 1px + root.welcome-title-size + 8px + root.subtitle-size + round(20 * root.ui-scale) * 1px + 98px;
+    property <length> logo-y: round((root.home-layout
+        ? 60px + max(0px, (root.height - 108px - root.welcome-stack) / 2) + (root.finishing || root.intro-stage >= 1 ? 0px : 18px)
+        : round(28 * root.ui-scale) * 1px + (round(76 * root.ui-scale) * 1px - root.logo-top-h) / 2) / 1px) * 1px;
+    property <length> heading-size: round(28 * root.ui-scale) * 1px;
+    property <length> welcome-title-size: round(36 * root.ui-scale) * 1px;
+    property <length> subtitle-size: round(15 * root.ui-scale) * 1px;
+    // Keep clear air between the step body and the footer buttons.
+    property <length> step-safe-gap: 48px;
+    property <bool> step-has-list: root.step == 2 || (root.step == 1 && root.faugus-mode == 1);
+    // Title block, the gap under it, and the "Select all" bar, measured above the viewport.
+    property <length> list-above-scroll: root.heading-size + root.subtitle-size + 24px + 22px + 45px;
+
+    in property <bool> open: false;
+    in property <bool> finishing: false;
+    // 0 = Welcome, 1 = Faugus, 2 = Steam, 3 = Environment & Ready
+    in property <int> step: 0;
+    in property <int> dot-index: 0;
+    in property <int> dot-count: 2;
+    in property <bool> can-go-back: false;
+    // 0 = English, 1 = Français
+    in property <int> lang-index: 0;
+    in property <bool> skip-confirm: false;
+
+    // Staggered Welcome entrance (0 -> 1 logo -> 2 title -> 3 controls)
+    in property <int> intro-stage: 3;
+    // Directional slide on step change (+1 next from right, -1 back from left)
+    in property <int> slide-dir: 1;
+    in property <float> slide-t: 1.0;
+    in property <bool> slide-anim: false;
+
+    in property <int> faugus-count: 0;
+    in property <int> faugus-selected-count: 0;
+    // 0 = Migrate all, 1 = Select what to migrate, 2 = Start fresh
+    in property <int> faugus-mode: 0;
+    in-out property <string> faugus-query;
+    in property <bool> faugus-filtering: false;
+    in property <bool> faugus-shown-all: false;
+    in property <[OnboardingChoice]> faugus-items;
+
+    in property <int> steam-count: 0;
+    in property <int> steam-selected-count: 0;
+    in-out property <string> steam-query;
+    in property <bool> steam-filtering: false;
+    in property <bool> steam-shown-all: false;
+    in property <[OnboardingChoice]> steam-items;
+    in-out property <bool> search-focused: false;
+
+    in property <bool> env-steam-ok: false;
+    in property <bool> env-umu-ok: false;
+    in property <int> env-proton-count: 0;
+    in property <bool> proton-busy: false;
+    in property <int> proton-phase: 0;
+    in property <bool> proton-known: false;
+    in property <float> proton-progress: 0;
+    in property <string> proton-amount;
+    in property <string> proton-status;
+
+    callback pick-lang(int);
+    callback next-step();
+    callback prev-step();
+    callback request-skip();
+    callback cancel-skip();
+    callback confirm-skip();
+    callback pick-faugus-mode(int);
+    callback toggle-faugus-item(int);
+    callback toggle-faugus-all();
+    callback edit-faugus-query(string);
+    callback toggle-steam-item(int);
+    callback toggle-steam-all();
+    callback edit-steam-query(string);
+    callback search-escape();
+    callback release-keys();
+    callback install-default-proton();
+    callback finish();
+
+    // Subtle orbital hairline arcs in the background.
+    Image {
+        source: @image-url("../assets/arcana-arcs.svg");
+        width: 100%;
+        height: 100%;
+        image-fit: cover;
+    }
+
+    // Swallow pointer events so nothing clicks through to the shelf behind.
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        enabled: root.open;
+        clicked => { root.release-keys(); }
+    }
+
+    // Top-right language switcher on Welcome screen.
+    if root.step == 0 && !root.finishing: Rectangle {
+        x: parent.width - self.width - 28px;
+        y: 24px;
+        width: 112px;
+        height: 34px;
+        border-radius: 17px;
+        border-width: 1px;
+        border-color: #ffffff18;
+        background: #19191b;
+        opacity: root.intro-stage >= 3 ? 1.0 : 0.0;
+        animate opacity { duration: 360ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+        HorizontalLayout {
+            padding: 3px;
+            spacing: 2px;
+
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 14px;
+                background: root.lang-index == 0 ? #efe9de : transparent;
+                Text {
+                    text: "EN";
+                    color: root.lang-index == 0 ? #161513 : #cfc8bc;
+                    font-size: 12px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.pick-lang(0); }
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 14px;
+                background: root.lang-index == 1 ? #efe9de : transparent;
+                Text {
+                    text: "FR";
+                    color: root.lang-index == 1 ? #161513 : #cfc8bc;
+                    font-size: 12px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.pick-lang(1); }
+                }
+            }
+        }
+    }
+
+    // STEP 0: WELCOME (staggered entrance + directional slide on return, also reused for finishing loader)
+    if root.home-layout: VerticalLayout {
+        width: 100%;
+        height: 100%;
+        padding-top: 48px;
+        padding-bottom: 36px;
+        padding-left: 48px;
+        padding-right: 48px;
+
+        Rectangle {
+            height: 12px;
+            vertical-stretch: 0;
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+
+            Rectangle {
+                width: min(640px, parent.width);
+                height: welcome-body.preferred-height;
+                x: round((parent.width - self.width) / 2px) * 1px + (root.finishing ? 0px : (1.0 - root.slide-t) * root.slide-dir * 56px);
+                y: round((parent.height - self.height) / 2px) * 1px;
+                opacity: root.finishing ? 1.0 : root.slide-t;
+                animate x, opacity {
+                    duration: 240ms;
+                    easing: cubic-bezier(0.22, 1, 0.36, 1);
+                    enabled: root.slide-anim && !root.finishing;
+                }
+
+                welcome-body := VerticalLayout {
+                    width: 100%;
+                    spacing: round(20 * root.ui-scale) * 1px;
+                    alignment: center;
+
+                    // The mark itself glides from here to the header; this only reserves its place.
+                    Rectangle {
+                        height: root.logo-home-h;
+                    }
+
+                    // Stage 2: Title + subtitle
+                    Rectangle {
+                        height: welcome-copy.preferred-height;
+                        opacity: root.finishing || root.intro-stage >= 2 ? 1.0 : 0.0;
+                        animate opacity {
+                            duration: 480ms;
+                            easing: cubic-bezier(0.22, 1, 0.36, 1);
+                        }
+                        welcome-copy := VerticalLayout {
+                            width: 100%;
+                            y: root.finishing || root.intro-stage >= 2 ? 0px : 14px;
+                            spacing: 8px;
+                            animate y {
+                                duration: 480ms;
+                                easing: cubic-bezier(0.22, 1, 0.36, 1);
+                            }
+                            Text {
+                                text: "Arcana";
+                                color: #efe9de;
+                                font-size: root.welcome-title-size;
+                                font-weight: 500;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: root.finishing
+                                    ? @tr("Loading your library")
+                                    : @tr("Your Linux game library, ready to play.");
+                                color: #9c968d;
+                                font-size: root.subtitle-size;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+
+                    // Stage 3: Actions (or indeterminate library loader while finishing)
+                    if !root.finishing: Rectangle {
+                        height: welcome-actions.preferred-height;
+                        opacity: root.intro-stage >= 3 ? 1.0 : 0.0;
+                        animate opacity {
+                            duration: 440ms;
+                            easing: cubic-bezier(0.22, 1, 0.36, 1);
+                        }
+                        welcome-actions := VerticalLayout {
+                            width: 100%;
+                            padding-top: 12px;
+                            spacing: 12px;
+                            y: root.intro-stage >= 3 ? 0px : 12px;
+                            animate y {
+                                duration: 440ms;
+                                easing: cubic-bezier(0.22, 1, 0.36, 1);
+                            }
+
+                            HorizontalLayout {
+                                alignment: center;
+                                PrimaryButton {
+                                    label: @tr("Get started");
+                                    min-width: 210px;
+                                    clicked => { root.next-step(); }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    height: 44px;
+                                    width: skip-text.preferred-width + 20px;
+                                    background: transparent;
+                                    skip-text := Text {
+                                        text: @tr("Skip");
+                                        color: skip-touch.has-hover ? #efe9de : #9c968d;
+                                        font-size: 14px;
+                                        font-weight: 500;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    skip-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.request-skip(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.finishing: Rectangle {
+                        height: 98px;
+
+                        Rectangle {
+                            property <float> sweep: 0.5 - 0.5 * cos(360deg * animation-tick() / 1.4s);
+                            width: 240px;
+                            height: 6px;
+                            x: (parent.width - self.width) / 2;
+                            y: 16px;
+                            border-radius: 3px;
+                            background: #ffffff14;
+                            clip: true;
+
+                            Rectangle {
+                                width: parent.width * 0.38;
+                                height: 100%;
+                                x: (parent.width - self.width) * parent.sweep;
+                                border-radius: 3px;
+                                background: #f8a832;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 44px;
+            vertical-stretch: 0;
+            opacity: !root.finishing && root.intro-stage >= 3 ? 1.0 : 0.0;
+            animate opacity { duration: 360ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            StepDots {
+                width: self.preferred-width;
+                height: 8px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                count: root.dot-count;
+                active: root.dot-index;
+            }
+        }
+    }
+
+    // STEPS 1, 2, 3: ANCHORED TOP LOGO + SLIDING CENTERED CONTENT + ANCHORED FOOTER
+    if !root.home-layout: VerticalLayout {
+        width: 100%;
+        height: 100%;
+        padding-top: round(28 * root.ui-scale) * 1px;
+        padding-bottom: 36px;
+        padding-left: 48px;
+        padding-right: 48px;
+        spacing: 12px;
+
+        // Reserves the header slot. The mark glides into it from the welcome screen.
+        Rectangle {
+            height: round(76 * root.ui-scale) * 1px;
+            vertical-stretch: 0;
+        }
+
+        // Vertically centered, sliding central step body
+        step-band := Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            property <length> list-room: self.height - root.step-safe-gap - root.list-above-scroll;
+            property <length> steam-scroll-max: max(132px, self.list-room - (root.steam-count > 8 ? 56px : 0px));
+            property <length> faugus-scroll-max: max(132px, self.list-room - 170px - (root.faugus-count > 8 ? 56px : 0px));
+
+            Rectangle {
+                width: root.content-width;
+                height: root.step-has-list
+                    ? min(step-stage.preferred-height, max(0px, parent.height - root.step-safe-gap))
+                    : step-stage.preferred-height;
+                x: round((parent.width - self.width) / 2px) * 1px + (1.0 - root.slide-t) * root.slide-dir * 56px;
+                y: root.step-has-list ? 0px : round((parent.height - self.height) / 2px) * 1px;
+                opacity: root.slide-t;
+                animate x, opacity {
+                    duration: 240ms;
+                    easing: cubic-bezier(0.22, 1, 0.36, 1);
+                    enabled: root.slide-anim;
+                }
+
+                step-stage := VerticalLayout {
+                    width: 100%;
+                    spacing: 22px;
+
+                // STEP 1: FAUGUS MIGRATION
+                if root.step == 1: VerticalLayout {
+                    spacing: 22px;
+
+                    VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: @tr("Faugus library found");
+                            color: #efe9de;
+                            font-size: root.heading-size;
+                            font-weight: 500;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: root.faugus-count == 1
+                                ? @tr("1 game detected in your Faugus installation.")
+                                : @tr("{} games detected in your Faugus installation.", root.faugus-count);
+                            color: #9c968d;
+                            font-size: root.subtitle-size;
+                            horizontal-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 148px;
+
+                        HorizontalLayout {
+                        x: round((parent.width - self.width) / 2px) * 1px;
+                        width: root.card-width * 3 + 28px;
+                        spacing: 14px;
+
+                        ModeCard {
+                            card-width: root.card-width;
+                            title: @tr("Migrate all");
+                            subtitle: @tr("Bring over all your games, prefixes, and settings. Faugus stays untouched.");
+                            selected: root.faugus-mode == 0;
+                            clicked => { root.pick-faugus-mode(0); }
+                        }
+
+                        ModeCard {
+                            card-width: root.card-width;
+                            title: @tr("Select what to migrate");
+                            subtitle: @tr("Pick only the games you want to copy into Arcana.");
+                            selected: root.faugus-mode == 1;
+                            clicked => { root.pick-faugus-mode(1); }
+                        }
+
+                        ModeCard {
+                            card-width: root.card-width;
+                            title: @tr("Start fresh");
+                            subtitle: @tr("Leave Faugus untouched and start without migrating.");
+                            selected: root.faugus-mode == 2;
+                            clicked => { root.pick-faugus-mode(2); }
+                        }
+                        }
+                    }
+
+                    if root.faugus-mode == 1: Rectangle {
+                        background: #19191bcc;
+                        border-radius: 16px;
+                        border-width: 1px;
+                        border-color: #ffffff14;
+                        clip: true;
+
+                        VerticalLayout {
+                            if root.faugus-count > 8: ListSearch {
+                                text <=> root.faugus-query;
+                                edited(value) => { root.edit-faugus-query(value); }
+                                focus-changed(focused) => { root.search-focused = focused; }
+                                escape-pressed => { root.search-escape(); }
+                            }
+
+                            Rectangle {
+                                height: 44px;
+                                background: #ffffff06;
+
+                                HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    spacing: 12px;
+                                    alignment: space-between;
+                                    cross-axis-alignment: center;
+
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        cross-axis-alignment: center;
+                                        CheckBoxMark {
+                                            checked: root.faugus-shown-all;
+                                        }
+                                        Text {
+                                            text: root.faugus-filtering ? @tr("Select shown") : @tr("Select all");
+                                            color: #efe9de;
+                                            font-size: 14px;
+                                            font-weight: 500;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    Text {
+                                        text: root.faugus-selected-count + " / " + root.faugus-count;
+                                        color: #9c968d;
+                                        font-size: 13px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.toggle-faugus-all(); }
+                                }
+                            }
+
+                            Rectangle {
+                                height: 1px;
+                                background: #ffffff12;
+                            }
+
+                            ScrollView {
+                                height: min(step-band.faugus-scroll-max, max(44px, root.faugus-items.length * 44px));
+                                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+                                VerticalLayout {
+                                    alignment: start;
+                                    if root.faugus-items.length == 0 && root.faugus-count > 0: Text {
+                                        height: 44px;
+                                        text: @tr("No games match");
+                                        color: #9c968d;
+                                        font-size: 14px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    for item in root.faugus-items: ChoiceRow {
+                                        title: item.title;
+                                        detail: item.detail;
+                                        checked: item.checked;
+                                        toggled => { root.toggle-faugus-item(item.source-index); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // STEP 2: STEAM GAMES
+                if root.step == 2: VerticalLayout {
+                    spacing: 22px;
+
+                    VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: @tr("Steam games detected");
+                            color: #efe9de;
+                            font-size: root.heading-size;
+                            font-weight: 500;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: @tr("Choose which installed Steam games to add to your Arcana shelf.");
+                            color: #9c968d;
+                            font-size: root.subtitle-size;
+                            horizontal-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        background: #19191bcc;
+                        border-radius: 16px;
+                        border-width: 1px;
+                        border-color: #ffffff14;
+                        clip: true;
+
+                        VerticalLayout {
+                            if root.steam-count > 8: ListSearch {
+                                text <=> root.steam-query;
+                                edited(value) => { root.edit-steam-query(value); }
+                                focus-changed(focused) => { root.search-focused = focused; }
+                                escape-pressed => { root.search-escape(); }
+                            }
+
+                            Rectangle {
+                                height: 44px;
+                                background: #ffffff06;
+
+                                HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    spacing: 12px;
+                                    alignment: space-between;
+                                    cross-axis-alignment: center;
+
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        cross-axis-alignment: center;
+                                        CheckBoxMark {
+                                            checked: root.steam-shown-all;
+                                        }
+                                        Text {
+                                            text: root.steam-filtering ? @tr("Select shown") : @tr("Select all");
+                                            color: #efe9de;
+                                            font-size: 14px;
+                                            font-weight: 500;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    Text {
+                                        text: root.steam-selected-count + " / " + root.steam-count;
+                                        color: #9c968d;
+                                        font-size: 13px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.toggle-steam-all(); }
+                                }
+                            }
+
+                            Rectangle {
+                                height: 1px;
+                                background: #ffffff12;
+                            }
+
+                            ScrollView {
+                                height: min(step-band.steam-scroll-max, max(44px, root.steam-items.length * 44px));
+                                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+                                VerticalLayout {
+                                    alignment: start;
+                                    if root.steam-items.length == 0 && root.steam-count > 0: Text {
+                                        height: 44px;
+                                        text: @tr("No games match");
+                                        color: #9c968d;
+                                        font-size: 14px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    for item in root.steam-items: ChoiceRow {
+                                        title: item.title;
+                                        detail: item.detail;
+                                        checked: item.checked;
+                                        toggled => { root.toggle-steam-item(item.source-index); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // STEP 3: ENVIRONMENT & READY
+                if root.step == 3: VerticalLayout {
+                    spacing: 22px;
+
+                    VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: @tr("All set");
+                            color: #efe9de;
+                            font-size: root.heading-size;
+                            font-weight: 500;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: @tr("Here is what Arcana found on this machine.");
+                            color: #9c968d;
+                            font-size: root.subtitle-size;
+                            horizontal-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        background: #19191b;
+                        border-radius: 16px;
+                        border-width: 1px;
+                        border-color: #ffffff14;
+
+                        VerticalLayout {
+                            padding: 20px;
+                            spacing: 16px;
+
+                            HorizontalLayout {
+                                height: 24px;
+                                spacing: 12px;
+                                alignment: space-between;
+                                cross-axis-alignment: center;
+
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    cross-axis-alignment: center;
+                                    StatusDot { ok: root.env-steam-ok; }
+                                    Text {
+                                        height: 24px;
+                                        text: "Steam";
+                                        color: #efe9de;
+                                        font-size: 15px;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                Text {
+                                    height: 24px;
+                                    text: root.env-steam-ok ? @tr("Detected") : @tr("Not found");
+                                    color: root.env-steam-ok ? #cfc8bc : #f0a04a;
+                                    font-size: 14px;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: #ffffff10; }
+
+                            HorizontalLayout {
+                                height: 24px;
+                                spacing: 12px;
+                                alignment: space-between;
+                                cross-axis-alignment: center;
+
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    cross-axis-alignment: center;
+                                    StatusDot { ok: true; }
+                                    Text {
+                                        height: 24px;
+                                        text: "umu-run";
+                                        color: #efe9de;
+                                        font-size: 15px;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                Text {
+                                    height: 24px;
+                                    text: root.env-umu-ok
+                                        ? @tr("Ready")
+                                        : @tr("Downloaded automatically on first launch");
+                                    color: #cfc8bc;
+                                    font-size: 14px;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: #ffffff10; }
+
+                            VerticalLayout {
+                                spacing: 10px;
+
+                                HorizontalLayout {
+                                    height: root.env-proton-count == 0 ? 44px : 24px;
+                                    spacing: 12px;
+                                    alignment: space-between;
+                                    cross-axis-alignment: center;
+
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        cross-axis-alignment: center;
+                                        StatusDot { ok: root.env-proton-count > 0; }
+                                        Text {
+                                            height: 24px;
+                                            text: "Proton";
+                                            color: #efe9de;
+                                            font-size: 15px;
+                                            font-weight: 500;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        cross-axis-alignment: center;
+
+                                        Text {
+                                            height: 24px;
+                                            text: root.env-proton-count == 0
+                                                ? @tr("No version found")
+                                                : (root.env-proton-count == 1
+                                                    ? @tr("1 version found")
+                                                    : @tr("{} versions found", root.env-proton-count));
+                                            color: root.env-proton-count > 0 ? #cfc8bc : #f0a04a;
+                                            font-size: 14px;
+                                            font-weight: 500;
+                                            vertical-alignment: center;
+                                        }
+
+                                        if root.env-proton-count == 0: SecondaryButton {
+                                            label: root.proton-busy ? @tr("Installing...") : @tr("Install Proton");
+                                            min-width: 128px;
+                                            enabled: !root.proton-busy;
+                                            clicked => { root.install-default-proton(); }
+                                        }
+                                    }
+                                }
+
+                                if root.proton-busy: VerticalLayout {
+                                    spacing: 6px;
+                                    HorizontalLayout {
+                                        alignment: space-between;
+                                        Text {
+                                            text: root.proton-phase == 2
+                                                ? @tr("Extracting Proton...")
+                                                : @tr("Downloading Proton...");
+                                            color: #9c968d;
+                                            font-size: 12px;
+                                        }
+                                        Text {
+                                            text: root.proton-amount;
+                                            color: #cfc8bc;
+                                            font-size: 12px;
+                                        }
+                                    }
+                                    Rectangle {
+                                        height: 6px;
+                                        border-radius: 3px;
+                                        background: #ffffff14;
+                                        clip: true;
+                                        Rectangle {
+                                            x: 0px;
+                                            y: 0px;
+                                            height: 100%;
+                                            width: root.proton-known
+                                                ? parent.width * clamp(root.proton-progress, 0.0, 1.0)
+                                                : parent.width * 0.35;
+                                            border-radius: 3px;
+                                            background: #f8a832;
+                                        }
+                                    }
+                                }
+
+                                if root.proton-status != "": Text {
+                                    text: root.proton-status;
+                                    color: #f0a04a;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        background: #19191b;
+                        border-radius: 16px;
+                        border-width: 1px;
+                        border-color: #ffffff14;
+
+                        VerticalLayout {
+                            padding-top: 16px;
+                            padding-bottom: 16px;
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            spacing: 12px;
+
+                            ShortcutLine {
+                                source: @tr("Keyboard");
+                                glyph: IconSet.Keyboard;
+                                Binding {
+                                    action: @tr("Move");
+                                    slot-width: 136px;
+                                    Keycap { label: "←"; }
+                                    Keycap { label: "→"; }
+                                }
+                                ShortcutDivider {}
+                                Binding {
+                                    action: @tr("Play");
+                                    slot-width: 88px;
+                                    Keycap { label: "↵"; }
+                                }
+                                ShortcutDivider {}
+                                Binding {
+                                    action: @tr("Search");
+                                    slot-width: 104px;
+                                    Keycap { label: "S"; }
+                                }
+                                ShortcutDivider {}
+                                Binding {
+                                    action: @tr("Fullscreen");
+                                    slot-width: 148px;
+                                    Keycap { label: "F11"; }
+                                }
+                            }
+
+                            ShortcutLine {
+                                source: @tr("Controller");
+                                glyph: IconSet.Gamepad2;
+                                Binding {
+                                    action: @tr("Move");
+                                    slot-width: 136px;
+                                    Keycap { label: "D-pad"; }
+                                }
+                                ShortcutDivider {}
+                                Binding {
+                                    action: @tr("Play");
+                                    slot-width: 88px;
+                                    Keycap { label: "A"; }
+                                }
+                                ShortcutDivider {}
+                                Binding {
+                                    action: @tr("Options");
+                                    slot-width: 104px;
+                                    Keycap { label: "X"; }
+                                }
+                                ShortcutDivider {}
+                                Binding {
+                                    action: @tr("Fullscreen");
+                                    slot-width: 148px;
+                                    Keycap { label: "Start"; }
+                                }
+                            }
+                        }
+                    }
+                }
+                }
+            }
+        }
+
+        // Dots stay on the center line. Button widths must not push them.
+        Rectangle {
+            height: 44px;
+            vertical-stretch: 0;
+
+            HorizontalLayout {
+                width: 100%;
+                height: 100%;
+                alignment: space-between;
+                cross-axis-alignment: center;
+
+                SecondaryButton {
+                    label: @tr("Back");
+                    enabled: root.can-go-back && !root.proton-busy;
+                    opacity: root.can-go-back ? (root.proton-busy ? 0.45 : 1.0) : 0.0;
+                    clicked => { root.prev-step(); }
+                }
+
+                if root.step == 3: PrimaryButton {
+                    label: @tr("Open Arcana");
+                    enabled: !root.proton-busy;
+                    clicked => { root.finish(); }
+                }
+
+                if root.step != 3: PrimaryButton {
+                    label: @tr("Continue");
+                    clicked => { root.next-step(); }
+                }
+            }
+
+            StepDots {
+                width: self.preferred-width;
+                height: 8px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                count: root.dot-count;
+                active: root.dot-index;
+            }
+        }
+    }
+
+    // One mark for every step. Its center stays on the vertical midline, so it only travels straight up or down.
+    Image {
+        source: @image-url("../assets/arcana-glow.svg");
+        width: logo-mark.width * 2.6;
+        height: self.width;
+        x: logo-mark.x + logo-mark.width / 2 - self.width / 2;
+        y: logo-mark.y + logo-mark.height / 2 - self.height / 2;
+        opacity: logo-mark.opacity;
+        image-fit: contain;
+    }
+
+    logo-mark := Image {
+        source: @image-url("../assets/arcana-mark.svg");
+        x: (parent.width - self.width) / 2;
+        y: root.logo-y;
+        width: root.logo-w;
+        height: root.logo-h;
+        image-fit: contain;
+        opacity: root.step == 0 && !root.finishing ? (root.intro-stage >= 1 ? 1.0 : 0.0) : 1.0;
+        animate y, width, height, opacity {
+            duration: 520ms;
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
+        }
+    }
+
+    // SKIP CONFIRMATION MODAL
+    if root.skip-confirm: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #000000b3;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            clicked => { root.cancel-skip(); }
+        }
+
+        Rectangle {
+            x: round((parent.width - self.width) / 2px) * 1px;
+            y: round((parent.height - self.height) / 2px) * 1px;
+            width: min(440px, parent.width - 48px);
+            height: skip-box.preferred-height;
+            background: #1b1a1f;
+            border-radius: 16px;
+            border-width: 1px;
+            border-color: #ffffff1f;
+            drop-shadow-blur: 28px;
+            drop-shadow-color: #00000088;
+            drop-shadow-offset-y: 8px;
+
+            TouchArea {
+                width: 100%;
+                height: 100%;
+            }
+
+            skip-box := VerticalLayout {
+                padding: 26px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 44px;
+                        height: 44px;
+                        border-radius: 22px;
+                        background: #f0a04a1f;
+                        IconDisplay {
+                            x: 10px;
+                            y: 10px;
+                            icon: IconSet.CircleExclamationPoint;
+                            stroke: #f0a04a;
+                            size: 24px;
+                        }
+                        Rectangle {
+                            width: 2.5px;
+                            height: 2.5px;
+                            x: round((parent.width - self.width) / 2px) * 1px;
+                            y: 27px;
+                            border-radius: 1.25px;
+                            background: #f0a04a;
+                        }
+                    }
+                }
+
+                Text {
+                    text: @tr("Skip setup?");
+                    color: #efe9de;
+                    font-size: 20px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                }
+
+                Text {
+                    text: @tr("No Faugus or Steam games will be imported. Your library will start empty, and you can add games later.");
+                    color: #cfc8bc;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    padding-top: 8px;
+                    spacing: 12px;
+                    alignment: center;
+
+                    SecondaryButton {
+                        label: @tr("Go back");
+                        horizontal-stretch: 1;
+                        clicked => { root.cancel-skip(); }
+                    }
+
+                    PrimaryButton {
+                        label: @tr("Skip anyway");
+                        gold: true;
+                        horizontal-stretch: 1;
+                        clicked => { root.confirm-skip(); }
+                    }
+                }
+            }
+        }
+    }
+}

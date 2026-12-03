@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <defs>
+    <!-- Warm amber haze hugging the left and right crests -->
+    <radialGradient id="haze-left" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f8a832" stop-opacity="0.16"/>
+      <stop offset="45%" stop-color="#f8a832" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#f8a832" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="haze-right" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f8a832" stop-opacity="0.14"/>
+      <stop offset="45%" stop-color="#f8a832" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#f8a832" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Crisp hairline gradient: bright cream/amber on flanks, fades behind center -->
+    <linearGradient id="ribbon-main" x1="0%" y1="75%" x2="100%" y2="25%">
+      <stop offset="0%" stop-color="#f8a832" stop-opacity="0.15"/>
+      <stop offset="14%" stop-color="#f8c87a" stop-opacity="0.65"/>
+      <stop offset="28%" stop-color="#f8a832" stop-opacity="0.32"/>
+      <stop offset="40%" stop-color="#f8a832" stop-opacity="0.03"/>
+      <stop offset="60%" stop-color="#f8a832" stop-opacity="0.03"/>
+      <stop offset="74%" stop-color="#f8a832" stop-opacity="0.36"/>
+      <stop offset="86%" stop-color="#f8c87a" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#f8a832" stop-opacity="0.12"/>
+    </linearGradient>
+
+    <linearGradient id="ribbon-soft" x1="0%" y1="75%" x2="100%" y2="25%">
+      <stop offset="0%" stop-color="#f8a832" stop-opacity="0.08"/>
+      <stop offset="18%" stop-color="#efe9de" stop-opacity="0.38"/>
+      <stop offset="34%" stop-color="#f8a832" stop-opacity="0.16"/>
+      <stop offset="44%" stop-color="#f8a832" stop-opacity="0"/>
+      <stop offset="58%" stop-color="#f8a832" stop-opacity="0"/>
+      <stop offset="76%" stop-color="#f8a832" stop-opacity="0.22"/>
+      <stop offset="90%" stop-color="#efe9de" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#f8a832" stop-opacity="0.06"/>
+    </linearGradient>
+
+    <linearGradient id="ribbon-glow" x1="0%" y1="75%" x2="100%" y2="25%">
+      <stop offset="0%" stop-color="#f8a832" stop-opacity="0.02"/>
+      <stop offset="15%" stop-color="#f8a832" stop-opacity="0.14"/>
+      <stop offset="30%" stop-color="#f8a832" stop-opacity="0.06"/>
+      <stop offset="42%" stop-color="#f8a832" stop-opacity="0"/>
+      <stop offset="58%" stop-color="#f8a832" stop-opacity="0"/>
+      <stop offset="75%" stop-color="#f8a832" stop-opacity="0.07"/>
+      <stop offset="87%" stop-color="#f8a832" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#f8a832" stop-opacity="0.02"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Soft ambient glow along the two flanks -->
+  <ellipse cx="235" cy="640" rx="340" ry="115" fill="url(#haze-left)" transform="rotate(-38 235 640)"/>
+  <ellipse cx="1365" cy="245" rx="340" ry="115" fill="url(#haze-right)" transform="rotate(-36 1365 245)"/>
+
+  <!-- Soft luminous under-strokes -->
+  <path
+    d="M 25 910 C 145 620, 385 435, 760 415 C 1120 395, 1335 280, 1465 -10"
+    fill="none"
+    stroke="url(#ribbon-glow)"
+    stroke-width="14"
+  />
+  <path
+    d="M -10 795 C 175 565, 390 410, 770 398 C 1150 386, 1385 260, 1615 55"
+    fill="none"
+    stroke="url(#ribbon-glow)"
+    stroke-width="9"
+  />
+
+  <!-- Crisp flowing hairline curves exiting bottom-left, left, top-right, and right -->
+  <path
+    d="M 25 910 C 145 620, 385 435, 760 415 C 1120 395, 1335 280, 1465 -10"
+    fill="none"
+    stroke="url(#ribbon-main)"
+    stroke-width="1.25"
+  />
+  <path
+    d="M -10 795 C 175 565, 390 410, 770 398 C 1150 386, 1385 260, 1615 55"
+    fill="none"
+    stroke="url(#ribbon-soft)"
+    stroke-width="1"
+  />
+  <path
+    d="M 145 910 C 225 605, 435 460, 805 442 C 1175 424, 1410 380, 1615 275"
+    fill="none"
+    stroke="url(#ribbon-soft)"
+    stroke-width="1"
+  />
+  <path
+    d="M -15 860 C 195 585, 415 430, 790 425 C 1145 420, 1370 310, 1615 130"
+    fill="none"
+    stroke="url(#ribbon-soft)"
+    stroke-width="0.9"
+  />
+</svg>

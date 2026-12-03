@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -6,7 +7,21 @@ use serde_json::Value;
 use crate::model::{
     game_id_from_arguments, slugify, umu_game_id, AppSettings, ArtMode, Game, GameKind, Library,
 };
+use crate::steam_library::InstalledGame;
 use crate::DEFAULT_PROTON;
+
+pub const ONBOARDING_STEP_WELCOME: i32 = 0;
+pub const ONBOARDING_STEP_FAUGUS: i32 = 1;
+pub const ONBOARDING_STEP_STEAM: i32 = 2;
+pub const ONBOARDING_STEP_ENV: i32 = 3;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FaugusEntry {
+    pub id: String,
+    pub title: String,
+    pub kind: GameKind,
+    pub steam_app_id: Option<String>,
+}
 
 pub fn load_settings(path: &Path) -> AppSettings {
     let Ok(text) = fs::read_to_string(path) else {
@@ -58,6 +73,83 @@ pub fn load_or_import(
 }
 
 pub fn import_faugus(games_json: &Path, artwork_dir: &Path) -> Result<Library, String> {
+    let games = import_faugus_filtered(games_json, artwork_dir, None)?;
+    Ok(Library { version: 1, games })
+}
+
+pub fn peek_faugus_games(games_json: &Path) -> Vec<FaugusEntry> {
+    let Ok(text) = fs::read_to_string(games_json) else {
+        return Vec::new();
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+        return Vec::new();
+    };
+    let Some(entries) = value.as_array() else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    for entry in entries {
+        let Some(id) = entry
+            .get("gameid")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        else {
+            continue;
+        };
+        let title = entry
+            .get("title")
+            .and_then(|value| value.as_str())
+            .filter(|title| !title.is_empty())
+            .unwrap_or(id)
+            .to_string();
+        let runner = entry
+            .get("runner")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        let kind = if runner == "Steam" {
+            GameKind::Steam
+        } else if runner == "Linux-Native" {
+            GameKind::Native
+        } else {
+            GameKind::Umu
+        };
+        let steam_app_id = if kind == GameKind::Steam {
+            entry
+                .get("path")
+                .and_then(|value| value.as_str())
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+                .map(ToString::to_string)
+        } else {
+            None
+        };
+        rows.push(FaugusEntry {
+            id: id.to_string(),
+            title,
+            kind,
+            steam_app_id,
+        });
+    }
+    rows
+}
+
+pub fn import_faugus_selected(
+    games_json: &Path,
+    artwork_dir: &Path,
+    selected_ids: &HashSet<String>,
+) -> Result<Vec<Game>, String> {
+    if selected_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    import_faugus_filtered(games_json, artwork_dir, Some(selected_ids))
+}
+
+fn import_faugus_filtered(
+    games_json: &Path,
+    artwork_dir: &Path,
+    selected_ids: Option<&HashSet<String>>,
+) -> Result<Vec<Game>, String> {
     let text = fs::read_to_string(games_json).map_err(|error| error.to_string())?;
     let value: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
     let entries = value
@@ -67,11 +159,80 @@ pub fn import_faugus(games_json: &Path, artwork_dir: &Path) -> Result<Library, S
 
     let mut games = Vec::new();
     for entry in entries {
+        if let Some(allowed) = selected_ids {
+            let Some(id) = entry
+                .get("gameid")
+                .and_then(|value| value.as_str())
+                .map(str::trim)
+            else {
+                continue;
+            };
+            if !allowed.contains(id) {
+                continue;
+            }
+        }
         if let Some(game) = game_from_faugus(entry, artwork_dir) {
             games.push(game);
         }
     }
-    Ok(Library { version: 1, games })
+    Ok(games)
+}
+
+pub fn onboarding_steps(has_faugus: bool, has_steam: bool) -> Vec<i32> {
+    let mut steps = Vec::with_capacity(4);
+    steps.push(ONBOARDING_STEP_WELCOME);
+    if has_faugus {
+        steps.push(ONBOARDING_STEP_FAUGUS);
+    }
+    if has_steam {
+        steps.push(ONBOARDING_STEP_STEAM);
+    }
+    steps.push(ONBOARDING_STEP_ENV);
+    steps
+}
+
+pub fn filter_steam_candidates(
+    installed: &[InstalledGame],
+    existing_games: &[Game],
+    selected_faugus_steam_ids: &HashSet<String>,
+) -> Vec<InstalledGame> {
+    installed
+        .iter()
+        .filter(|game| {
+            !steam_taken(existing_games, &game.app_id)
+                && !selected_faugus_steam_ids.contains(&game.app_id)
+        })
+        .cloned()
+        .collect()
+}
+
+pub fn merge_onboarding_games(
+    library: &mut Library,
+    faugus_selected: Vec<Game>,
+    steam_selected: &[InstalledGame],
+) -> usize {
+    let mut added = 0;
+    for game in faugus_selected {
+        if library.games.iter().any(|existing| existing.id == game.id) {
+            continue;
+        }
+        if game.kind == GameKind::Steam && steam_taken(&library.games, &game.path) {
+            continue;
+        }
+        library.games.push(game);
+        added += 1;
+    }
+    for game in steam_selected {
+        if steam_taken(&library.games, &game.app_id) {
+            continue;
+        }
+        let ids = library.ids();
+        library
+            .games
+            .push(new_steam_game(&game.name, &game.app_id, &ids));
+        added += 1;
+    }
+    added
 }
 
 fn linux_runtime_from(kind: GameKind, entry: &Value) -> String {
@@ -756,6 +917,7 @@ mod tests {
         assert!(legacy.gamepad_navigation);
         assert!(legacy.quit_steam_on_close);
         assert!(!legacy.start_fullscreen);
+        assert!(!legacy.onboarding_done);
         assert_eq!(legacy.default_proton, crate::DEFAULT_PROTON);
         assert!(!legacy.wayland_driver);
         let _ = fs::remove_dir_all(&root);
@@ -890,6 +1052,100 @@ mod tests {
                 .and_then(|name| name.to_str()),
             Some("arcana-a-b.desktop")
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn onboarding_steps_adapt_to_faugus_and_steam_availability() {
+        assert_eq!(
+            onboarding_steps(false, false),
+            vec![ONBOARDING_STEP_WELCOME, ONBOARDING_STEP_ENV]
+        );
+        assert_eq!(
+            onboarding_steps(true, false),
+            vec![
+                ONBOARDING_STEP_WELCOME,
+                ONBOARDING_STEP_FAUGUS,
+                ONBOARDING_STEP_ENV
+            ]
+        );
+        assert_eq!(
+            onboarding_steps(false, true),
+            vec![
+                ONBOARDING_STEP_WELCOME,
+                ONBOARDING_STEP_STEAM,
+                ONBOARDING_STEP_ENV
+            ]
+        );
+        assert_eq!(
+            onboarding_steps(true, true),
+            vec![
+                ONBOARDING_STEP_WELCOME,
+                ONBOARDING_STEP_FAUGUS,
+                ONBOARDING_STEP_STEAM,
+                ONBOARDING_STEP_ENV
+            ]
+        );
+    }
+
+    #[test]
+    fn onboarding_filters_and_merges_faugus_subset_and_steam_without_duplicates() {
+        let root = std::env::temp_dir().join(format!("arcana-onboard-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let faugus_json = root.join("games.json");
+        let artwork = root.join("artwork");
+        fs::write(
+            &faugus_json,
+            r#"[
+                {"gameid":"cyberpunk","title":"Cyberpunk 2077","runner":"Proton","path":"/games/cp.exe","prefix":"/p/cp"},
+                {"gameid":"portal-2","title":"Portal 2","runner":"Steam","path":"620"}
+            ]"#,
+        )
+        .unwrap();
+
+        let entries = peek_faugus_games(&faugus_json);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].id, "cyberpunk");
+        assert_eq!(entries[0].steam_app_id, None);
+        assert_eq!(entries[1].id, "portal-2");
+        assert_eq!(entries[1].steam_app_id.as_deref(), Some("620"));
+        assert!(!artwork.exists());
+
+        let installed = vec![
+            InstalledGame {
+                app_id: "620".into(),
+                name: "Portal 2".into(),
+            },
+            InstalledGame {
+                app_id: "553850".into(),
+                name: "Helldivers 2".into(),
+            },
+        ];
+
+        // When only Cyberpunk is selected from Faugus, Portal 2 stays available in Steam.
+        let faugus_steam: HashSet<String> = HashSet::new();
+        let candidates = filter_steam_candidates(&installed, &[], &faugus_steam);
+        assert_eq!(candidates.len(), 2);
+
+        // When Portal 2 is selected from Faugus, only Helldivers 2 remains for Steam.
+        let faugus_steam: HashSet<String> = ["620".to_string()].into_iter().collect();
+        let candidates = filter_steam_candidates(&installed, &[], &faugus_steam);
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].app_id, "553850");
+
+        let selected_ids: HashSet<String> = ["portal-2".to_string()].into_iter().collect();
+        let faugus_selected = import_faugus_selected(&faugus_json, &artwork, &selected_ids).unwrap();
+        assert_eq!(faugus_selected.len(), 1);
+        assert_eq!(faugus_selected[0].id, "portal-2");
+
+        let mut library = Library::empty();
+        let added = merge_onboarding_games(&mut library, faugus_selected, &installed);
+        assert_eq!(added, 2);
+        assert_eq!(library.games.len(), 2);
+        assert!(steam_taken(&library.games, "620"));
+        assert!(steam_taken(&library.games, "553850"));
+
         let _ = fs::remove_dir_all(&root);
     }
 }
