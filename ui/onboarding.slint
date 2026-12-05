@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Icon, IconDisplay, IconSet } from "@lucide";
-import { Keycap } from "chrome.slint";
+import { DialogButton, Keycap, WarnMark } from "chrome.slint";
 import { LineEdit } from "fields.slint";
 
 export struct OnboardingChoice {
@@ -10,83 +10,14 @@ export struct OnboardingChoice {
     source-index: int,
 }
 
-component PrimaryButton inherits Rectangle {
-    in property <string> label;
-    in property <bool> enabled: true;
-    in property <bool> gold: false;
-    callback clicked();
-
-    height: 44px;
-    min-width: 156px;
-    border-radius: 12px;
-    opacity: root.enabled ? 1.0 : 0.45;
-    background: root.gold
-        ? (touch.has-hover && root.enabled ? #f9b853 : #f8a832)
-        : (touch.has-hover && root.enabled ? #faf4ea : #efe9de);
-    animate background { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-
-    HorizontalLayout {
-        padding-left: 24px;
-        padding-right: 24px;
-        alignment: center;
-        Text {
-            text: root.label;
-            color: #161513;
-            font-size: 14px;
-            font-weight: 500;
-            vertical-alignment: center;
-        }
-    }
-
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: root.enabled ? pointer : default;
-        clicked => { root.clicked(); }
-    }
-}
-
-component SecondaryButton inherits Rectangle {
-    in property <string> label;
-    in property <bool> enabled: true;
-    callback clicked();
-
-    height: 44px;
-    min-width: 112px;
-    border-radius: 12px;
-    border-width: 1px;
-    border-color: touch.has-hover && root.enabled ? #ffffff2e : #ffffff18;
-    opacity: root.enabled ? 1.0 : 0.45;
-    background: touch.has-hover && root.enabled ? #252529 : #19191b;
-    animate background, border-color { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-
-    HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 20px;
-        alignment: center;
-        Text {
-            text: root.label;
-            color: #efe9de;
-            font-size: 14px;
-            font-weight: 500;
-            vertical-alignment: center;
-        }
-    }
-
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: root.enabled ? pointer : default;
-        clicked => { root.clicked(); }
-    }
-}
-
 component CheckBoxMark inherits Rectangle {
     in property <bool> checked;
     width: 18px;
     height: 18px;
     border-radius: 5px;
     border-width: 1.5px;
-    border-color: root.checked ? #f8a832 : #ffffff36;
-    background: root.checked ? #f8a832 : #00000000;
+    border-color: root.checked ? #efe9de : #ffffff36;
+    background: root.checked ? #efe9de : #00000000;
     animate background, border-color { duration: 120ms; }
 
     if root.checked: Path {
@@ -97,7 +28,7 @@ component CheckBoxMark inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         fill: #00000000;
-        stroke: #161513;
+        stroke: #19191b;
         stroke-width: 3.2px;
         stroke-line-cap: round;
         stroke-line-join: round;
@@ -201,7 +132,7 @@ component ModeCard inherits Rectangle {
     min-height: 148px;
     border-radius: 14px;
     border-width: 1px;
-    border-color: root.selected ? #f8a832 : (touch.has-hover ? #ffffff28 : #ffffff14);
+    border-color: root.selected ? #efe9de : (touch.has-hover ? #ffffff28 : #ffffff14);
     background: !root.selected && touch.has-hover ? #1f1f22cc : #19191bcc;
     animate background, border-color { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
 
@@ -209,7 +140,7 @@ component ModeCard inherits Rectangle {
         width: 100%;
         height: 100%;
         border-radius: 13px;
-        background: #f8a83214;
+        background: #efe9de14;
     }
 
     Rectangle {
@@ -219,7 +150,7 @@ component ModeCard inherits Rectangle {
         height: 16px;
         border-radius: 8px;
         border-width: 1px;
-        border-color: root.selected ? #f8a832 : #ffffff40;
+        border-color: root.selected ? #efe9de : #ffffff40;
         background: #00000000;
 
         if root.selected: Rectangle {
@@ -228,7 +159,7 @@ component ModeCard inherits Rectangle {
             width: 8px;
             height: 8px;
             border-radius: 4px;
-            background: #f8a832;
+            background: #efe9de;
         }
     }
 
@@ -240,7 +171,7 @@ component ModeCard inherits Rectangle {
         text: root.title;
         color: #efe9de;
         font-size: 15px;
-        font-weight: 600;
+        font-weight: 500;
         vertical-alignment: top;
         wrap: word-wrap;
         overflow: elide;
@@ -282,7 +213,7 @@ component StepDots inherits HorizontalLayout {
         width: i == root.active ? 22px : 8px;
         height: 8px;
         border-radius: 4px;
-        background: i == root.active ? #f8a832 : #ffffff2e;
+        background: i == root.active ? #efe9de : #ffffff2e;
         animate width, background { duration: 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     }
 }
@@ -599,7 +530,7 @@ export component OnboardingScreen inherits Rectangle {
                             Text {
                                 text: root.finishing
                                     ? @tr("Loading your library")
-                                    : @tr("Your Linux game library, ready to play.");
+                                    : @tr("Your Linux game library, ready to play");
                                 color: #9c968d;
                                 font-size: root.subtitle-size;
                                 horizontal-alignment: center;
@@ -627,8 +558,9 @@ export component OnboardingScreen inherits Rectangle {
 
                             HorizontalLayout {
                                 alignment: center;
-                                PrimaryButton {
+                                DialogButton {
                                     label: @tr("Get started");
+                                    primary: true;
                                     min-width: 210px;
                                     clicked => { root.next-step(); }
                                 }
@@ -675,7 +607,7 @@ export component OnboardingScreen inherits Rectangle {
                                 height: 100%;
                                 x: (parent.width - self.width) * parent.sweep;
                                 border-radius: 3px;
-                                background: #f8a832;
+                                background: #efe9de;
                             }
                         }
                     }
@@ -1128,7 +1060,7 @@ export component OnboardingScreen inherits Rectangle {
                                             vertical-alignment: center;
                                         }
 
-                                        if root.env-proton-count == 0: SecondaryButton {
+                                        if root.env-proton-count == 0: DialogButton {
                                             label: root.proton-busy ? @tr("Installing...") : @tr("Install Proton");
                                             min-width: 128px;
                                             enabled: !root.proton-busy;
@@ -1167,7 +1099,7 @@ export component OnboardingScreen inherits Rectangle {
                                                 ? parent.width * clamp(root.proton-progress, 0.0, 1.0)
                                                 : parent.width * 0.35;
                                             border-radius: 3px;
-                                            background: #f8a832;
+                                            background: #efe9de;
                                         }
                                     }
                                 }
@@ -1269,21 +1201,29 @@ export component OnboardingScreen inherits Rectangle {
                 alignment: space-between;
                 cross-axis-alignment: center;
 
-                SecondaryButton {
-                    label: @tr("Back");
-                    enabled: root.can-go-back && !root.proton-busy;
-                    opacity: root.can-go-back ? (root.proton-busy ? 0.45 : 1.0) : 0.0;
-                    clicked => { root.prev-step(); }
+                HorizontalLayout {
+                    horizontal-stretch: 0;
+                    opacity: root.can-go-back ? 1.0 : 0.0;
+                    DialogButton {
+                        label: @tr("Back");
+                        min-width: 112px;
+                        enabled: root.can-go-back && !root.proton-busy;
+                        clicked => { root.prev-step(); }
+                    }
                 }
 
-                if root.step == 3: PrimaryButton {
+                if root.step == 3: DialogButton {
                     label: @tr("Open Arcana");
+                    primary: true;
+                    min-width: 156px;
                     enabled: !root.proton-busy;
                     clicked => { root.finish(); }
                 }
 
-                if root.step != 3: PrimaryButton {
+                if root.step != 3: DialogButton {
                     label: @tr("Continue");
+                    primary: true;
+                    min-width: 156px;
                     clicked => { root.next-step(); }
                 }
             }
@@ -1341,7 +1281,7 @@ export component OnboardingScreen inherits Rectangle {
             y: round((parent.height - self.height) / 2px) * 1px;
             width: min(440px, parent.width - 48px);
             height: skip-box.preferred-height;
-            background: #1b1a1f;
+            background: #19191b;
             border-radius: 16px;
             border-width: 1px;
             border-color: #ffffff1f;
@@ -1365,20 +1305,11 @@ export component OnboardingScreen inherits Rectangle {
                         height: 44px;
                         border-radius: 22px;
                         background: #f0a04a1f;
-                        IconDisplay {
+                        WarnMark {
                             x: 10px;
                             y: 10px;
-                            icon: IconSet.CircleExclamationPoint;
-                            stroke: #f0a04a;
-                            size: 24px;
-                        }
-                        Rectangle {
-                            width: 2.5px;
-                            height: 2.5px;
-                            x: round((parent.width - self.width) / 2px) * 1px;
-                            y: 27px;
-                            border-radius: 1.25px;
-                            background: #f0a04a;
+                            width: 24px;
+                            height: 24px;
                         }
                     }
                 }
@@ -1404,15 +1335,15 @@ export component OnboardingScreen inherits Rectangle {
                     spacing: 12px;
                     alignment: center;
 
-                    SecondaryButton {
+                    DialogButton {
                         label: @tr("Go back");
                         horizontal-stretch: 1;
                         clicked => { root.cancel-skip(); }
                     }
 
-                    PrimaryButton {
+                    DialogButton {
                         label: @tr("Skip anyway");
-                        gold: true;
+                        primary: true;
                         horizontal-stretch: 1;
                         clicked => { root.confirm-skip(); }
                     }

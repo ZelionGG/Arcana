@@ -172,8 +172,8 @@ msgstr "Searching artwork…"
 msgid "No artwork found for this filter."
 msgstr "No artwork found for this filter."
 
-msgid "Add a SteamGridDB API key in Settings (⚙) to unlock this source."
-msgstr "Add a SteamGridDB API key in Settings (⚙) to unlock this source."
+msgid "Add a SteamGridDB API key in Settings to unlock this source."
+msgstr "Add a SteamGridDB API key in Settings to unlock this source."
 
 msgid "Stop"
 msgstr "Stop"
@@ -430,8 +430,8 @@ msgstr "This Proton is still in use."
 msgid "Extracting…"
 msgstr "Extracting…"
 
-msgid "Your Linux game library, ready to play."
-msgstr "Your Linux game library, ready to play."
+msgid "Your Linux game library, ready to play"
+msgstr "Your Linux game library, ready to play"
 
 msgid "Loading your library"
 msgstr "Loading your library"

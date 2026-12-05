@@ -17,6 +17,13 @@ export struct SteamOption {
     has-icon: bool,
 }
 
+// Lucide Path drops the round cap on the 0.01 dot; resvg keeps it.
+export component WarnMark inherits Image {
+    source: @image-url("../assets/circle-alert.svg");
+    colorize: #f0a04a;
+    image-fit: contain;
+}
+
 export component SheetClose inherits Rectangle {
     callback clicked();
 
@@ -74,6 +81,7 @@ export component StageButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
     callback clicked();
+    property <float> press: touch.pressed && root.enabled ? 0.96 : 1;
     height: 40px;
     min-width: 112px;
     border-radius: 20px;
@@ -83,7 +91,10 @@ export component StageButton inherits Rectangle {
     drop-shadow-offset-y: 2px;
     opacity: root.enabled ? 1 : 0.45;
     background: touch.has-hover && root.enabled ? #282623db : #161619cc;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: root.press;
     animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate press { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     HorizontalLayout {
         padding-left: 24px;
         padding-right: 24px;
@@ -98,6 +109,7 @@ export component StageButton inherits Rectangle {
     }
     touch := TouchArea {
         enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
 }
@@ -165,6 +177,7 @@ export component DialogButton inherits Rectangle {
     in property <bool> danger: false;
     in property <bool> quiet: false;
     callback clicked();
+    property <float> press: touch.pressed && root.enabled ? 0.96 : 1;
     height: 40px;
     border-radius: 10px;
     border-width: primary || danger ? 0px : 1px;
@@ -177,7 +190,10 @@ export component DialogButton inherits Rectangle {
             : root.quiet
                 ? (touch.pressed ? #ffffff12 : touch.has-hover ? #ffffff0a : #00000000)
                 : (touch.pressed ? #1a1a1c : touch.has-hover ? #2e2e31 : #232325);
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: root.press;
     animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate press { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
@@ -192,6 +208,7 @@ export component DialogButton inherits Rectangle {
     }
     touch := TouchArea {
         enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
 }
