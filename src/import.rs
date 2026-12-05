@@ -907,6 +907,8 @@ mod tests {
         let saved = AppSettings {
             steamgriddb_api_key: "token-123".into(),
             steamgriddb_nsfw: true,
+            hidden_pin_fails: 3,
+            hidden_pin_window: 1_700_000_000,
             ..AppSettings::default()
         };
         save_settings(&path, &saved).unwrap();
@@ -918,6 +920,13 @@ mod tests {
         assert!(legacy.quit_steam_on_close);
         assert!(!legacy.start_fullscreen);
         assert!(!legacy.onboarding_done);
+        assert!(legacy.hidden_pin.is_empty());
+        assert_eq!(legacy.hidden_pin_fails, 0);
+        assert_eq!(legacy.hidden_pin_window, 0);
+        assert_eq!(
+            legacy.hidden_relock,
+            crate::model::HiddenRelock::LeaveHidden
+        );
         assert_eq!(legacy.default_proton, crate::DEFAULT_PROTON);
         assert!(!legacy.wayland_driver);
         let _ = fs::remove_dir_all(&root);
@@ -1135,7 +1144,8 @@ mod tests {
         assert_eq!(candidates[0].app_id, "553850");
 
         let selected_ids: HashSet<String> = ["portal-2".to_string()].into_iter().collect();
-        let faugus_selected = import_faugus_selected(&faugus_json, &artwork, &selected_ids).unwrap();
+        let faugus_selected =
+            import_faugus_selected(&faugus_json, &artwork, &selected_ids).unwrap();
         assert_eq!(faugus_selected.len(), 1);
         assert_eq!(faugus_selected[0].id, "portal-2");
 

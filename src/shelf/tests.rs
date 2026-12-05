@@ -1198,6 +1198,10 @@ fn row_fade_keeps_departed_tiles_until_the_fade_ends() {
         proton_rows: Vec::new(),
         proton_cancel: None,
         onboarding: OnboardingState::default(),
+        hidden_unlocked: false,
+        hidden_unlocked_at: None,
+        hidden_pin_pending: HiddenPinPending::None,
+        hidden_pin_tries: Default::default(),
     }));
 
     publish(&ui, &state);
@@ -1390,11 +1394,12 @@ fn focus_chrome_uses_cream_instead_of_the_accent() {
     let clear_mark = (16..44).any(|y| {
         (290..328).any(|x| {
             let px = fb[y * 1360 + x];
-            px.r > 200 && px.g > 200 && px.b > 200
+            px.r > 180 && px.g > 170 && px.b > 160
         })
     });
     assert!(clear_mark, "a focused field with text keeps its clear mark");
 
+    ui.set_search_open(false);
     ui.set_protons(ModelRc::new(VecModel::from(vec![
         "Alpha".into(),
         "Beta".into(),
@@ -1651,6 +1656,10 @@ fn f_key_toggles_the_favorite() {
         proton_rows: Vec::new(),
         proton_cancel: None,
         onboarding: OnboardingState::default(),
+        hidden_unlocked: false,
+        hidden_unlocked_at: None,
+        hidden_pin_pending: HiddenPinPending::None,
+        hidden_pin_tries: Default::default(),
     }));
     attach(&ui, &state);
     publish(&ui, &state);

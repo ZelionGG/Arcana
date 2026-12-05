@@ -547,3 +547,51 @@ msgstr "Revenir"
 msgid "Skip anyway"
 msgstr "Passer quand même"
 
+msgid "Lock Hidden with a PIN"
+msgstr "Verrouiller Hidden avec un PIN"
+
+msgid "Change PIN"
+msgstr "Changer le PIN"
+
+msgid "Current PIN"
+msgstr "PIN actuel"
+
+msgid "Choose PIN"
+msgstr "Choisir le PIN"
+
+msgid "Confirm PIN"
+msgstr "Confirmer le PIN"
+
+msgid "PINs don't match"
+msgstr "Les PIN ne correspondent pas"
+
+msgid "Lock again"
+msgstr "Reverrouiller"
+
+msgid "When leaving Hidden"
+msgstr "En quittant Hidden"
+
+msgid "After 5 minutes"
+msgstr "Après 5 minutes"
+
+msgid "After 10 minutes"
+msgstr "Après 10 minutes"
+
+msgid "After 15 minutes"
+msgstr "Après 15 minutes"
+
+msgid "After 1 hour"
+msgstr "Après 1 heure"
+
+msgid "When the session locks"
+msgstr "Au verrouillage de session"
+
+msgid "Until Arcana quits"
+msgstr "Jusqu'à la fermeture d'Arcana"
+
+msgid "Too many tries. Wait {} min."
+msgstr "Trop d'essais. Réessayez dans {} min."
+
+msgid "Incorrect PIN"
+msgstr "PIN incorrect"
+

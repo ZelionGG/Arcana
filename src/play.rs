@@ -36,6 +36,8 @@ pub(crate) fn spawn_gamepad(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppSta
                     gilrs::EventType::ButtonPressed(button, _) => match button {
                         gilrs::Button::DPadLeft => Some(PadAction::Left),
                         gilrs::Button::DPadRight => Some(PadAction::Right),
+                        gilrs::Button::DPadUp => Some(PadAction::Up),
+                        gilrs::Button::DPadDown => Some(PadAction::Down),
                         gilrs::Button::South => Some(PadAction::Confirm),
                         gilrs::Button::East => Some(PadAction::Back),
                         gilrs::Button::West => Some(PadAction::Options),
@@ -77,6 +79,8 @@ pub(crate) fn spawn_gamepad(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppSta
 pub(crate) enum PadAction {
     Left,
     Right,
+    Up,
+    Down,
     Confirm,
     Back,
     Options,
@@ -130,14 +134,31 @@ fn apply_pad(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, action:
                     ui.invoke_onboarding_next_step();
                 }
             }
-            PadAction::Left if !ui.get_onboarding_skip_confirm() && ui.get_onboarding_step() == 1 => {
+            PadAction::Left
+                if !ui.get_onboarding_skip_confirm() && ui.get_onboarding_step() == 1 =>
+            {
                 let next = (ui.get_onboarding_faugus_mode() - 1).max(0);
                 ui.invoke_onboarding_pick_faugus_mode(next);
             }
-            PadAction::Right if !ui.get_onboarding_skip_confirm() && ui.get_onboarding_step() == 1 => {
+            PadAction::Right
+                if !ui.get_onboarding_skip_confirm() && ui.get_onboarding_step() == 1 =>
+            {
                 let next = (ui.get_onboarding_faugus_mode() + 1).min(2);
                 ui.invoke_onboarding_pick_faugus_mode(next);
             }
+            _ => {}
+        }
+        return;
+    }
+    if ui.get_hidden_pin_open() {
+        match action {
+            PadAction::Back => ui.invoke_hidden_pin_cancel(),
+            _ if ui.get_hidden_pin_busy() => {}
+            PadAction::Left => ui.invoke_hidden_pin_move(-1, 0),
+            PadAction::Right => ui.invoke_hidden_pin_move(1, 0),
+            PadAction::Up => ui.invoke_hidden_pin_move(0, -1),
+            PadAction::Down => ui.invoke_hidden_pin_move(0, 1),
+            PadAction::Confirm => ui.invoke_hidden_pin_press(),
             _ => {}
         }
         return;
@@ -161,7 +182,7 @@ fn apply_pad(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, action:
         },
         PadAction::Left if ui.get_mode() == MODE_SHELF => ui.invoke_select(ui.get_selected() - 1),
         PadAction::Right if ui.get_mode() == MODE_SHELF => ui.invoke_select(ui.get_selected() + 1),
-        PadAction::Left | PadAction::Right => {}
+        PadAction::Left | PadAction::Right | PadAction::Up | PadAction::Down => {}
         PadAction::Confirm => match ui.get_mode() {
             MODE_OPTIONS => ui.invoke_save_options(),
             MODE_ADD => ui.invoke_confirm_add(),
@@ -201,9 +222,12 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let stop_action = {
         let mut app = state.lock().expect("library");
         if let Some(session) = app.live.get(&id) {
-            let steam_app = app.library.games.iter().find(|game| game.id == id).and_then(
-                |game| (game.kind == GameKind::Steam).then(|| game.path.clone()),
-            );
+            let steam_app = app
+                .library
+                .games
+                .iter()
+                .find(|game| game.id == id)
+                .and_then(|game| (game.kind == GameKind::Steam).then(|| game.path.clone()));
             let targets = (session.pgid, session.pre_pgid, steam_app);
             let already_armed = app
                 .confirm_stop_for
@@ -349,37 +373,44 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
         let state_done = state.clone();
         let id_done = id.clone();
         let game_done = game.clone();
-        crate::fetch::start(ui.clone(), game.title.clone(), name, refresh, move |outcome| {
-            let Some(window) = ui_done.upgrade() else {
-                return;
-            };
-            let ready = match outcome.result {
-                Ok(ready) => ready,
-                Err(fail) => {
-                    window.set_mode(outcome.previous_mode);
-                    match fail {
-                        crate::fetch::FetchFail::Proton => window.set_notice(NOTICE_PROTON),
-                        crate::fetch::FetchFail::Umu => window.set_notice(NOTICE_UMU),
-                        crate::fetch::FetchFail::Cancelled => {}
+        crate::fetch::start(
+            ui.clone(),
+            game.title.clone(),
+            name,
+            refresh,
+            move |outcome| {
+                let Some(window) = ui_done.upgrade() else {
+                    return;
+                };
+                let ready = match outcome.result {
+                    Ok(ready) => ready,
+                    Err(fail) => {
+                        window.set_mode(outcome.previous_mode);
+                        match fail {
+                            crate::fetch::FetchFail::Proton => window.set_notice(NOTICE_PROTON),
+                            crate::fetch::FetchFail::Umu => window.set_notice(NOTICE_UMU),
+                            crate::fetch::FetchFail::Cancelled => {}
+                        }
+                        return;
                     }
-                    return;
-                }
-            };
-            let (defaults, mut tools) = {
-                let app = state_done.lock().expect("library");
-                (crate::launch_defaults(&app.settings), app.tools.clone())
-            };
-            tools.umu = ready.umu;
-            let plan = match plan_game_with(&game_done, Some(&ready.proton), &tools, &defaults) {
-                Ok(plan) => plan,
-                Err(_) => {
-                    window.set_mode(outcome.previous_mode);
-                    window.set_notice(NOTICE_START);
-                    return;
-                }
-            };
-            begin_launch(&ui_done, &state_done, &window, id_done, &game_done, plan);
-        });
+                };
+                let (defaults, mut tools) = {
+                    let app = state_done.lock().expect("library");
+                    (crate::launch_defaults(&app.settings), app.tools.clone())
+                };
+                tools.umu = ready.umu;
+                let plan = match plan_game_with(&game_done, Some(&ready.proton), &tools, &defaults)
+                {
+                    Ok(plan) => plan,
+                    Err(_) => {
+                        window.set_mode(outcome.previous_mode);
+                        window.set_notice(NOTICE_START);
+                        return;
+                    }
+                };
+                begin_launch(&ui_done, &state_done, &window, id_done, &game_done, plan);
+            },
+        );
         return;
     }
     let (defaults, tools) = {

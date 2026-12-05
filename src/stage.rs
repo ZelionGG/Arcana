@@ -157,21 +157,16 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<App
                             .and_then(|row| {
                                 let running = app.live.contains_key(&id);
                                 let loading = app.loading_art.contains(&id);
-                                app.library
-                                    .games
-                                    .iter()
-                                    .find(|g| g.id == id)
-                                    .cloned()
-                                    .map(|fresh| (row, row == app.selected, fresh, running, loading))
+                                app.library.games.iter().find(|g| g.id == id).cloned().map(
+                                    |fresh| (row, row == app.selected, fresh, running, loading),
+                                )
                             })
                     };
                     if let Some((row, row_is_sel, fresh_game, running, loading)) = row_target {
                         let cards_model = window.get_cards();
                         if row < cards_model.row_count() {
-                            cards_model.set_row_data(
-                                row,
-                                card_from(&fresh_game, running, loading, scale),
-                            );
+                            cards_model
+                                .set_row_data(row, card_from(&fresh_game, running, loading, scale));
                             if row_is_sel {
                                 window.invoke_sync_shown_card();
                             }
@@ -547,6 +542,8 @@ pub(crate) fn start_clock(
                     sync_detail_meta(&ui, &state);
                 }
                 sync_tick(&ui, &mut state);
+                drop(state);
+                crate::hidden_lock::tick_relock(&ui, &timer_state);
             }
         },
     );

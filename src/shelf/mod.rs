@@ -2,19 +2,20 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
+use arcana::hidden_pin;
 use arcana::import::save_library;
-use arcana::model::{category_names, game_monogram, row_games, Game, LibraryFilter};
+use arcana::model::{category_names, game_monogram, row_games, Game, HiddenRelock, LibraryFilter};
 
 use crate::app_state::*;
 use crate::stage::{cached_cover, preload_covers, sync_selection, window_viewport_bucket};
 use crate::{GameCard, MainWindow, ShelfTile};
 
 pub(crate) fn shift_filter(ui: &MainWindow, state: &Arc<Mutex<AppState>>, delta: i32) {
-    if ui.get_mode() != MODE_SHELF {
+    if ui.get_mode() != MODE_SHELF || ui.get_hidden_pin_open() {
         return;
     }
     let count = 5 + state.lock().expect("library").categories.len() as i32;
@@ -51,7 +52,57 @@ fn apply_search(ui: &MainWindow, state: &Arc<Mutex<AppState>>, text: &str) {
     publish_gap(ui, state, SelectGap::First);
 }
 
-fn apply_filter(ui: &MainWindow, state: &Arc<Mutex<AppState>>, index: i32) {
+pub(crate) fn request_filter(ui: &MainWindow, state: &Arc<Mutex<AppState>>, index: i32) {
+    if ui.get_hidden_pin_open() {
+        return;
+    }
+    let categories = state.lock().expect("library").categories.clone();
+    let target = filter_from_index(index, &categories);
+    let (locked, leaving_hidden) = {
+        let app = state.lock().expect("library");
+        let locked = matches!(target, LibraryFilter::Hidden)
+            && hidden_pin::view_locked(
+                &app.settings.hidden_pin,
+                app.settings.hidden_relock,
+                app.hidden_unlocked,
+                app.hidden_unlocked_at,
+                Instant::now(),
+            );
+        let leaving_hidden =
+            matches!(app.filter, LibraryFilter::Hidden) && !matches!(target, LibraryFilter::Hidden);
+        (locked, leaving_hidden)
+    };
+    if locked {
+        state.lock().expect("library").hidden_pin_pending = HiddenPinPending::EnterFilter(index);
+        crate::hidden_lock::open_modal(ui, state);
+        return;
+    }
+    apply_filter(ui, state, index);
+    if leaving_hidden {
+        let mut app = state.lock().expect("library");
+        if app.settings.hidden_relock == HiddenRelock::LeaveHidden {
+            app.hidden_unlocked = false;
+            app.hidden_unlocked_at = None;
+        }
+    }
+}
+
+pub(crate) fn relock_hidden(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+    let on_hidden = {
+        let mut app = state.lock().expect("library");
+        if app.settings.hidden_pin.is_empty() {
+            return;
+        }
+        app.hidden_unlocked = false;
+        app.hidden_unlocked_at = None;
+        matches!(app.filter, LibraryFilter::Hidden)
+    };
+    if on_hidden {
+        apply_filter(ui, state, 0);
+    }
+}
+
+pub(crate) fn apply_filter(ui: &MainWindow, state: &Arc<Mutex<AppState>>, index: i32) {
     let categories = state.lock().expect("library").categories.clone();
     {
         let mut app = state.lock().expect("library");
@@ -552,7 +603,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let ui_weak = ui.as_weak();
     ui.on_pick_filter(move |index| {
         if let Some(ui) = ui_weak.upgrade() {
-            apply_filter(&ui, &ui_state, index);
+            request_filter(&ui, &ui_state, index);
         }
     });
 

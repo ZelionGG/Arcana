@@ -23,6 +23,7 @@ Running Arcana also adds Arcana itself to the application menu.
 ## Features
 
 - Filter the row by All, Favorites, Recently played, Hidden, Uncategorized, or a category you gave a game. Recently played is the games you launched in the last 30 days.
+- Optionally lock the Hidden view with a four-digit PIN. Turn it on or change the PIN from Settings. The Hidden chip stays visible. This only hides that row; it does not encrypt your library. Three wrong tries pause the pad for five minutes, even if you quit Arcana. If you forget the PIN, remove `hidden_pin` from `~/.local/share/arcana/settings.json`.
 - Search the row by title with the magnifying glass, or with S. Hidden games stay out of the results.
 - Mark a game as a favorite with the heart next to Options. A hidden favorite stays out of Favorites until you show the game again.
 - Play a game. Stop it, and confirm before it actually stops. Cancel a launch while the launch screen is up.

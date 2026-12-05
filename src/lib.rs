@@ -1,6 +1,7 @@
 pub mod backup;
 pub mod components;
 pub mod gpu;
+pub mod hidden_pin;
 pub mod import;
 pub mod launch;
 pub mod lnk;

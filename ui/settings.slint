@@ -50,6 +50,10 @@ export component SettingsScreen inherits Rectangle {
     in-out property <bool> set-verbose;
     in-out property <bool> set-wayland;
     in-out property <bool> set-wow64;
+    in-out property <bool> set-hidden-lock;
+    in property <bool> hidden-pin-set;
+    in-out property <int> set-hidden-relock;
+    in property <[string]> hidden-relock-names;
     in property <float> settings-t;
     callback backup-library();
     callback clear-logs();
@@ -65,6 +69,7 @@ export component SettingsScreen inherits Rectangle {
     callback remove-proton(int);
     callback restore-library();
     callback save-settings();
+    callback change-hidden-pin();
 
     if root.settings-t > 0.001: Rectangle {
         x: 0px;
@@ -195,6 +200,23 @@ export component SettingsScreen inherits Rectangle {
                                 }
                                 ToggleRow { label: @tr("Start with the session"); checked <=> root.set-autostart; }
                                 ToggleRow { label: @tr("Create shortcuts automatically"); checked <=> root.set-shortcuts; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    cross-axis-alignment: center;
+                                    ToggleRow {
+                                        label: @tr("Lock Hidden with a PIN");
+                                        checked <=> root.set-hidden-lock;
+                                    }
+                                    if root.hidden-pin-set: DialogButton {
+                                        quiet: true;
+                                        label: @tr("Change PIN");
+                                        clicked => { root.change-hidden-pin(); }
+                                    }
+                                }
+                                if root.set-hidden-lock: FieldBlock {
+                                    label: @tr("Lock again");
+                                    ComboBox { model: root.hidden-relock-names; current-index <=> root.set-hidden-relock; }
+                                }
                             }
                         }
                         }

@@ -1,6 +1,7 @@
 import { IconDisplay, IconSet } from "@lucide";
 import { LineEdit } from "fields.slint";
 import { ArtItem, Keycap, SheetClose, StageButton, SteamOption, WarnMark } from "chrome.slint";
+import { PinBoxes } from "pin.slint";
 import { LaunchScreen } from "launch.slint";
 import { OnboardingChoice, OnboardingScreen } from "onboarding.slint";
 import { SettingsScreen } from "settings.slint";
@@ -31,6 +32,34 @@ export struct ShelfTile {
     origin-x: length,
     fresh: bool,
     was-shown: bool,
+}
+
+component PadKey inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked();
+
+    width: 64px;
+    height: 48px;
+    border-radius: 10px;
+    border-width: 1.5px;
+    border-color: root.selected ? #efe9de : #ffffff24;
+    background: pad-touch.pressed ? #ffffff14 : #ffffff0a;
+
+    Text {
+        width: 100%;
+        height: 100%;
+        text: root.label;
+        color: #efe9de;
+        font-size: 18px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    pad-touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
 }
 
 
@@ -779,6 +808,27 @@ export component MainWindow inherits Window {
     in-out property <float> proton-progress: 0;
     in-out property <string> proton-amount: "";
     in-out property <[string]> language-names: [@tr("System"), "English", "Français"];
+    in-out property <bool> set-hidden-lock: false;
+    in-out property <bool> hidden-pin-set: false;
+    in-out property <int> set-hidden-relock: 0;
+    in-out property <[string]> hidden-relock-names: [
+        @tr("When leaving Hidden"),
+        @tr("After 5 minutes"),
+        @tr("After 10 minutes"),
+        @tr("After 15 minutes"),
+        @tr("After 1 hour"),
+        @tr("When the session locks"),
+        @tr("Until Arcana quits"),
+    ];
+    in-out property <bool> hidden-pin-open: false;
+    in-out property <string> hidden-pin-digits: "";
+    in-out property <int> hidden-pin-pad: 9;
+    in-out property <int> hidden-pin-wait-min: 0;
+    in-out property <bool> hidden-pin-busy: false;
+    in-out property <bool> hidden-pin-shake: false;
+    in-out property <bool> hidden-pin-wrong: false;
+    in-out property <bool> hidden-pin-mismatch: false;
+    in-out property <int> hidden-pin-prompt: 0;
     in-out property <bool> draft-stage: false;
     in-out property <GameCard> draft-card;
     in-out property <string> art-query: "";
@@ -798,6 +848,16 @@ export component MainWindow inherits Window {
     callback close-panel();
     callback save-options();
     callback save-settings();
+    callback toggle-hidden-lock();
+    callback change-hidden-pin();
+    changed set-hidden-lock => { root.toggle-hidden-lock(); }
+    callback hidden-pin-digit(string);
+    callback hidden-pin-backspace();
+    callback hidden-pin-cancel();
+    callback hidden-pin-move(int, int);
+    callback hidden-pin-press();
+    hidden-pin-move(dx, dy) => { root.shift-pin-pad(dx, dy); }
+    hidden-pin-press => { root.press-pin-pad(); }
     callback onboarding-pick-lang(int);
     callback onboarding-next-step();
     callback onboarding-prev-step();
@@ -1155,6 +1215,64 @@ export component MainWindow inherits Window {
         }
     }
 
+    function shift-pin-pad(dx: int, dy: int) {
+        if !root.hidden-pin-open {
+            return;
+        }
+        if dy < 0 {
+            if root.hidden-pin-pad == 9 {
+                root.hidden-pin-pad = 7;
+            } else if root.hidden-pin-pad >= 3 {
+                root.hidden-pin-pad -= 3;
+            }
+        } else if dy > 0 {
+            if root.hidden-pin-pad == 9 {
+            } else if root.hidden-pin-pad >= 6 {
+                root.hidden-pin-pad = 9;
+            } else {
+                root.hidden-pin-pad += 3;
+            }
+        }
+        if dx < 0 {
+            if root.hidden-pin-pad == 1 || root.hidden-pin-pad == 2 || root.hidden-pin-pad == 4
+                || root.hidden-pin-pad == 5 || root.hidden-pin-pad == 7 || root.hidden-pin-pad == 8 {
+                root.hidden-pin-pad -= 1;
+            }
+        } else if dx > 0 {
+            if root.hidden-pin-pad == 0 || root.hidden-pin-pad == 1 || root.hidden-pin-pad == 3
+                || root.hidden-pin-pad == 4 || root.hidden-pin-pad == 6 || root.hidden-pin-pad == 7 {
+                root.hidden-pin-pad += 1;
+            }
+        }
+    }
+
+    function press-pin-pad() {
+        if !root.hidden-pin-open {
+            return;
+        }
+        if root.hidden-pin-pad == 9 {
+            root.hidden-pin-digit("0");
+        } else if root.hidden-pin-pad == 0 {
+            root.hidden-pin-digit("1");
+        } else if root.hidden-pin-pad == 1 {
+            root.hidden-pin-digit("2");
+        } else if root.hidden-pin-pad == 2 {
+            root.hidden-pin-digit("3");
+        } else if root.hidden-pin-pad == 3 {
+            root.hidden-pin-digit("4");
+        } else if root.hidden-pin-pad == 4 {
+            root.hidden-pin-digit("5");
+        } else if root.hidden-pin-pad == 5 {
+            root.hidden-pin-digit("6");
+        } else if root.hidden-pin-pad == 6 {
+            root.hidden-pin-digit("7");
+        } else if root.hidden-pin-pad == 7 {
+            root.hidden-pin-digit("8");
+        } else {
+            root.hidden-pin-digit("9");
+        }
+    }
+
     function click-filter(idx: int, chip-x: length, chip-w: length) {
         if (root.mode == 0 && !root.filter-dragging) {
             root.pick-filter(idx);
@@ -1249,6 +1367,7 @@ export component MainWindow inherits Window {
     }
 
     in-out property <bool> onboarding-restore-keys: false;
+    in-out property <bool> hidden-pin-restore-keys: false;
 
     // The search field is the focused item while it is open. Hiding it drops
     // that focus, and the next shortcut is discarded with it.
@@ -1280,6 +1399,13 @@ export component MainWindow inherits Window {
             if (root.onboarding-open) {
                 keys.focus();
             }
+        }
+    }
+
+    changed hidden-pin-restore-keys => {
+        if (root.hidden-pin-restore-keys) {
+            root.hidden-pin-restore-keys = false;
+            keys.focus();
         }
     }
 
@@ -1336,6 +1462,38 @@ export component MainWindow inherits Window {
                 } else {
                     accept
                 }
+            } else if root.hidden-pin-open {
+                if event.text == Key.Escape {
+                    root.hidden-pin-cancel();
+                    accept
+                } else if root.hidden-pin-wait-min > 0 || root.hidden-pin-busy {
+                    accept
+                } else if event.text == Key.Backspace {
+                    root.hidden-pin-backspace();
+                    accept
+                } else if event.text == Key.Return {
+                    root.press-pin-pad();
+                    accept
+                } else if event.text == Key.LeftArrow {
+                    root.shift-pin-pad(-1, 0);
+                    accept
+                } else if event.text == Key.RightArrow {
+                    root.shift-pin-pad(1, 0);
+                    accept
+                } else if event.text == Key.UpArrow {
+                    root.shift-pin-pad(0, -1);
+                    accept
+                } else if event.text == Key.DownArrow {
+                    root.shift-pin-pad(0, 1);
+                    accept
+                } else if event.text == "0" || event.text == "1" || event.text == "2" || event.text == "3"
+                    || event.text == "4" || event.text == "5" || event.text == "6" || event.text == "7"
+                    || event.text == "8" || event.text == "9" {
+                    root.hidden-pin-digit(event.text);
+                    accept
+                } else {
+                    accept
+                }
             } else if event.text == Key.Escape && root.mode == 6 {
                 root.cancel-launch();
                 accept
@@ -1358,6 +1516,8 @@ export component MainWindow inherits Window {
 
         key-pressed(event) => {
             if root.onboarding-open {
+                accept
+            } else if root.hidden-pin-open {
                 accept
             } else if root.mode == 3 && event.text == Key.Return {
                 root.close-panel();
@@ -2805,6 +2965,10 @@ export component MainWindow inherits Window {
         set-verbose <=> root.set-verbose;
         set-wayland <=> root.set-wayland;
         set-wow64 <=> root.set-wow64;
+        set-hidden-lock <=> root.set-hidden-lock;
+        hidden-pin-set: root.hidden-pin-set;
+        set-hidden-relock <=> root.set-hidden-relock;
+        hidden-relock-names: root.hidden-relock-names;
         settings-t: root.settings-t;
         backup-library => { root.backup-library(); }
         clear-logs => { root.clear-logs(); }
@@ -2820,6 +2984,145 @@ export component MainWindow inherits Window {
         remove-proton(value) => { root.remove-proton(value); }
         restore-library => { root.restore-library(); }
         save-settings => { root.save-settings(); }
+        change-hidden-pin => { root.change-hidden-pin(); }
+    }
+
+    if root.hidden-pin-open: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #000000b3;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            clicked => { root.hidden-pin-cancel(); }
+        }
+
+        Rectangle {
+            x: round((parent.width - self.width) / 2px) * 1px;
+            y: round((parent.height - self.height) / 2px) * 1px;
+            width: min(360px, parent.width - 48px);
+            height: pin-box.preferred-height;
+            background: #19191b;
+            border-radius: 16px;
+            border-width: 1px;
+            border-color: #ffffff1f;
+            drop-shadow-blur: 28px;
+            drop-shadow-color: #00000088;
+            drop-shadow-offset-y: 8px;
+
+            TouchArea {
+                width: 100%;
+                height: 100%;
+            }
+
+            pin-box := VerticalLayout {
+                padding: 26px;
+                spacing: 18px;
+
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 36px;
+                        height: 24px;
+                        IconDisplay {
+                            x: 6px + (root.hidden-pin-shake ? 6px * sin(360deg * animation-tick() / 140ms) : 0px);
+                            icon: IconSet.Lock;
+                            stroke: #efe9de;
+                            size: 24px;
+                        }
+                    }
+                }
+
+                Text {
+                    text: @tr("Hidden");
+                    color: #efe9de;
+                    font-size: 20px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                }
+
+                VerticalLayout {
+                    spacing: 8px;
+
+                    if root.hidden-pin-prompt > 0: Text {
+                        height: 16px;
+                        text: root.hidden-pin-prompt == 1 ? @tr("Current PIN")
+                            : (root.hidden-pin-prompt == 2 ? @tr("Choose PIN") : @tr("Confirm PIN"));
+                        color: #cfc8bc;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        PinBoxes {
+                            digits: root.hidden-pin-digits;
+                            active: root.hidden-pin-wait-min == 0 && !root.hidden-pin-busy;
+                            wrong: root.hidden-pin-wrong;
+                        }
+                    }
+
+                    if root.hidden-pin-wait-min > 0: Text {
+                        text: @tr("Too many tries. Wait {} min.", root.hidden-pin-wait-min);
+                        color: #cfc8bc;
+                        font-size: 14px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    if root.hidden-pin-wait-min == 0: Text {
+                        height: 20px;
+                        opacity: root.hidden-pin-wrong ? 1 : 0;
+                        text: root.hidden-pin-mismatch ? @tr("PINs don't match") : @tr("Incorrect PIN");
+                        color: #c43838;
+                        font-size: 14px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        animate opacity { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                    }
+                }
+
+                if root.hidden-pin-wait-min == 0: VerticalLayout {
+                    spacing: 8px;
+                    alignment: center;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: center;
+                        PadKey { label: "1"; selected: root.hidden-pin-pad == 0; clicked => { root.hidden-pin-digit("1"); } }
+                        PadKey { label: "2"; selected: root.hidden-pin-pad == 1; clicked => { root.hidden-pin-digit("2"); } }
+                        PadKey { label: "3"; selected: root.hidden-pin-pad == 2; clicked => { root.hidden-pin-digit("3"); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: center;
+                        PadKey { label: "4"; selected: root.hidden-pin-pad == 3; clicked => { root.hidden-pin-digit("4"); } }
+                        PadKey { label: "5"; selected: root.hidden-pin-pad == 4; clicked => { root.hidden-pin-digit("5"); } }
+                        PadKey { label: "6"; selected: root.hidden-pin-pad == 5; clicked => { root.hidden-pin-digit("6"); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: center;
+                        PadKey { label: "7"; selected: root.hidden-pin-pad == 6; clicked => { root.hidden-pin-digit("7"); } }
+                        PadKey { label: "8"; selected: root.hidden-pin-pad == 7; clicked => { root.hidden-pin-digit("8"); } }
+                        PadKey { label: "9"; selected: root.hidden-pin-pad == 8; clicked => { root.hidden-pin-digit("9"); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: center;
+                        PadKey { label: "0"; selected: root.hidden-pin-pad == 9; clicked => { root.hidden-pin-digit("0"); } }
+                    }
+                }
+            }
+
+            SheetClose {
+                x: parent.width - 36px;
+                y: 8px;
+                clicked => { root.hidden-pin-cancel(); }
+            }
+        }
     }
 
     OnboardingScreen {

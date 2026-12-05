@@ -2,9 +2,10 @@ use std::sync::{Arc, Mutex};
 
 use slint::ComponentHandle;
 
+use arcana::hidden_pin;
 use arcana::import;
 use arcana::launch::{plan_game_with, plan_tool_with, spawn, PrefixTool};
-use arcana::model::{AppSettings, GameKind};
+use arcana::model::{AppSettings, GameKind, HiddenRelock};
 use arcana::paths;
 
 use crate::app_state::*;
@@ -66,6 +67,9 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.set_set_start_fullscreen(settings.start_fullscreen);
     ui.set_set_autostart(settings.autostart);
     ui.set_set_shortcuts(settings.auto_create_shortcuts);
+    ui.set_set_hidden_lock(!settings.hidden_pin.is_empty());
+    ui.set_hidden_pin_set(!settings.hidden_pin.is_empty());
+    ui.set_set_hidden_relock(settings.hidden_relock.as_index());
     ui.set_set_logs_size(format_bytes(arcana::backup::logs_bytes()).into());
     ui.set_proton_open(false);
     ui.set_mode(MODE_SETTINGS);
@@ -119,31 +123,163 @@ fn draft_settings(window: &MainWindow, state: &Arc<Mutex<AppState>>) -> AppSetti
         preview_volume: app.settings.preview_volume,
         preview_muted: app.settings.preview_muted,
         preview_quality: app.settings.preview_quality,
+        hidden_pin: app.settings.hidden_pin.clone(),
+        hidden_relock: app.settings.hidden_relock,
+        hidden_pin_fails: app.settings.hidden_pin_fails,
+        hidden_pin_window: app.settings.hidden_pin_window,
     }
+}
+
+enum PinWrite {
+    Keep,
+    Clear,
+    Set(String),
 }
 
 pub(crate) fn save_settings_panel(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let next = draft_settings(&window, state);
+    if window.get_hidden_pin_open() {
+        return;
+    }
+    let current_hash = state.lock().expect("library").settings.hidden_pin.clone();
+    let want_lock = window.get_set_hidden_lock();
+    if want_lock && current_hash.is_empty() {
+        window.set_set_hidden_lock(false);
+        commit_settings(&window, state, PinWrite::Keep, true);
+        return;
+    }
+    if !want_lock && !current_hash.is_empty() {
+        state.lock().expect("library").hidden_pin_pending =
+            HiddenPinPending::SettingsClear { leave: true };
+        crate::hidden_lock::open_modal(&window, state);
+        return;
+    }
+    if want_lock && !current_hash.is_empty() {
+        commit_settings(&window, state, PinWrite::Keep, true);
+        return;
+    }
+    commit_settings(&window, state, PinWrite::Clear, true);
+}
+
+pub(crate) fn toggle_hidden_lock(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+    if ui.get_mode() != MODE_SETTINGS || ui.get_hidden_pin_open() {
+        return;
+    }
+    let want = ui.get_set_hidden_lock();
+    let has = !state
+        .lock()
+        .expect("library")
+        .settings
+        .hidden_pin
+        .is_empty();
+    if want == has {
+        return;
+    }
+    if want {
+        state.lock().expect("library").hidden_pin_pending = HiddenPinPending::SettingsSetup {
+            first: String::new(),
+            replacing: false,
+        };
+    } else {
+        state.lock().expect("library").hidden_pin_pending =
+            HiddenPinPending::SettingsClear { leave: false };
+    }
+    crate::hidden_lock::open_modal(ui, state);
+}
+
+pub(crate) fn change_hidden_pin(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+    if ui.get_mode() != MODE_SETTINGS || ui.get_hidden_pin_open() {
+        return;
+    }
+    if state
+        .lock()
+        .expect("library")
+        .settings
+        .hidden_pin
+        .is_empty()
+    {
+        return;
+    }
+    state.lock().expect("library").hidden_pin_pending = HiddenPinPending::SettingsChange;
+    crate::hidden_lock::open_modal(ui, state);
+}
+
+pub(crate) fn finish_hidden_pin_save(
+    window: &MainWindow,
+    state: &Arc<Mutex<AppState>>,
+    new_pin: Option<String>,
+    leave: bool,
+) {
+    match new_pin {
+        None => commit_settings(window, state, PinWrite::Clear, leave),
+        Some(pin) => commit_settings(window, state, PinWrite::Set(pin), leave),
+    }
+}
+
+fn commit_settings(
+    window: &MainWindow,
+    state: &Arc<Mutex<AppState>>,
+    write: PinWrite,
+    leave: bool,
+) {
+    let mut next = draft_settings(window, state);
+    next.hidden_relock = HiddenRelock::from_index(window.get_set_hidden_relock());
+    match &write {
+        PinWrite::Keep => {}
+        PinWrite::Clear => {
+            next.hidden_pin.clear();
+            next.hidden_relock = HiddenRelock::LeaveHidden;
+            next.hidden_pin_fails = 0;
+            next.hidden_pin_window = 0;
+        }
+        PinWrite::Set(pin) => match hidden_pin::hash_pin(pin) {
+            Ok(hash) => next.hidden_pin = hash,
+            Err(_) => return,
+        },
+    }
     let (art_changed, has_key) = {
         let mut app = state.lock().expect("library");
         let art_changed = app.settings.steamgriddb_api_key != next.steamgriddb_api_key
             || app.settings.steamgriddb_nsfw != next.steamgriddb_nsfw;
         let has_key = !next.steamgriddb_api_key.is_empty();
+        match &write {
+            PinWrite::Clear => {
+                app.hidden_unlocked = false;
+                app.hidden_unlocked_at = None;
+                app.hidden_pin_tries.clear();
+            }
+            PinWrite::Set(_) => {
+                app.hidden_unlocked = false;
+                app.hidden_unlocked_at = None;
+                app.hidden_pin_tries.clear();
+            }
+            PinWrite::Keep => {}
+        }
+        let (fails, window) = app.hidden_pin_tries.saved();
+        next.hidden_pin_fails = fails;
+        next.hidden_pin_window = window;
         app.settings = next.clone();
         let _ = import::save_settings(&app.settings_path, &app.settings);
         (art_changed, has_key)
     };
     crate::play::set_gamepad(next.gamepad_navigation);
     let _ = import::sync_autostart(&next);
-    crate::tray::apply(&window, state);
+    crate::tray::apply(window, state);
     window.set_has_sgdb_key(has_key);
-    if art_changed {
-        spawn_wallpapers(ui.clone(), state.clone());
+    let locked = !next.hidden_pin.is_empty();
+    window.set_hidden_pin_set(locked);
+    window.set_set_hidden_lock(locked);
+    if matches!(write, PinWrite::Set(_)) {
+        crate::shelf::relock_hidden(window, state);
     }
-    window.set_mode(MODE_SHELF);
+    if art_changed {
+        spawn_wallpapers(window.as_weak(), state.clone());
+    }
+    if leave {
+        window.set_mode(MODE_SHELF);
+    }
 }
 
 pub(crate) fn format_bytes(bytes: u64) -> String {
@@ -421,6 +557,20 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_save_settings(move || save_settings_panel(&ui_weak, &ui_state));
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    ui.on_toggle_hidden_lock(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            toggle_hidden_lock(&ui, &ui_state);
+        }
+    });
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    ui.on_change_hidden_pin(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            change_hidden_pin(&ui, &ui_state);
+        }
+    });
     let ui_weak = ui.as_weak();
     ui.on_pick_prefix(move || {
         if let Some(ui) = ui_weak.upgrade() {

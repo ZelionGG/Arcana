@@ -150,6 +150,49 @@ pub struct AppSettings {
     // -1 is the highest rung, 0 follows the connection, any other value is a height.
     #[serde(default = "default_preview_quality")]
     pub preview_quality: i32,
+    #[serde(default)]
+    pub hidden_pin: String,
+    #[serde(default)]
+    pub hidden_relock: HiddenRelock,
+    #[serde(default)]
+    pub hidden_pin_fails: u8,
+    #[serde(default)]
+    pub hidden_pin_window: u64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HiddenRelock {
+    #[default]
+    LeaveHidden,
+    #[serde(rename = "after_5_min")]
+    After5Min,
+    #[serde(rename = "after_10_min")]
+    After10Min,
+    #[serde(rename = "after_15_min")]
+    After15Min,
+    #[serde(rename = "after_1_hour")]
+    After1Hour,
+    SessionLock,
+    UntilQuit,
+}
+
+impl HiddenRelock {
+    pub fn as_index(self) -> i32 {
+        self as i32
+    }
+
+    pub fn from_index(index: i32) -> Self {
+        match index {
+            1 => Self::After5Min,
+            2 => Self::After10Min,
+            3 => Self::After15Min,
+            4 => Self::After1Hour,
+            5 => Self::SessionLock,
+            6 => Self::UntilQuit,
+            _ => Self::LeaveHidden,
+        }
+    }
 }
 
 fn default_preview_volume() -> f32 {
@@ -193,6 +236,10 @@ impl Default for AppSettings {
             preview_volume: default_preview_volume(),
             preview_muted: true,
             preview_quality: default_preview_quality(),
+            hidden_pin: String::new(),
+            hidden_relock: HiddenRelock::LeaveHidden,
+            hidden_pin_fails: 0,
+            hidden_pin_window: 0,
         }
     }
 }

@@ -8,8 +8,7 @@ use slint::ComponentHandle;
 use arcana::import::{self, load_or_import, save_library};
 use arcana::launch::{
     any_steam_game_running, plan_game_with, shutdown_steam, spawn, steam_client_is_running,
-    steam_session_poll, steam_session_should_finish, LaunchDefaults, ToolPaths,
-    STEAM_SESSION_POLL,
+    steam_session_poll, steam_session_should_finish, LaunchDefaults, ToolPaths, STEAM_SESSION_POLL,
 };
 use arcana::model::{category_names, AppSettings, GameKind, LibraryFilter};
 use arcana::paths::{self, which};
@@ -25,12 +24,14 @@ mod add_game;
 mod app_state;
 mod art_panel;
 mod fetch;
+mod hidden_lock;
 mod install_client;
 mod onboarding;
 mod panels;
 mod play;
 mod preview;
 mod proton_panel;
+mod session_lock;
 mod settings;
 mod shelf;
 mod stage;
@@ -170,7 +171,7 @@ fn headless_launch(id: &str) -> Result<i32, String> {
             &cancel,
             report_fetch,
         )
-            .map_err(|stop| prepare_error(stop, &name))?;
+        .map_err(|stop| prepare_error(stop, &name))?;
         let mut tools = discover_tools();
         tools.umu = prepared.umu;
         (Some(prepared.proton), tools)
@@ -309,6 +310,10 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     let gamepad = settings.gamepad_navigation;
     let start_hidden = hidden && settings.system_tray;
     let start_fullscreen = settings.start_fullscreen;
+    let hidden_pin_tries = arcana::hidden_pin::PinTries::from_saved(
+        settings.hidden_pin_fails,
+        settings.hidden_pin_window,
+    );
     let loader = DetailLoader::new();
     let vis_async = VisualsAsync::new();
     let state = Arc::new(Mutex::new(AppState {
@@ -341,6 +346,10 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
         proton_rows: Vec::new(),
         proton_cancel: None,
         onboarding: app_state::OnboardingState::default(),
+        hidden_unlocked: false,
+        hidden_unlocked_at: None,
+        hidden_pin_pending: app_state::HiddenPinPending::None,
+        hidden_pin_tries,
     }));
 
     let ui = MainWindow::new().map_err(|error| error.to_string())?;
@@ -362,6 +371,8 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     play::attach(&ui, &state);
     panels::attach(&ui, &state);
     settings::attach(&ui, &state);
+    hidden_lock::attach(&ui, &state);
+    session_lock::spawn(ui.as_weak(), state.clone());
     proton_panel::attach(&ui, &state);
     art_panel::attach(&ui, &state);
     add_game::attach(&ui, &state);

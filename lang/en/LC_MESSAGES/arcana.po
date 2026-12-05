@@ -547,3 +547,51 @@ msgstr "Go back"
 msgid "Skip anyway"
 msgstr "Skip anyway"
 
+msgid "Lock Hidden with a PIN"
+msgstr "Lock Hidden with a PIN"
+
+msgid "Change PIN"
+msgstr "Change PIN"
+
+msgid "Current PIN"
+msgstr "Current PIN"
+
+msgid "Choose PIN"
+msgstr "Choose PIN"
+
+msgid "Confirm PIN"
+msgstr "Confirm PIN"
+
+msgid "PINs don't match"
+msgstr "PINs don't match"
+
+msgid "Lock again"
+msgstr "Lock again"
+
+msgid "When leaving Hidden"
+msgstr "When leaving Hidden"
+
+msgid "After 5 minutes"
+msgstr "After 5 minutes"
+
+msgid "After 10 minutes"
+msgstr "After 10 minutes"
+
+msgid "After 15 minutes"
+msgstr "After 15 minutes"
+
+msgid "After 1 hour"
+msgstr "After 1 hour"
+
+msgid "When the session locks"
+msgstr "When the session locks"
+
+msgid "Until Arcana quits"
+msgstr "Until Arcana quits"
+
+msgid "Too many tries. Wait {} min."
+msgstr "Too many tries. Wait {} min."
+
+msgid "Incorrect PIN"
+msgstr "Incorrect PIN"
+

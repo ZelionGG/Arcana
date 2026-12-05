@@ -313,6 +313,25 @@ pub(crate) struct AppState {
     pub(crate) proton_rows: Vec<arcana::proton_manager::ReleaseRow>,
     pub(crate) proton_cancel: Option<Arc<AtomicBool>>,
     pub(crate) onboarding: OnboardingState,
+    pub(crate) hidden_unlocked: bool,
+    pub(crate) hidden_unlocked_at: Option<Instant>,
+    pub(crate) hidden_pin_pending: HiddenPinPending,
+    pub(crate) hidden_pin_tries: arcana::hidden_pin::PinTries,
+}
+
+#[derive(Clone, Default)]
+pub(crate) enum HiddenPinPending {
+    #[default]
+    None,
+    EnterFilter(i32),
+    SettingsClear {
+        leave: bool,
+    },
+    SettingsSetup {
+        first: String,
+        replacing: bool,
+    },
+    SettingsChange,
 }
 
 pub(crate) fn note_session(game: &mut Game, elapsed: u64) {
