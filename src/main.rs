@@ -1,29 +1,30 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use slint::ComponentHandle;
 
 use arcana::import::{self, load_or_import, save_library};
 use arcana::launch::{
     any_steam_game_running, plan_game_with, shutdown_steam, spawn, steam_client_is_running,
-    steam_session_poll, steam_session_should_finish, LaunchDefaults, ToolPaths, STEAM_SESSION_POLL,
+    wait_steam_session, LaunchDefaults, SteamWaitControl, ToolPaths,
 };
 use arcana::model::{category_names, filter_chip_index, startup_focus, AppSettings, GameKind};
 use arcana::paths::{self, which};
-use arcana::proton::{compatibility_dirs, list_proton_names, proton_name, system_proton};
+use arcana::proton::{compatibility_dirs, list_proton_names, system_proton};
 use arcana::runtime::{self, FetchEvent, PrepareStop};
 
 use app_state::{
     local_clock, note_session, now_unix, string_model, touch_last_played, AppState, DetailLoader,
-    SteamPicks, VisualsAsync,
+    SharedState, SteamPicks, UiState, VisualsAsync,
 };
 
 mod add_game;
 mod app_state;
 mod art_panel;
+mod art_session;
 mod fetch;
+mod gamepad;
 mod hidden_lock;
 mod install_client;
 mod onboarding;
@@ -140,41 +141,16 @@ fn headless_launch(id: &str) -> Result<i32, String> {
         return Err("le fichier du jeu est introuvable".into());
     }
     let settings = import::load_settings(&paths::settings_path());
-    let (proton, tools) = if game.kind == GameKind::Steam || game.linux_direct() {
-        (None, discover_tools())
-    } else if game.kind == GameKind::Native {
-        let cancel = std::sync::atomic::AtomicBool::new(false);
-        let prepared = runtime::prepare(
-            "",
-            runtime::Prepare {
-                refresh: settings.umu_auto_update,
-                runtimes: false,
-                proton: false,
-            },
-            &cancel,
-            report_fetch,
-        )
-        .map_err(|stop| prepare_error(stop, ""))?;
-        let mut tools = discover_tools();
-        tools.umu = prepared.umu;
-        (None, tools)
-    } else {
-        let name = proton_name(&game.proton, &settings.default_proton);
-        let cancel = std::sync::atomic::AtomicBool::new(false);
-        let prepared = runtime::prepare(
-            &name,
-            runtime::Prepare {
-                refresh: settings.umu_auto_update,
-                runtimes: true,
-                proton: true,
-            },
-            &cancel,
-            report_fetch,
-        )
-        .map_err(|stop| prepare_error(stop, &name))?;
-        let mut tools = discover_tools();
-        tools.umu = prepared.umu;
-        (Some(prepared.proton), tools)
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let (prepared, _) = runtime::prepare_for_game(&game, &settings, &cancel, report_fetch)
+        .map_err(|(stop, name)| prepare_error(stop, &name))?;
+    let mut tools = discover_tools();
+    let proton = match prepared {
+        Some(prepared) => {
+            tools.umu = prepared.umu;
+            (!prepared.proton.as_os_str().is_empty()).then_some(prepared.proton)
+        }
+        None => None,
     };
     let plan = plan_game_with(
         &game,
@@ -192,7 +168,10 @@ fn headless_launch(id: &str) -> Result<i32, String> {
     let mut spawned = spawn(&plan)?;
     let code = if game.kind == GameKind::Steam {
         let adopt = !steam_client_is_running();
-        wait_steam_session(&game.path, &mut spawned.child);
+        wait_steam_session(&game.path, || {
+            let _ = spawned.child.try_wait();
+            SteamWaitControl::Continue
+        });
         let still_ours = adopt && spawned.child.try_wait().ok().flatten().is_none();
         if still_ours && settings.quit_steam_on_close && !any_steam_game_running() {
             shutdown_steam(&tools.steam);
@@ -212,29 +191,6 @@ fn headless_launch(id: &str) -> Result<i32, String> {
     }
     save_library(&library_path, &library)?;
     Ok(code)
-}
-
-fn wait_steam_session(app_id: &str, child: &mut std::process::Child) {
-    let started = Instant::now();
-    let mut seen = false;
-    let mut absent_since: Option<Instant> = None;
-    loop {
-        let _ = child.try_wait();
-        let (seen_now, running) = steam_session_poll(app_id, seen);
-        seen = seen_now;
-        if running {
-            absent_since = None;
-        } else if seen {
-            absent_since.get_or_insert_with(Instant::now);
-        }
-        let absent_for = absent_since
-            .map(|since| since.elapsed())
-            .unwrap_or(Duration::ZERO);
-        if steam_session_should_finish(seen, running, absent_for, started.elapsed()) {
-            return;
-        }
-        std::thread::sleep(STEAM_SESSION_POLL);
-    }
 }
 
 fn prepare_error(stop: PrepareStop, name: &str) -> String {
@@ -318,46 +274,50 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     );
     let loader = DetailLoader::new();
     let vis_async = VisualsAsync::new();
-    let state = Arc::new(Mutex::new(AppState {
-        library_path,
-        settings_path,
-        settings,
-        attempted_auto: HashSet::new(),
-        loading_art: HashSet::new(),
-        library,
-        filter: startup_filter,
-        search: String::new(),
-        categories,
-        selected: startup_selected,
-        visible_ids: Vec::new(),
-        live: HashMap::new(),
-        steam_client: None,
-        launching: None,
-        confirm_stop_for: None,
-        protons: protons.clone(),
-        tools: discover_tools(),
-        fullscreen: false,
-        fullscreen_pending: start_fullscreen,
-        hide_on_launch: false,
-        lang,
-        loader: loader.clone(),
-        vis_async,
-        visuals: None,
-        steam_picks: SteamPicks::default(),
-        install: None,
-        gpu_slots: Vec::new(),
-        proton_rows: Vec::new(),
-        proton_cancel: None,
-        onboarding: app_state::OnboardingState::default(),
-        hidden_unlocked: false,
-        hidden_unlocked_at: None,
-        hidden_pin_pending: app_state::HiddenPinPending::None,
-        hidden_pin_tries,
-    }));
+    let state = AppState::new(
+        UiState {
+            filter: startup_filter,
+            search: String::new(),
+            categories,
+            selected: startup_selected,
+            visible_ids: Vec::new(),
+            confirm_stop_for: None,
+            fullscreen: false,
+            fullscreen_pending: start_fullscreen,
+            hide_on_launch: false,
+            visuals: None,
+            steam_picks: SteamPicks::default(),
+            gpu_slots: Vec::new(),
+            proton_rows: Vec::new(),
+            onboarding: app_state::OnboardingState::default(),
+            hidden_unlocked: false,
+            hidden_unlocked_at: None,
+            hidden_pin_pending: app_state::HiddenPinPending::None,
+            hidden_pin_tries,
+        },
+        SharedState {
+            library_path,
+            settings_path,
+            settings,
+            attempted_auto: HashSet::new(),
+            loading_art: HashSet::new(),
+            library,
+            live: HashMap::new(),
+            steam_client: None,
+            launching: None,
+            protons: protons.clone(),
+            tools: discover_tools(),
+            lang,
+            loader: loader.clone(),
+            vis_async,
+            install: None,
+            proton_cancel: None,
+        },
+    );
 
     let ui = MainWindow::new().map_err(|error| error.to_string())?;
     {
-        let app = state.lock().expect("library");
+        let app = state.shared();
         ui.set_preview_volume(app.settings.preview_volume);
         ui.set_preview_muted(app.settings.preview_muted);
         ui.set_preview_quality_choice(app.settings.preview_quality);
@@ -368,7 +328,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     ui.set_filter_index(startup_chip);
     ui.set_protons(string_model(&protons));
     ui.set_current_clock(local_clock().into());
-    stage::spawn_detail_loader(ui.as_weak(), state.clone(), loader.clone());
+    stage::spawn_detail_loader(ui.as_weak(), state.shared.clone(), loader.clone());
     shelf::publish(&ui, &state);
     shelf::attach(&ui, &state);
     stage::attach(&ui, &state, loader);
@@ -376,7 +336,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     panels::attach(&ui, &state);
     settings::attach(&ui, &state);
     hidden_lock::attach(&ui, &state);
-    session_lock::spawn(ui.as_weak(), state.clone());
+    session_lock::spawn(ui.as_weak(), state.shared.clone());
     proton_panel::attach(&ui, &state);
     art_panel::attach(&ui, &state);
     add_game::attach(&ui, &state);
@@ -385,8 +345,8 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
         onboarding::start(&ui, &state);
     }
     let timer = stage::start_clock(ui.as_weak(), state.clone());
-    play::set_gamepad(gamepad);
-    play::spawn_gamepad(ui.as_weak(), state.clone());
+    gamepad::set_gamepad(gamepad);
+    gamepad::spawn_gamepad(ui.as_weak(), state.shared.clone());
     stage::spawn_wallpapers(ui.as_weak(), state.clone());
     tray::apply(&ui, &state);
     if !start_hidden {

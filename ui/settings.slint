@@ -3,6 +3,8 @@ import { ComboBox, LineEdit } from "fields.slint";
 import {
     DialogButton, FieldBlock, SettingsCard, SheetClose, ToggleRow,
 } from "chrome.slint";
+import { SettingsBridge } from "bridges.slint";
+import { AppMode } from "types.slint";
 
 export component SettingsScreen inherits Rectangle {
     width: 100%;
@@ -10,74 +12,21 @@ export component SettingsScreen inherits Rectangle {
     background: transparent;
     visible: root.settings-t > 0.001;
 
-    in-out property <string> edit-sgdb-key;
-    in-out property <bool> edit-sgdb-nsfw;
     in property <color> ink;
-    in property <[string]> language-names;
-    in property <int> mode;
+    in property <AppMode> mode;
     in property <color> muted;
-    in property <string> proton-amount;
-    in property <bool> proton-busy;
-    in property <bool> proton-known;
-    in property <[string]> proton-names;
-    in property <bool> proton-open;
-    in property <int> proton-phase;
-    in property <float> proton-progress;
-    in property <string> proton-status;
-    in property <int> proton-variant;
     in property <[string]> protons;
     in property <color> secondary;
-    in-out property <bool> set-autostart;
-    in-out property <bool> set-close-launch;
-    in-out property <bool> set-quit-steam;
-    in-out property <string> set-env;
-    in-out property <bool> set-gamemode;
-    in-out property <bool> set-gamepad;
-    in-out property <bool> set-gamescope;
-    in-out property <int> set-gpu-index;
-    in property <[string]> set-gpus;
-    in-out property <int> set-language;
-    in property <string> set-logs-size;
-    in-out property <bool> set-mangohud;
-    in-out property <bool> set-minimized;
-    in-out property <bool> set-start-fullscreen;
+    in property <float> settings-t;
     in property <[string]> startup-game-names: [
         @tr("First game"),
         @tr("Last played game"),
         @tr("Last selected"),
     ];
-    in property <[string]> startup-category-names;
-    in-out property <int> set-startup-game;
-    in-out property <int> set-startup-category;
-    in-out property <string> set-prefix;
-    in property <string> set-prefix-hint;
-    in-out property <int> set-proton-index;
-    in-out property <bool> set-shortcuts;
-    in-out property <bool> set-tray;
-    in-out property <bool> set-umu-update;
-    in-out property <bool> set-verbose;
-    in-out property <bool> set-wayland;
-    in-out property <bool> set-wow64;
-    in-out property <bool> set-hidden-lock;
-    in property <bool> hidden-pin-set;
-    in-out property <int> set-hidden-relock;
-    in property <[string]> hidden-relock-names;
-    in property <float> settings-t;
-    callback backup-library();
-    callback clear-logs();
     callback close-panel();
-    callback close-proton-manager();
-    callback default-run();
-    callback default-winecfg();
-    callback default-winetricks();
-    callback install-proton(int);
-    callback open-proton-manager();
-    callback pick-prefix();
-    callback pick-proton-variant(int);
-    callback remove-proton(int);
-    callback restore-library();
-    callback save-settings();
-    callback change-hidden-pin();
+
+    property <bool> _hidden-lock: SettingsBridge.set-hidden-lock;
+    changed _hidden-lock => { SettingsBridge.toggle-hidden-lock(); }
 
     if root.settings-t > 0.001: Rectangle {
         x: 0px;
@@ -127,29 +76,29 @@ export component SettingsScreen inherits Rectangle {
                                 HorizontalLayout {
                                     spacing: 8px;
                                     LineEdit {
-                                        placeholder-text: root.set-prefix-hint;
-                                        text: root.set-prefix;
-                                        edited(text) => { root.set-prefix = text; }
+                                        placeholder-text: SettingsBridge.set-prefix-hint;
+                                        text: SettingsBridge.set-prefix;
+                                        edited(text) => { SettingsBridge.set-prefix = text; }
                                     }
-                                    DialogButton { label: @tr("Browse"); clicked => { root.pick-prefix(); } }
+                                    DialogButton { label: @tr("Browse"); clicked => { SettingsBridge.pick-prefix(); } }
                                 }
                             }
                             FieldBlock {
                                 label: @tr("Default Proton");
-                                ComboBox { model: root.protons; current-index <=> root.set-proton-index; }
+                                ComboBox { model: root.protons; current-index <=> SettingsBridge.set-proton-index; }
                             }
                             DialogButton {
                                 horizontal-stretch: 1;
                                 label: @tr("Proton Manager");
-                                clicked => { root.open-proton-manager(); }
+                                clicked => { SettingsBridge.open-proton-manager(); }
                             }
                             FieldBlock {
                                 label: @tr("Default tools");
                                 VerticalLayout {
                                     spacing: 0px;
-                                    ToggleRow { label: "GameMode"; checked <=> root.set-gamemode; }
-                                    ToggleRow { label: "MangoHud"; checked <=> root.set-mangohud; }
-                                    ToggleRow { label: "Gamescope"; checked <=> root.set-gamescope; }
+                                    ToggleRow { label: "GameMode"; checked <=> SettingsBridge.set-gamemode; }
+                                    ToggleRow { label: "MangoHud"; checked <=> SettingsBridge.set-mangohud; }
+                                    ToggleRow { label: "Gamescope"; checked <=> SettingsBridge.set-gamescope; }
                                 }
                             }
                             FieldBlock {
@@ -159,17 +108,17 @@ export component SettingsScreen inherits Rectangle {
                                     DialogButton {
                                         horizontal-stretch: 1;
                                         label: "Winecfg";
-                                        clicked => { root.default-winecfg(); }
+                                        clicked => { SettingsBridge.default-winecfg(); }
                                     }
                                     DialogButton {
                                         horizontal-stretch: 1;
                                         label: "Winetricks";
-                                        clicked => { root.default-winetricks(); }
+                                        clicked => { SettingsBridge.default-winetricks(); }
                                     }
                                     DialogButton {
                                         horizontal-stretch: 1;
                                         label: @tr("Run…");
-                                        clicked => { root.default-run(); }
+                                        clicked => { SettingsBridge.default-run(); }
                                     }
                                 }
                             }
@@ -178,7 +127,7 @@ export component SettingsScreen inherits Rectangle {
                             title: @tr("Application and desktop");
                             FieldBlock {
                                 label: @tr("Language");
-                                ComboBox { model: root.language-names; current-index <=> root.set-language; }
+                                ComboBox { model: SettingsBridge.language-names; current-index <=> SettingsBridge.set-language; }
                                 Text {
                                     text: @tr("Applied on the next launch.");
                                     color: root.muted;
@@ -188,56 +137,56 @@ export component SettingsScreen inherits Rectangle {
                             }
                             VerticalLayout {
                                 spacing: 0px;
-                                ToggleRow { label: @tr("Gamepad navigation"); checked <=> root.set-gamepad; }
-                                ToggleRow { label: @tr("Hide when a game starts"); checked <=> root.set-close-launch; }
-                                ToggleRow { label: @tr("Quit Steam when a game closes"); checked <=> root.set-quit-steam; }
+                                ToggleRow { label: @tr("Gamepad navigation"); checked <=> SettingsBridge.set-gamepad; }
+                                ToggleRow { label: @tr("Hide when a game starts"); checked <=> SettingsBridge.set-close-launch; }
+                                ToggleRow { label: @tr("Quit Steam when a game closes"); checked <=> SettingsBridge.set-quit-steam; }
                                 Text {
                                     text: @tr("Only the Steam client Arcana opened, and only once no Steam game is still running.");
                                     color: root.muted;
                                     font-size: 12px;
                                     wrap: word-wrap;
                                 }
-                                ToggleRow { label: @tr("System tray"); checked <=> root.set-tray; }
-                                if root.set-tray: ToggleRow { label: @tr("Start minimized"); checked <=> root.set-minimized; }
-                                ToggleRow { label: @tr("Start in fullscreen"); checked <=> root.set-start-fullscreen; }
+                                ToggleRow { label: @tr("System tray"); checked <=> SettingsBridge.set-tray; }
+                                if SettingsBridge.set-tray: ToggleRow { label: @tr("Start minimized"); checked <=> SettingsBridge.set-minimized; }
+                                ToggleRow { label: @tr("Start in fullscreen"); checked <=> SettingsBridge.set-start-fullscreen; }
                                 FieldBlock {
                                     label: @tr("Open on");
                                     ComboBox {
                                         model: root.startup-game-names;
-                                        current-index <=> root.set-startup-game;
+                                        current-index <=> SettingsBridge.set-startup-game;
                                     }
                                 }
                                 FieldBlock {
                                     label: @tr("Category");
                                     ComboBox {
-                                        model: root.startup-category-names;
-                                        current-index <=> root.set-startup-category;
+                                        model: SettingsBridge.startup-category-names;
+                                        current-index <=> SettingsBridge.set-startup-category;
                                     }
                                 }
-                                if root.set-tray && root.set-minimized: Text {
+                                if SettingsBridge.set-tray && SettingsBridge.set-minimized: Text {
                                     text: @tr("When Arcana also starts minimized, it stays hidden. Fullscreen applies the first time the window is shown.");
                                     color: root.muted;
                                     font-size: 12px;
                                     wrap: word-wrap;
                                 }
-                                ToggleRow { label: @tr("Start with the session"); checked <=> root.set-autostart; }
-                                ToggleRow { label: @tr("Create shortcuts automatically"); checked <=> root.set-shortcuts; }
+                                ToggleRow { label: @tr("Start with the session"); checked <=> SettingsBridge.set-autostart; }
+                                ToggleRow { label: @tr("Create shortcuts automatically"); checked <=> SettingsBridge.set-shortcuts; }
                                 HorizontalLayout {
                                     spacing: 8px;
                                     cross-axis-alignment: center;
                                     ToggleRow {
                                         label: @tr("Lock Hidden with a PIN");
-                                        checked <=> root.set-hidden-lock;
+                                        checked <=> SettingsBridge.set-hidden-lock;
                                     }
-                                    if root.hidden-pin-set: DialogButton {
+                                    if SettingsBridge.hidden-pin-set: DialogButton {
                                         quiet: true;
                                         label: @tr("Change PIN");
-                                        clicked => { root.change-hidden-pin(); }
+                                        clicked => { SettingsBridge.change-hidden-pin(); }
                                     }
                                 }
-                                if root.set-hidden-lock: FieldBlock {
+                                if SettingsBridge.set-hidden-lock: FieldBlock {
                                     label: @tr("Lock again");
-                                    ComboBox { model: root.hidden-relock-names; current-index <=> root.set-hidden-relock; }
+                                    ComboBox { model: SettingsBridge.hidden-relock-names; current-index <=> SettingsBridge.set-hidden-relock; }
                                 }
                             }
                         }
@@ -249,31 +198,31 @@ export component SettingsScreen inherits Rectangle {
                             title: @tr("Launch and GPU");
                             VerticalLayout {
                                 spacing: 0px;
-                                ToggleRow { label: @tr("Wayland driver"); checked <=> root.set-wayland; }
-                                ToggleRow { label: @tr("WOW64"); checked <=> root.set-wow64; }
-                                ToggleRow { label: @tr("Automatic updates"); checked <=> root.set-umu-update; }
+                                ToggleRow { label: @tr("Wayland driver"); checked <=> SettingsBridge.set-wayland; }
+                                ToggleRow { label: @tr("WOW64"); checked <=> SettingsBridge.set-wow64; }
+                                ToggleRow { label: @tr("Automatic updates"); checked <=> SettingsBridge.set-umu-update; }
                             }
                             FieldBlock {
                                 label: @tr("GPU");
-                                ComboBox { model: root.set-gpus; current-index <=> root.set-gpu-index; }
+                                ComboBox { model: SettingsBridge.set-gpus; current-index <=> SettingsBridge.set-gpu-index; }
                             }
                             FieldBlock {
                                 label: @tr("Environment variables");
                                 LineEdit {
                                     placeholder-text: "KEY=VALUE";
-                                    text: root.set-env;
-                                    edited(text) => { root.set-env = text; }
+                                    text: SettingsBridge.set-env;
+                                    edited(text) => { SettingsBridge.set-env = text; }
                                 }
                             }
                         }
                         SettingsCard {
                             title: @tr("Logs");
-                            ToggleRow { label: @tr("Verbose logs"); checked <=> root.set-verbose; }
+                            ToggleRow { label: @tr("Verbose logs"); checked <=> SettingsBridge.set-verbose; }
                             DialogButton {
                                 horizontal-stretch: 1;
-                                label: @tr("Clear logs ({})", root.set-logs-size);
-                                enabled: root.set-logs-size != "0 B";
-                                clicked => { root.clear-logs(); }
+                                label: @tr("Clear logs ({})", SettingsBridge.set-logs-size);
+                                enabled: SettingsBridge.set-logs-size != "0 B";
+                                clicked => { SettingsBridge.clear-logs(); }
                             }
                         }
                         SettingsCard {
@@ -283,8 +232,8 @@ export component SettingsScreen inherits Rectangle {
                                 LineEdit {
                                     input-type: InputType.password;
                                     placeholder-text: "steamgriddb.com/profile/preferences/api";
-                                    text: root.edit-sgdb-key;
-                                    edited(text) => { root.edit-sgdb-key = text; }
+                                    text: SettingsBridge.edit-sgdb-key;
+                                    edited(text) => { SettingsBridge.edit-sgdb-key = text; }
                                 }
                                 Text {
                                     text: @tr("Used when no official square icon is available.");
@@ -293,7 +242,7 @@ export component SettingsScreen inherits Rectangle {
                                     wrap: word-wrap;
                                 }
                             }
-                            ToggleRow { label: @tr("Allow NSFW icons (SteamGridDB)"); checked <=> root.edit-sgdb-nsfw; }
+                            ToggleRow { label: @tr("Allow NSFW icons (SteamGridDB)"); checked <=> SettingsBridge.edit-sgdb-nsfw; }
                         }
                         SettingsCard {
                             title: @tr("Library");
@@ -302,12 +251,12 @@ export component SettingsScreen inherits Rectangle {
                                 DialogButton {
                                     horizontal-stretch: 1;
                                     label: @tr("Back up");
-                                    clicked => { root.backup-library(); }
+                                    clicked => { SettingsBridge.backup-library(); }
                                 }
                                 DialogButton {
                                     horizontal-stretch: 1;
                                     label: @tr("Restore");
-                                    clicked => { root.restore-library(); }
+                                    clicked => { SettingsBridge.restore-library(); }
                                 }
                             }
                         }
@@ -323,17 +272,17 @@ export component SettingsScreen inherits Rectangle {
                 DialogButton {
                     label: @tr("Save");
                     primary: true;
-                    clicked => { root.save-settings(); }
+                    clicked => { SettingsBridge.save-settings(); }
                 }
             }
         }
-        if root.proton-open: Rectangle {
+        if SettingsBridge.proton-open: Rectangle {
             x: 0px;
             y: 0px;
             width: 100%;
             height: 100%;
             background: #0b0c0fe0;
-            TouchArea { clicked => { root.close-proton-manager(); } }
+            TouchArea { clicked => { SettingsBridge.close-proton-manager(); } }
             Rectangle {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
@@ -355,42 +304,42 @@ export component SettingsScreen inherits Rectangle {
                             font-weight: 500;
                             horizontal-stretch: 1;
                         }
-                        SheetClose { clicked => { root.close-proton-manager(); } }
+                        SheetClose { clicked => { SettingsBridge.close-proton-manager(); } }
                     }
                     HorizontalLayout {
                         spacing: 8px;
                         DialogButton {
                             label: "CachyOS";
-                            primary: root.proton-variant == 0;
-                            clicked => { root.pick-proton-variant(0); }
+                            primary: SettingsBridge.proton-variant == 0;
+                            clicked => { SettingsBridge.pick-proton-variant(0); }
                         }
                         DialogButton {
                             label: "GE";
-                            primary: root.proton-variant == 1;
-                            clicked => { root.pick-proton-variant(1); }
+                            primary: SettingsBridge.proton-variant == 1;
+                            clicked => { SettingsBridge.pick-proton-variant(1); }
                         }
                         DialogButton {
                             label: "DW";
-                            primary: root.proton-variant == 2;
-                            clicked => { root.pick-proton-variant(2); }
+                            primary: SettingsBridge.proton-variant == 2;
+                            clicked => { SettingsBridge.pick-proton-variant(2); }
                         }
                         DialogButton {
                             label: "Wineland";
-                            primary: root.proton-variant == 3;
-                            clicked => { root.pick-proton-variant(3); }
+                            primary: SettingsBridge.proton-variant == 3;
+                            clicked => { SettingsBridge.pick-proton-variant(3); }
                         }
                     }
-                    if root.proton-status != "": Text {
-                        text: root.proton-status;
+                    if SettingsBridge.proton-status != "": Text {
+                        text: SettingsBridge.proton-status;
                         color: root.secondary;
                         font-size: 12px;
                         wrap: word-wrap;
                     }
-                    if root.proton-busy: HorizontalLayout {
+                    if SettingsBridge.proton-busy: HorizontalLayout {
                         vertical-stretch: 0;
                         spacing: 12px;
                         alignment: center;
-                        if root.proton-known: Rectangle {
+                        if SettingsBridge.proton-known: Rectangle {
                             horizontal-stretch: 1;
                             vertical-stretch: 0;
                             height: 4px;
@@ -399,16 +348,16 @@ export component SettingsScreen inherits Rectangle {
                             Rectangle {
                                 x: 0px;
                                 y: 0px;
-                                width: parent.width * max(0, min(root.proton-progress, 1));
+                                width: parent.width * max(0, min(SettingsBridge.proton-progress, 1));
                                 height: 4px;
                                 border-radius: 2px;
                                 background: #efe9de;
                             }
                         }
                         Text {
-                            min-width: root.proton-phase == 2 ? 96px : 40px;
+                            min-width: SettingsBridge.proton-phase == 2 ? 96px : 40px;
                             horizontal-alignment: right;
-                            text: root.proton-phase == 2 ? @tr("Extracting…") : root.proton-amount;
+                            text: SettingsBridge.proton-phase == 2 ? @tr("Extracting…") : SettingsBridge.proton-amount;
                             color: root.secondary;
                             font-size: 12px;
                         }
@@ -417,7 +366,7 @@ export component SettingsScreen inherits Rectangle {
                         vertical-stretch: 1;
                         VerticalLayout {
                             spacing: 8px;
-                            for entry[index] in root.proton-names: HorizontalLayout {
+                            for entry[index] in SettingsBridge.proton-names: HorizontalLayout {
                                 spacing: 8px;
                                 alignment: start;
                                 Text {
@@ -429,13 +378,13 @@ export component SettingsScreen inherits Rectangle {
                                 }
                                 DialogButton {
                                     label: @tr("Install");
-                                    enabled: !root.proton-busy && !entry.ends-with("installed");
-                                    clicked => { root.install-proton(index); }
+                                    enabled: !SettingsBridge.proton-busy && !entry.ends-with("installed");
+                                    clicked => { SettingsBridge.install-proton(index); }
                                 }
                                 DialogButton {
                                     label: @tr("Remove");
                                     enabled: entry.ends-with("installed");
-                                    clicked => { root.remove-proton(index); }
+                                    clicked => { SettingsBridge.remove-proton(index); }
                                 }
                             }
                         }
@@ -443,13 +392,13 @@ export component SettingsScreen inherits Rectangle {
                     HorizontalLayout {
                         spacing: 8px;
                         Rectangle { horizontal-stretch: 1; }
-                        DialogButton { label: @tr("Close"); clicked => { root.close-proton-manager(); } }
+                        DialogButton { label: @tr("Close"); clicked => { SettingsBridge.close-proton-manager(); } }
                     }
                 }
             }
         }
         // Stay mounted for the fade. This layer only exists once the page is closing.
-        if root.mode != 4: TouchArea {
+        if root.mode != AppMode.settings: TouchArea {
             x: 0px;
             y: 0px;
             width: 100%;

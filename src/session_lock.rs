@@ -1,14 +1,14 @@
 use std::sync::{Arc, Mutex};
 
-use crate::app_state::AppState;
+use crate::app_state::{with_app_state, SharedState};
 use crate::MainWindow;
 
-pub(crate) fn spawn(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
+pub(crate) fn spawn(ui: slint::Weak<MainWindow>, shared: Arc<Mutex<SharedState>>) {
     #[cfg(target_os = "linux")]
-    linux::spawn(ui, state);
+    linux::spawn(ui, shared);
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (ui, state);
+        let _ = (ui, shared);
     }
 }
 
@@ -16,9 +16,9 @@ pub(crate) fn spawn(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
 mod linux {
     use super::*;
 
-    pub(crate) fn spawn(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
+    pub(crate) fn spawn(ui: slint::Weak<MainWindow>, shared: Arc<Mutex<SharedState>>) {
         let logind_ui = ui.clone();
-        let logind_state = state.clone();
+        let logind_shared = shared.clone();
         std::thread::spawn(move || {
             listen_signal(
                 zbus::blocking::Connection::system,
@@ -28,7 +28,7 @@ mod linux {
                 "Lock",
                 false,
                 logind_ui,
-                logind_state,
+                logind_shared,
             );
         });
         std::thread::spawn(move || {
@@ -40,7 +40,7 @@ mod linux {
                 "ActiveChanged",
                 true,
                 ui,
-                state,
+                shared,
             );
         });
     }
@@ -53,7 +53,7 @@ mod linux {
         member: &'static str,
         screensaver: bool,
         ui: slint::Weak<MainWindow>,
-        state: Arc<Mutex<AppState>>,
+        shared: Arc<Mutex<SharedState>>,
     ) {
         let Ok(conn) = connect() else {
             return;
@@ -72,10 +72,12 @@ mod linux {
                 }
             }
             let ui = ui.clone();
-            let state = state.clone();
+            let shared = shared.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = ui.upgrade() {
-                    crate::hidden_lock::on_session_locked(&ui, &state);
+                    with_app_state(&shared, |state| {
+                        crate::hidden_lock::on_session_locked(&ui, state);
+                    });
                 }
             });
         }

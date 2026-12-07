@@ -1,7 +1,9 @@
+use std::cell::RefCell;
+
 use super::*;
 use crate::discover_tools;
 use crate::stage::quantize_viewport;
-use crate::ArtItem;
+use crate::{ArtBridge, ArtItem, LaunchBridge, SheetBridge};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{LogicalPosition, PhysicalSize};
@@ -120,14 +122,14 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
     assert_eq!(ui.get_scroll_target(), -302.0);
 
     // 4. Disabled while a modal is open (`mode != 0`).
-    ui.set_mode(1);
+    ui.set_mode(AppMode::Options);
     ui.window().dispatch_event(WindowEvent::PointerScrolled {
         position: rail_pos,
         delta_x: 0.0,
         delta_y: -60.0,
     });
     assert_eq!(ui.get_scroll_target(), -302.0);
-    ui.set_mode(0);
+    ui.set_mode(AppMode::Shelf);
 
     // 5. Clamping at right end (`min-scroll`) and at `0` when `selected == 0`.
     for _ in 0..30 {
@@ -303,7 +305,7 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
     let ui_weak_settings = ui.as_weak();
     ui.on_request_settings(move || {
         if let Some(w) = ui_weak_settings.upgrade() {
-            w.set_mode(4);
+            w.set_mode(AppMode::Settings);
         }
     });
     let gear_pos = LogicalPosition::new(48.0, 30.0);
@@ -317,7 +319,7 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
         position: gear_pos,
         button: PointerEventButton::Left,
     });
-    assert_eq!(ui.get_mode(), 4);
+    assert_eq!(ui.get_mode(), AppMode::Settings);
     advance_ms(300);
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);
@@ -336,7 +338,7 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
             && settings_card.b + 8 >= settings_card.r,
         "settings cards must fill the page, got {settings_card:?}"
     );
-    ui.set_mode(0);
+    ui.set_mode(AppMode::Shelf);
     advance_ms(300);
 
     // 12. Right-side Visuals panel (`mode == 5`) and Add-Game draft stage (`mode == 2`)
@@ -345,7 +347,7 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
     for px in tbuf.make_mut_slice() {
         *px = slint::Rgb8Pixel::new(40, 120, 220);
     }
-    ui.set_art_items(ModelRc::new(VecModel::from(vec![
+    ui.global::<ArtBridge>().set_items(ModelRc::new(VecModel::from(vec![
         ArtItem {
             key: "steam:0".into(),
             badge: "Steam".into(),
@@ -363,8 +365,8 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
             has_thumb: true,
         },
     ])));
-    ui.set_art_picked_key("steam:0".into());
-    ui.set_mode(5);
+    ui.global::<ArtBridge>().set_picked_key("steam:0".into());
+    ui.set_mode(AppMode::Visuals);
     advance_ms(50);
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);
@@ -390,14 +392,14 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
         loading: false,
     });
     ui.set_draft_stage(true);
-    ui.set_mode(2);
+    ui.set_mode(AppMode::Add);
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);
     });
     ui.set_draft_stage(false);
-    ui.set_art_items(ModelRc::new(VecModel::from(Vec::<ArtItem>::new())));
-    ui.set_mode(0);
-    assert_eq!(ui.get_art_items().row_count(), 0);
+    ui.global::<ArtBridge>().set_items(ModelRc::new(VecModel::from(Vec::<ArtItem>::new())));
+    ui.set_mode(AppMode::Shelf);
+    assert_eq!(ui.global::<ArtBridge>().get_items().row_count(), 0);
 
     // 13. Keyboard shortcut `V` opens Visuals (`mode == 5`), typing inside the search
     // `LineEdit` works normally, `Escape` closes the panel even while `LineEdit` is focused,
@@ -405,20 +407,20 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
     let ui_weak_vis = ui.as_weak();
     ui.on_request_visuals(move || {
         if let Some(w) = ui_weak_vis.upgrade() {
-            w.set_mode(5);
+            w.set_mode(AppMode::Visuals);
         }
     });
     let ui_weak_close = ui.as_weak();
     ui.on_close_panel(move || {
         if let Some(w) = ui_weak_close.upgrade() {
-            w.set_mode(0);
+            w.set_mode(AppMode::Shelf);
         }
     });
     ui.window()
         .dispatch_event(WindowEvent::KeyPressed { text: "v".into() });
     ui.window()
         .dispatch_event(WindowEvent::KeyReleased { text: "v".into() });
-    assert_eq!(ui.get_mode(), 5);
+    assert_eq!(ui.get_mode(), AppMode::Visuals);
     advance_ms(300);
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);
@@ -437,12 +439,12 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
         position: search_pos,
         button: PointerEventButton::Left,
     });
-    ui.set_art_query("".into());
+    ui.global::<ArtBridge>().set_query("".into());
     ui.window()
         .dispatch_event(WindowEvent::KeyPressed { text: "h".into() });
     ui.window()
         .dispatch_event(WindowEvent::KeyReleased { text: "h".into() });
-    assert_eq!(ui.get_art_query().as_str(), "h");
+    assert_eq!(ui.global::<ArtBridge>().get_query().as_str(), "h");
 
     // Pressing Escape while LineEdit has focus must still close the panel (`mode == 0`)
     // and restore `keys.focus()` so pressing `v` again re-opens `mode == 5`.
@@ -451,14 +453,14 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
         .dispatch_event(WindowEvent::KeyPressed { text: esc.clone() });
     ui.window()
         .dispatch_event(WindowEvent::KeyReleased { text: esc });
-    assert_eq!(ui.get_mode(), 0);
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
 
     ui.window()
         .dispatch_event(WindowEvent::KeyPressed { text: "v".into() });
     ui.window()
         .dispatch_event(WindowEvent::KeyReleased { text: "v".into() });
-    assert_eq!(ui.get_mode(), 5);
-    ui.set_mode(0);
+    assert_eq!(ui.get_mode(), AppMode::Visuals);
+    ui.set_mode(AppMode::Shelf);
 
     // 14. Rail overflow arrows (`‹` / `›`), 32px right-margin clip, and edge-tile softening.
     ui.set_selected(3);
@@ -612,12 +614,12 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
 
     let cancel_count = std::rc::Rc::new(std::cell::Cell::new(0usize));
     let cancel_seen = cancel_count.clone();
-    ui.on_cancel_launch(move || {
+    ui.global::<LaunchBridge>().on_cancel_launch(move || {
         cancel_seen.set(cancel_seen.get() + 1);
     });
 
     assert!((ui.get_shot_t() - 0.0).abs() < 0.01);
-    ui.set_mode(3);
+    ui.set_mode(AppMode::Shots);
     advance_ms(160);
     let shot_mid = ui.get_shot_t();
     assert!(
@@ -630,12 +632,12 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
         "expected the screenshot preview to finish opening, got {}",
         ui.get_shot_t()
     );
-    ui.set_mode(0);
+    ui.set_mode(AppMode::Shelf);
     advance_ms(500);
 
     assert!((ui.get_launch_t() - 0.0).abs() < 0.01);
-    ui.set_launching_title("Hades II".into());
-    ui.set_mode(MODE_LAUNCHING);
+    ui.global::<LaunchBridge>().set_launching_title("Hades II".into());
+    ui.set_mode(AppMode::Launching);
     advance_ms(120);
     let mid_in = ui.get_launch_t();
     assert!(
@@ -704,7 +706,7 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
             w.set_confirm_stop(false);
         }
     });
-    ui.set_mode(0);
+    ui.set_mode(AppMode::Shelf);
     advance_ms(120);
     let mid_out = ui.get_launch_t();
     assert!(
@@ -793,7 +795,7 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
 
     // Artwork side-panel (`mode == 5`) lets hero hue bleed through `#151517bd`
     // once the 280ms slide has settled.
-    ui.set_mode(5);
+    ui.set_mode(AppMode::Visuals);
     advance_ms(300);
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);
@@ -806,7 +808,7 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
 
     // 17. Cinematic vignette + reading scrims on pure white hero keep center-right bright
     // while darkening top rail-title band and bottom-left metadata pocket; F11 resize buckets cleanly.
-    ui.set_mode(0);
+    ui.set_mode(AppMode::Shelf);
     advance_ms(300);
     let mut white_hero = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(16, 16);
     for px in white_hero.make_mut_slice() {
@@ -1160,50 +1162,35 @@ fn row_fade_keeps_departed_tiles_until_the_fade_ends() {
             .expect("clock")
             .as_nanos()
     ));
-    let state = Arc::new(Mutex::new(AppState {
-        library_path: library_path.clone(),
-        settings_path: library_path.with_extension("settings.json"),
-        settings: arcana::model::AppSettings::default(),
-        attempted_auto: HashSet::new(),
-        loading_art: HashSet::new(),
-        library: arcana::model::Library {
-            version: 1,
-            games: vec![
-                row_game("amber", "Amber", false, ""),
-                row_game("bolt", "Bolt", true, ""),
-                row_game("cedar", "Cedar", true, "Shooter"),
-                row_game("dune", "Dune", true, ""),
-            ],
+    let state = AppState::new(
+        UiState::default(),
+        SharedState {
+            library_path: library_path.clone(),
+            settings_path: library_path.with_extension("settings.json"),
+            settings: arcana::model::AppSettings::default(),
+            attempted_auto: HashSet::new(),
+            loading_art: HashSet::new(),
+            library: arcana::model::Library {
+                version: 1,
+                games: vec![
+                    row_game("amber", "Amber", false, ""),
+                    row_game("bolt", "Bolt", true, ""),
+                    row_game("cedar", "Cedar", true, "Shooter"),
+                    row_game("dune", "Dune", true, ""),
+                ],
+            },
+            live: HashMap::new(),
+            steam_client: None,
+            launching: None,
+            protons: Vec::new(),
+            tools: discover_tools(),
+            lang: "en",
+            loader: DetailLoader::new(),
+            vis_async: VisualsAsync::new(),
+            install: None,
+            proton_cancel: None,
         },
-        filter: LibraryFilter::All,
-        search: String::new(),
-        categories: Vec::new(),
-        selected: 0,
-        visible_ids: Vec::new(),
-        live: HashMap::new(),
-        steam_client: None,
-        launching: None,
-        confirm_stop_for: None,
-        protons: Vec::new(),
-        tools: discover_tools(),
-        fullscreen: false,
-        fullscreen_pending: false,
-        hide_on_launch: false,
-        lang: "en",
-        loader: DetailLoader::new(),
-        vis_async: VisualsAsync::new(),
-        visuals: None,
-        steam_picks: SteamPicks::default(),
-        install: None,
-        gpu_slots: Vec::new(),
-        proton_rows: Vec::new(),
-        proton_cancel: None,
-        onboarding: OnboardingState::default(),
-        hidden_unlocked: false,
-        hidden_unlocked_at: None,
-        hidden_pin_pending: HiddenPinPending::None,
-        hidden_pin_tries: Default::default(),
-    }));
+    );
 
     publish(&ui, &state);
     paint_shelf();
@@ -1405,9 +1392,9 @@ fn focus_chrome_uses_cream_instead_of_the_accent() {
         "Alpha".into(),
         "Beta".into(),
     ])));
-    ui.set_mode(1);
-    ui.set_edit_proton_custom(true);
-    ui.set_edit_gamemode(true);
+    ui.set_mode(AppMode::Options);
+    ui.global::<SheetBridge>().set_edit_proton_custom(true);
+    ui.global::<SheetBridge>().set_edit_gamemode(true);
     // The options sheet slides in over 280ms. Wait until it is still, or the
     // moving Save button is counted as a switch change.
     advance_ms(300);
@@ -1415,7 +1402,7 @@ fn focus_chrome_uses_cream_instead_of_the_accent() {
         renderer.render(&mut fb, 1360);
     });
     let switched_on = fb.clone();
-    ui.set_edit_gamemode(false);
+    ui.global::<SheetBridge>().set_edit_gamemode(false);
     advance_ms(200);
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);
@@ -1482,7 +1469,7 @@ fn focus_chrome_uses_cream_instead_of_the_accent() {
         menu_cream,
         "the proton menu takes a cream contour when it has the keyboard, click {menu:?} rail {rail_left},{rail_top}"
     );
-    assert_eq!(ui.get_edit_proton_index(), 0);
+    assert_eq!(ui.global::<SheetBridge>().get_edit_proton_index(), 0);
 }
 
 #[test]
@@ -1624,45 +1611,30 @@ fn f_key_toggles_the_favorite() {
             .expect("clock")
             .as_nanos()
     ));
-    let state = Arc::new(Mutex::new(AppState {
-        library_path: library_path.clone(),
-        settings_path: library_path.with_extension("settings.json"),
-        settings: arcana::model::AppSettings::default(),
-        attempted_auto: HashSet::new(),
-        loading_art: HashSet::new(),
-        library: arcana::model::Library {
-            version: 1,
-            games: vec![row_game("amber", "Amber", true, "")],
+    let state = AppState::new(
+        UiState::default(),
+        SharedState {
+            library_path: library_path.clone(),
+            settings_path: library_path.with_extension("settings.json"),
+            settings: arcana::model::AppSettings::default(),
+            attempted_auto: HashSet::new(),
+            loading_art: HashSet::new(),
+            library: arcana::model::Library {
+                version: 1,
+                games: vec![row_game("amber", "Amber", true, "")],
+            },
+            live: HashMap::new(),
+            steam_client: None,
+            launching: None,
+            protons: Vec::new(),
+            tools: discover_tools(),
+            lang: "en",
+            loader: DetailLoader::new(),
+            vis_async: VisualsAsync::new(),
+            install: None,
+            proton_cancel: None,
         },
-        filter: LibraryFilter::All,
-        search: String::new(),
-        categories: Vec::new(),
-        selected: 0,
-        visible_ids: Vec::new(),
-        live: HashMap::new(),
-        steam_client: None,
-        launching: None,
-        confirm_stop_for: None,
-        protons: Vec::new(),
-        tools: discover_tools(),
-        fullscreen: false,
-        fullscreen_pending: false,
-        hide_on_launch: false,
-        lang: "en",
-        loader: DetailLoader::new(),
-        vis_async: VisualsAsync::new(),
-        visuals: None,
-        steam_picks: SteamPicks::default(),
-        install: None,
-        gpu_slots: Vec::new(),
-        proton_rows: Vec::new(),
-        proton_cancel: None,
-        onboarding: OnboardingState::default(),
-        hidden_unlocked: false,
-        hidden_unlocked_at: None,
-        hidden_pin_pending: HiddenPinPending::None,
-        hidden_pin_tries: Default::default(),
-    }));
+    );
     attach(&ui, &state);
     publish(&ui, &state);
     advance_ms(0);
@@ -1692,7 +1664,7 @@ fn f_key_toggles_the_favorite() {
     };
     press("f");
     assert!(
-        !state.lock().expect("library").library.games[0].favorite,
+        !state.shared().library.games[0].favorite,
         "F clears the favorite"
     );
     assert!(
@@ -1717,7 +1689,7 @@ fn f_key_toggles_the_favorite() {
     );
     press("f");
     assert!(
-        state.lock().expect("library").library.games[0].favorite,
+        state.shared().library.games[0].favorite,
         "F still marks the favorite after search closes, focused {}",
         ui.get_window_focused()
     );

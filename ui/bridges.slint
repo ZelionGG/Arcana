@@ -1,0 +1,362 @@
+import { ArtItem, SteamOption } from "chrome.slint";
+import { OnboardingChoice } from "onboarding/widgets.slint";
+
+export global LaunchBridge {
+    in-out property <string> launching-title: "";
+    in-out property <bool> launch-fetch: false;
+    in-out property <int> launch-phase: 0;
+    in-out property <bool> launch-known: false;
+    in-out property <float> launch-progress: 0;
+    in-out property <string> launch-amount: "";
+    in-out property <bool> launch-install: false;
+    in-out property <string> launch-note: "";
+
+    callback cancel-launch();
+}
+
+export global HiddenPinBridge {
+    in-out property <bool> open: false;
+    in-out property <string> digits: "";
+    in-out property <int> pad: 9;
+    in-out property <int> wait-min: 0;
+    in-out property <bool> busy: false;
+    in-out property <bool> shake: false;
+    in-out property <bool> wrong: false;
+    in-out property <bool> mismatch: false;
+    in-out property <int> prompt: 0;
+
+    callback digit(string);
+    callback backspace();
+    callback cancel();
+    callback move(int, int);
+    callback press();
+
+    move(dx, dy) => {
+        if !root.open {
+            return;
+        }
+        if dy < 0 {
+            if root.pad == 9 {
+                root.pad = 7;
+            } else if root.pad >= 3 {
+                root.pad -= 3;
+            }
+        } else if dy > 0 {
+            if root.pad == 9 {
+            } else if root.pad >= 6 {
+                root.pad = 9;
+            } else {
+                root.pad += 3;
+            }
+        }
+        if dx < 0 {
+            if root.pad == 1 || root.pad == 2 || root.pad == 4
+                || root.pad == 5 || root.pad == 7 || root.pad == 8 {
+                root.pad -= 1;
+            }
+        } else if dx > 0 {
+            if root.pad == 0 || root.pad == 1 || root.pad == 3
+                || root.pad == 4 || root.pad == 6 || root.pad == 7 {
+                root.pad += 1;
+            }
+        }
+    }
+
+    press => {
+        if !root.open {
+            return;
+        }
+        if root.pad == 9 {
+            root.digit("0");
+        } else if root.pad == 0 {
+            root.digit("1");
+        } else if root.pad == 1 {
+            root.digit("2");
+        } else if root.pad == 2 {
+            root.digit("3");
+        } else if root.pad == 3 {
+            root.digit("4");
+        } else if root.pad == 4 {
+            root.digit("5");
+        } else if root.pad == 5 {
+            root.digit("6");
+        } else if root.pad == 6 {
+            root.digit("7");
+        } else if root.pad == 7 {
+            root.digit("8");
+        } else {
+            root.digit("9");
+        }
+    }
+
+    public function handle-key(text: string) -> EventResult {
+        if text == Key.Escape {
+            root.cancel();
+            return accept;
+        }
+        if root.wait-min > 0 || root.busy {
+            return accept;
+        }
+        if text == Key.Backspace {
+            root.backspace();
+        } else if text == Key.Return {
+            root.press();
+        } else if text == Key.LeftArrow {
+            root.move(-1, 0);
+        } else if text == Key.RightArrow {
+            root.move(1, 0);
+        } else if text == Key.UpArrow {
+            root.move(0, -1);
+        } else if text == Key.DownArrow {
+            root.move(0, 1);
+        } else if text == "0" || text == "1" || text == "2" || text == "3"
+            || text == "4" || text == "5" || text == "6" || text == "7"
+            || text == "8" || text == "9" {
+            root.digit(text);
+        }
+        return accept;
+    }
+}
+
+export global OnboardingBridge {
+    in-out property <bool> open: false;
+    in-out property <bool> finishing: false;
+    in-out property <int> step: 0;
+    in-out property <int> dot-index: 0;
+    in-out property <int> dot-count: 2;
+    in-out property <bool> can-go-back: false;
+    in-out property <int> lang-index: 0;
+    in-out property <bool> skip-confirm: false;
+    in-out property <int> intro-stage: 3;
+    in-out property <int> slide-dir: 1;
+    in-out property <float> slide-t: 1.0;
+    in-out property <bool> slide-anim: false;
+    in-out property <int> faugus-count: 0;
+    in-out property <int> faugus-selected-count: 0;
+    in-out property <int> faugus-mode: 0;
+    in-out property <string> faugus-query: "";
+    in-out property <bool> faugus-filtering: false;
+    in-out property <bool> faugus-shown-all: false;
+    in-out property <[OnboardingChoice]> faugus-items;
+    in-out property <int> steam-count: 0;
+    in-out property <int> steam-selected-count: 0;
+    in-out property <string> steam-query: "";
+    in-out property <bool> steam-filtering: false;
+    in-out property <bool> steam-shown-all: false;
+    in-out property <[OnboardingChoice]> steam-items;
+    in-out property <bool> search-focused: false;
+    in-out property <bool> env-steam-ok: false;
+    in-out property <bool> env-umu-ok: false;
+    in-out property <int> env-proton-count: 0;
+    in-out property <bool> proton-busy: false;
+    in-out property <int> proton-phase: 0;
+    in-out property <bool> proton-known: false;
+    in-out property <float> proton-progress: 0;
+    in-out property <string> proton-amount: "";
+    in-out property <string> proton-status: "";
+
+    callback pick-lang(int);
+    callback next-step();
+    callback prev-step();
+    callback request-skip();
+    callback cancel-skip();
+    callback confirm-skip();
+    callback pick-faugus-mode(int);
+    callback toggle-faugus-item(int);
+    callback toggle-faugus-all();
+    callback edit-faugus-query(string);
+    callback toggle-steam-item(int);
+    callback toggle-steam-all();
+    callback edit-steam-query(string);
+    callback clear-search();
+    callback install-proton();
+    callback finish();
+
+    public function handle-escape() {
+        if root.search-focused && (root.step == 1 ? root.faugus-query : root.steam-query) != "" {
+            root.clear-search();
+        } else if root.skip-confirm {
+            root.cancel-skip();
+        } else if root.can-go-back && !root.proton-busy {
+            root.prev-step();
+        } else if root.step == 0 {
+            root.request-skip();
+        }
+    }
+
+    public function handle-key(text: string) -> EventResult {
+        if root.finishing {
+            return accept;
+        }
+        if text == Key.Escape {
+            root.handle-escape();
+            return accept;
+        }
+        if root.search-focused {
+            return reject;
+        }
+        if text == Key.Return {
+            if root.skip-confirm {
+                root.confirm-skip();
+            } else if root.step == 3 {
+                if !root.proton-busy {
+                    root.finish();
+                }
+            } else {
+                root.next-step();
+            }
+        } else if !root.skip-confirm && root.step == 1 && text == Key.LeftArrow {
+            root.pick-faugus-mode(max(0, root.faugus-mode - 1));
+        } else if !root.skip-confirm && root.step == 1 && text == Key.RightArrow {
+            root.pick-faugus-mode(min(2, root.faugus-mode + 1));
+        }
+        return accept;
+    }
+}
+
+export global SettingsBridge {
+    in-out property <string> edit-sgdb-key: "";
+    in-out property <bool> edit-sgdb-nsfw: false;
+    in-out property <string> set-prefix: "";
+    in-out property <string> set-prefix-hint: "";
+    in-out property <int> set-proton-index: 0;
+    in-out property <bool> set-gamemode: false;
+    in-out property <bool> set-mangohud: false;
+    in-out property <bool> set-gamescope: false;
+    in-out property <bool> set-wayland: false;
+    in-out property <bool> set-wow64: false;
+    in-out property <bool> set-umu-update: true;
+    in-out property <[string]> set-gpus;
+    in-out property <int> set-gpu-index: 0;
+    in-out property <string> set-env: "";
+    in-out property <bool> set-verbose: false;
+    in-out property <int> set-language: 0;
+    in-out property <bool> set-gamepad: true;
+    in-out property <bool> set-close-launch: false;
+    in-out property <bool> set-quit-steam: true;
+    in-out property <bool> set-tray: false;
+    in-out property <bool> set-minimized: false;
+    in-out property <bool> set-start-fullscreen: false;
+    in-out property <[string]> startup-category-names;
+    in-out property <int> set-startup-game: 0;
+    in-out property <int> set-startup-category: 0;
+    in-out property <bool> set-autostart: false;
+    in-out property <bool> set-shortcuts: false;
+    in-out property <string> set-logs-size: "0 B";
+    in-out property <bool> proton-open: false;
+    in-out property <int> proton-variant: 0;
+    in-out property <[string]> proton-names;
+    in-out property <string> proton-status: "";
+    in-out property <bool> proton-busy: false;
+    in-out property <int> proton-phase: 0;
+    in-out property <bool> proton-known: false;
+    in-out property <float> proton-progress: 0;
+    in-out property <string> proton-amount: "";
+    in-out property <[string]> language-names: [@tr("System"), "English", "Français"];
+    in-out property <bool> set-hidden-lock: false;
+    in-out property <bool> hidden-pin-set: false;
+    in-out property <int> set-hidden-relock: 0;
+    in-out property <[string]> hidden-relock-names: [
+        @tr("When leaving Hidden"),
+        @tr("After 5 minutes"),
+        @tr("After 10 minutes"),
+        @tr("After 15 minutes"),
+        @tr("After 1 hour"),
+        @tr("When the session locks"),
+        @tr("Until Arcana quits"),
+    ];
+
+    callback save-settings();
+    callback toggle-hidden-lock();
+    callback change-hidden-pin();
+    callback pick-prefix();
+    callback default-winecfg();
+    callback default-winetricks();
+    callback default-run();
+    callback open-proton-manager();
+    callback close-proton-manager();
+    callback pick-proton-variant(int);
+    callback install-proton(int);
+    callback remove-proton(int);
+    callback clear-logs();
+    callback backup-library();
+    callback restore-library();
+}
+
+export global ArtBridge {
+    in-out property <string> query: "";
+    in-out property <int> tab: 0;
+    in-out property <int> source-filter: 0;
+    in-out property <int> choice-mode: 0;
+    in-out property <string> picked-key: "";
+    in-out property <[ArtItem]> items;
+    in-out property <bool> loading: false;
+    in-out property <bool> has-sgdb-key: false;
+
+    callback edit-query(string);
+    callback search();
+    callback pick-tab(int);
+    callback pick-source(int);
+    callback pick-mode(int);
+    callback pick-item(int);
+    callback pick-local();
+    callback save();
+    callback back-to-options();
+}
+
+export global SheetBridge {
+    in-out property <bool> edit-proton-custom: false;
+    in-out property <int> edit-proton-index: 0;
+    in-out property <bool> edit-gamemode: false;
+    in-out property <bool> edit-mangohud: false;
+    in-out property <bool> edit-gamescope: false;
+    in-out property <string> edit-path: "";
+    in-out property <string> edit-title: "";
+    in-out property <string> edit-prefix: "";
+    in-out property <bool> edit-path-missing: false;
+    in-out property <string> edit-arguments: "";
+    in-out property <string> edit-prelaunch: "";
+    in-out property <string> edit-category: "";
+    in-out property <bool> edit-hidden: false;
+    in-out property <bool> delete-ask: false;
+    in-out property <bool> delete-prefix: false;
+    in-out property <bool> delete-has-prefix: false;
+    in-out property <bool> delete-prefix-shared: false;
+    in-out property <string> delete-prefix-path: "";
+    in-out property <string> new-title: "";
+    in-out property <string> new-path: "";
+    in-out property <int> add-source: 0;
+    in-out property <[string]> runtime-names;
+    in-out property <int> add-runtime-index: 0;
+    in-out property <int> edit-runtime-index: 0;
+    in-out property <[string]> add-sources;
+    in-out property <[SteamOption]> steam-options;
+    in-out property <int> steam-highlight: 0;
+    in-out property <string> steam-filter: "";
+    in-out property <bool> steam-empty: false;
+    in-out property <string> steam-chosen-name: "";
+    in-out property <string> steam-chosen-mark: "";
+    in-out property <image> steam-chosen-icon;
+    in-out property <bool> steam-chosen-has-icon: false;
+    in-out property <bool> add-busy: false;
+    in-out property <string> add-status: "";
+
+    callback save-options();
+    callback confirm-add();
+    callback pick-exe();
+    callback pick-game-exe();
+    callback pick-game-prefix();
+    callback refresh-exe-warning();
+    callback blur-new-title();
+    callback edit-new-title(string);
+    callback pick-add-source(int);
+    callback type-steam(string);
+    callback open-steam-menu();
+    callback pick-steam(int);
+    callback cancel-add();
+    callback create-shortcut();
+    callback request-remove();
+    callback confirm-remove(bool);
+    callback winecfg();
+    callback winetricks();
+}

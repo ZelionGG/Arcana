@@ -1,0 +1,367 @@
+import { Keycap } from "chrome.slint";
+import { FilterChip, FilterChevron } from "shelf_rail.slint";
+import { AppMode } from "types.slint";
+
+export component FilterBar inherits Rectangle {
+    in property <AppMode> mode;
+    in property <int> filter-index;
+    in property <[string]> extra-filters;
+    in-out property <length> filter-scroll: 0px;
+
+    property <length> filter-room: max(0px, root.width - q-key.width - e-key.width - 16px);
+    property <bool> filter-fits: chip-row.preferred-width <= root.filter-room;
+    property <length> filter-overflow: max(0px, chip-row.preferred-width - chip-clip.width);
+    out property <length> clamped-filter-scroll: clamp(root.filter-scroll, 0px, root.filter-overflow);
+    out property <bool> show-filter-left: root.clamped-filter-scroll > 0.5px;
+    out property <bool> show-filter-right: root.clamped-filter-scroll < root.filter-overflow - 0.5px;
+    out property <length> chip-clip-x: chip-clip.x;
+    out property <length> chip-clip-w: chip-clip.width;
+
+    property <int> filter-nudge-seq: 0;
+    property <int> filter-nudge-dir: 0;
+    property <length> filter-nudge-mark: 0px;
+    property <bool> filter-nudge-taken: false;
+    property <length> filter-drag-origin: 0px;
+    property <length> filter-drag-base: 0px;
+    property <bool> filter-dragging: false;
+
+    callback pick-filter(int);
+    callback step-filter(int);
+
+    function handle-filter-scroll(event: PointerScrollEvent) -> EventResult {
+        if (root.mode != AppMode.shelf) {
+            return reject;
+        }
+        let raw = abs(event.delta-x) >= abs(event.delta-y) ? event.delta-x : event.delta-y;
+        if (raw != 0px && root.filter-overflow > 0px) {
+            root.filter-scroll = clamp(root.clamped-filter-scroll - raw, 0px, root.filter-overflow);
+        }
+        return accept;
+    }
+
+    function begin-filter-drag(clip-x: length) {
+        root.filter-drag-origin = clip-x;
+        root.filter-drag-base = root.clamped-filter-scroll;
+        root.filter-dragging = false;
+    }
+
+    function update-filter-drag(clip-x: length) {
+        let dx = clip-x - root.filter-drag-origin;
+        if (!root.filter-dragging && abs(dx) > 6px) {
+            root.filter-dragging = true;
+        }
+        if (root.filter-dragging && root.filter-overflow > 0px) {
+            root.filter-scroll = clamp(root.filter-drag-base - dx, 0px, root.filter-overflow);
+        }
+    }
+
+    function end-filter-drag() {
+        root.filter-dragging = false;
+    }
+
+    function place-filter-chip(chip-x: length, chip-w: length, cur: length) {
+        let view = chip-clip.width;
+        let max-off = root.filter-overflow;
+        if (max-off <= 0px || view <= 0px) {
+            root.filter-scroll = 0px;
+            return;
+        }
+        if (chip-w >= view || chip-x < cur) {
+            root.filter-scroll = clamp(chip-x, 0px, max-off);
+        } else if (chip-x + chip-w > cur + view) {
+            root.filter-scroll = clamp(chip-x + chip-w - view, 0px, max-off);
+        } else {
+            root.filter-scroll = cur;
+        }
+    }
+
+    function reveal-filter-chip(chip-x: length, chip-w: length) {
+        root.place-filter-chip(chip-x, chip-w, root.clamped-filter-scroll);
+    }
+
+    function nudge-filter(dir: int) {
+        if (root.mode != AppMode.shelf || root.filter-overflow <= 0px) {
+            return;
+        }
+        root.filter-nudge-dir = dir;
+        root.filter-nudge-mark = root.clamped-filter-scroll;
+        root.filter-nudge-taken = false;
+        root.filter-nudge-seq += 1;
+    }
+
+    function propose-filter-nudge(seq: int, chip-x: length, chip-w: length) {
+        if (seq != root.filter-nudge-seq || chip-w <= 0px || root.filter-nudge-dir == 0) {
+            return;
+        }
+        let mark = root.filter-nudge-mark;
+        let view = chip-clip.width;
+        if (root.filter-nudge-dir > 0) {
+            if (root.filter-nudge-taken) {
+                return;
+            }
+            if (chip-x + chip-w > mark + view + 0.5px) {
+                root.filter-nudge-taken = true;
+                root.place-filter-chip(chip-x, chip-w, mark);
+            }
+        } else if (chip-x < mark - 0.5px) {
+            root.place-filter-chip(chip-x, chip-w, mark);
+        }
+    }
+
+    function click-filter(idx: int, chip-x: length, chip-w: length) {
+        if (root.mode == AppMode.shelf && !root.filter-dragging) {
+            root.pick-filter(idx);
+            root.reveal-filter-chip(chip-x, chip-w);
+        }
+    }
+
+    q-key := Keycap {
+        x: root.filter-fits
+            ? max(0px, (parent.width - self.width - e-key.width - chip-row.preferred-width - 16px) / 2)
+            : 0px;
+        y: 4px;
+        label: "Q";
+        interactive: root.mode == AppMode.shelf;
+        clicked => { root.step-filter(-1); }
+    }
+
+    chip-clip := Rectangle {
+        x: q-key.x + q-key.width + 8px;
+        y: 0px;
+        width: root.filter-fits
+            ? chip-row.preferred-width
+            : max(0px, e-key.x - 8px - self.x);
+        height: 28px;
+        clip: true;
+
+        TouchArea {
+            enabled: root.mode == AppMode.shelf;
+            moved => {
+                if (self.pressed) {
+                    root.update-filter-drag(self.mouse-x);
+                }
+            }
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                    root.begin-filter-drag(self.mouse-x);
+                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                    root.end-filter-drag();
+                }
+            }
+            scroll-event(event) => { return root.handle-filter-scroll(event); }
+        }
+
+        chip-row := HorizontalLayout {
+            x: root.filter-overflow > 0px
+                ? -root.clamped-filter-scroll
+                : (chip-clip.width - self.preferred-width) / 2;
+            y: 0px;
+            width: self.preferred-width;
+            height: 28px;
+            spacing: 8px;
+            alignment: start;
+            FilterChip {
+                label: @tr("All");
+                active: root.filter-index == 0;
+                interactive: root.mode == AppMode.shelf;
+                view-origin: root.clamped-filter-scroll;
+                view-width: chip-clip.width;
+                nudge-seq: root.filter-nudge-seq;
+                picked(cx, cw) => { root.click-filter(0, cx, cw); }
+                scrolled(event) => { return root.handle-filter-scroll(event); }
+                drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
+                drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
+                drag-ended => { root.end-filter-drag(); }
+                ensure-shown(cx, cw) => { root.reveal-filter-chip(cx, cw); }
+                nudge-offer(seq, cx, cw) => { root.propose-filter-nudge(seq, cx, cw); }
+            }
+            FilterChip {
+                label: @tr("Favorites");
+                active: root.filter-index == 1;
+                interactive: root.mode == AppMode.shelf;
+                view-origin: root.clamped-filter-scroll;
+                view-width: chip-clip.width;
+                nudge-seq: root.filter-nudge-seq;
+                picked(cx, cw) => { root.click-filter(1, cx, cw); }
+                scrolled(event) => { return root.handle-filter-scroll(event); }
+                drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
+                drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
+                drag-ended => { root.end-filter-drag(); }
+                ensure-shown(cx, cw) => { root.reveal-filter-chip(cx, cw); }
+                nudge-offer(seq, cx, cw) => { root.propose-filter-nudge(seq, cx, cw); }
+            }
+            FilterChip {
+                label: @tr("Recently played");
+                active: root.filter-index == 2;
+                interactive: root.mode == AppMode.shelf;
+                view-origin: root.clamped-filter-scroll;
+                view-width: chip-clip.width;
+                nudge-seq: root.filter-nudge-seq;
+                picked(cx, cw) => { root.click-filter(2, cx, cw); }
+                scrolled(event) => { return root.handle-filter-scroll(event); }
+                drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
+                drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
+                drag-ended => { root.end-filter-drag(); }
+                ensure-shown(cx, cw) => { root.reveal-filter-chip(cx, cw); }
+                nudge-offer(seq, cx, cw) => { root.propose-filter-nudge(seq, cx, cw); }
+            }
+            FilterChip {
+                label: @tr("Hidden");
+                active: root.filter-index == 3;
+                interactive: root.mode == AppMode.shelf;
+                view-origin: root.clamped-filter-scroll;
+                view-width: chip-clip.width;
+                nudge-seq: root.filter-nudge-seq;
+                picked(cx, cw) => { root.click-filter(3, cx, cw); }
+                scrolled(event) => { return root.handle-filter-scroll(event); }
+                drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
+                drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
+                drag-ended => { root.end-filter-drag(); }
+                ensure-shown(cx, cw) => { root.reveal-filter-chip(cx, cw); }
+                nudge-offer(seq, cx, cw) => { root.propose-filter-nudge(seq, cx, cw); }
+            }
+            FilterChip {
+                label: @tr("Uncategorized");
+                active: root.filter-index == 4;
+                interactive: root.mode == AppMode.shelf;
+                view-origin: root.clamped-filter-scroll;
+                view-width: chip-clip.width;
+                nudge-seq: root.filter-nudge-seq;
+                picked(cx, cw) => { root.click-filter(4, cx, cw); }
+                scrolled(event) => { return root.handle-filter-scroll(event); }
+                drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
+                drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
+                drag-ended => { root.end-filter-drag(); }
+                ensure-shown(cx, cw) => { root.reveal-filter-chip(cx, cw); }
+                nudge-offer(seq, cx, cw) => { root.propose-filter-nudge(seq, cx, cw); }
+            }
+            for name[index] in root.extra-filters: FilterChip {
+                label: name;
+                active: root.filter-index == index + 5;
+                interactive: root.mode == AppMode.shelf;
+                view-origin: root.clamped-filter-scroll;
+                view-width: chip-clip.width;
+                nudge-seq: root.filter-nudge-seq;
+                picked(cx, cw) => { root.click-filter(index + 5, cx, cw); }
+                scrolled(event) => { return root.handle-filter-scroll(event); }
+                drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
+                drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
+                drag-ended => { root.end-filter-drag(); }
+                ensure-shown(cx, cw) => { root.reveal-filter-chip(cx, cw); }
+                nudge-offer(seq, cx, cw) => { root.propose-filter-nudge(seq, cx, cw); }
+            }
+        }
+
+        if root.show-filter-left: FilterChevron {
+            x: 0px;
+            y: (parent.height - self.height) / 2;
+            z: 2;
+            left-dir: true;
+            clicked => { root.nudge-filter(-1); }
+            scrolled(event) => { return root.handle-filter-scroll(event); }
+        }
+
+        if root.show-filter-right: FilterChevron {
+            x: parent.width - self.width;
+            y: (parent.height - self.height) / 2;
+            z: 2;
+            clicked => { root.nudge-filter(1); }
+            scrolled(event) => { return root.handle-filter-scroll(event); }
+        }
+    }
+
+    e-key := Keycap {
+        x: root.filter-fits
+            ? q-key.x + q-key.width + chip-row.preferred-width + 16px
+            : parent.width - self.width;
+        y: 4px;
+        label: "E";
+        interactive: root.mode == AppMode.shelf;
+        clicked => { root.step-filter(1); }
+    }
+}
+
+export component TopBarChrome inherits Rectangle {
+    in property <AppMode> mode;
+    in property <bool> show-library-ui;
+    in property <float> ui-alpha;
+    in property <length> top-drift;
+    in property <string> current-clock;
+    in property <color> ink;
+
+    callback request-settings();
+    callback toggle-search();
+
+    width: 100%;
+    height: 100%;
+    background: #00000000;
+
+    settings-btn := Rectangle {
+        x: 32px;
+        y: 14px + root.top-drift;
+        width: 32px;
+        height: 32px;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
+        border-radius: 16px;
+        background: settings-touch.has-hover ? #efe9de1f : #00000000;
+        animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        Path {
+            x: 7px;
+            y: 7px;
+            width: 18px;
+            height: 18px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            fill: #00000000;
+            stroke: settings-touch.has-hover ? root.ink : #efe9ded9;
+            stroke-width: 1.85px;
+            commands: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z";
+        }
+        settings-touch := TouchArea {
+            enabled: root.mode == AppMode.shelf;
+            mouse-cursor: pointer;
+            clicked => { root.request-settings(); }
+        }
+    }
+
+    search-btn := Rectangle {
+        x: 72px;
+        y: 14px + root.top-drift;
+        width: 32px;
+        height: 32px;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
+        border-radius: 16px;
+        background: search-touch.has-hover ? #efe9de1f : #00000000;
+        animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        Path {
+            x: 7px;
+            y: 7px;
+            width: 18px;
+            height: 18px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            fill: #00000000;
+            stroke: search-touch.has-hover ? root.ink : #efe9ded9;
+            stroke-width: 1.85px;
+            commands: "M10.5 18 a7.5 7.5 0 1 1 0 -15 a7.5 7.5 0 1 1 0 15 M16 16 L21 21";
+        }
+        search-touch := TouchArea {
+            enabled: root.mode == AppMode.shelf;
+            mouse-cursor: pointer;
+            clicked => { root.toggle-search(); }
+        }
+    }
+
+    clock := Text {
+        x: parent.width - self.width - 32px;
+        y: 16px + root.top-drift;
+        visible: root.show-library-ui && root.current-clock != "";
+        opacity: root.ui-alpha;
+        text: root.current-clock;
+        color: root.ink;
+        font-size: 22px;
+        font-weight: 500;
+    }
+}

@@ -1,0 +1,53 @@
+export struct GameCard {
+    id: string,
+    title: string,
+    initial: string,
+    initial-len: int,
+    cover: image,
+    has-cover: bool,
+    locked: bool,
+    running: bool,
+    favorite: bool,
+    loading: bool,
+}
+
+export struct ShelfTile {
+    card: GameCard,
+    leaving: bool,
+    logical: int,
+    origin-x: length,
+    fresh: bool,
+    was-shown: bool,
+}
+
+export enum AppMode {
+    shelf,
+    options,
+    add,
+    shots,
+    settings,
+    visuals,
+    launching,
+}
+
+export enum NoticeKind {
+    none,
+    proton,
+    umu,
+    start,
+    shortcut,
+    missing,
+    shortcut-fail,
+    need-file,
+    prefix,
+    duplicate,
+    need-steam,
+    install,
+    download,
+    running,
+    prefix-left,
+    backup,
+    restore,
+    proton-kept,
+    paths,
+}

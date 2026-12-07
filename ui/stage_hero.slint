@@ -1,0 +1,518 @@
+import { Keycap, StageButton, WarnMark } from "chrome.slint";
+import { HeartButton, PrimaryStageButton } from "stage_controls.slint";
+import { AppMode, GameCard, NoticeKind } from "types.slint";
+import { LaunchBridge } from "bridges.slint";
+
+export component HeroBackdrop inherits Rectangle {
+    in property <image> prev-hero;
+    in property <bool> prev-has-hero;
+    in property <image> current-hero;
+    in property <bool> current-has-hero;
+    in property <float> hero-fade;
+    in property <float> launch-t;
+    in property <length> top-drift;
+    in property <length> bottom-drift;
+    in property <bool> show-library-ui;
+    in property <float> ui-alpha;
+
+    width: 100%;
+    height: 100%;
+    background: #00000000;
+
+    if root.prev-has-hero && root.hero-fade < 0.999: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #0f0f10;
+        opacity: root.current-has-hero ? 1.0 : (1.0 - root.hero-fade);
+        clip: true;
+
+        Rectangle {
+            x: -parent.width * 0.02 * root.launch-t;
+            y: -parent.height * 0.02 * root.launch-t;
+            width: parent.width * (1.0 + 0.04 * root.launch-t);
+            height: parent.height * (1.0 + 0.04 * root.launch-t);
+
+            Image {
+                source: root.prev-hero;
+                width: 100%;
+                height: 100%;
+                image-fit: cover;
+                image-rendering: smooth;
+            }
+        }
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            background: @radial-gradient(ellipse self.width * 0.80 self.height * 0.80 at self.width * 0.56 self.height * 0.46, #0b0c0f00 48%, #0b0c0f33 74%, #0b0c0f94 100%);
+        }
+    }
+
+    if root.current-has-hero: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: #0f0f10;
+        opacity: root.hero-fade;
+        clip: true;
+
+        Rectangle {
+            x: -parent.width * 0.02 * root.launch-t;
+            y: -parent.height * 0.02 * root.launch-t;
+            width: parent.width * (1.0 + 0.04 * root.launch-t);
+            height: parent.height * (1.0 + 0.04 * root.launch-t);
+
+            Image {
+                source: root.current-hero;
+                width: 100%;
+                height: 100%;
+                image-fit: cover;
+                image-rendering: smooth;
+            }
+        }
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            background: @radial-gradient(ellipse self.width * 0.80 self.height * 0.80 at self.width * 0.56 self.height * 0.46, #0b0c0f00 48%, #0b0c0f33 74%, #0b0c0f94 100%);
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: root.top-drift;
+        width: 100%;
+        height: 248px;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
+        background: @linear-gradient(180deg, #0b0c0fd9 0%, #0b0c0f94 48%, #0b0c0f4d 78%, #0b0c0f00 100%);
+    }
+
+    Rectangle {
+        x: 0px;
+        y: root.bottom-drift;
+        width: 100%;
+        height: 100%;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
+        background: @radial-gradient(ellipse self.width * 0.56 self.height * 0.40 at self.width * 0.14 self.height * 0.88, #0b0c0fa8 0%, #0b0c0f59 52%, #0b0c0f00 100%);
+    }
+
+    Rectangle {
+        x: 0px;
+        y: parent.height - self.height + root.bottom-drift;
+        width: 100%;
+        height: parent.height * 0.38;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
+        background: @linear-gradient(180deg, #0b0c0f00 0%, #0b0c0f4d 44%, #0b0c0fa6 78%, #0b0c0fd9 100%);
+    }
+}
+
+export component StageDetails inherits Rectangle {
+    in property <AppMode> mode;
+    in property <bool> show-library-ui;
+    in property <float> ui-alpha;
+    in property <bool> draft-stage;
+    in property <[GameCard]> cards;
+    in property <int> selected;
+    in property <length> stage-bottom;
+    in property <length> bottom-drift;
+    in property <bool> current-running;
+    in property <bool> confirm-stop;
+    in property <bool> current-locked;
+    in property <color> play-bg;
+    in property <color> play-hover-bg;
+    in property <color> play-fg;
+    in property <string> current-total;
+    in property <string> current-last-played;
+    in property <string> current-session;
+    in property <string> current-release-year;
+    in property <[string]> current-genres;
+    in property <bool> has-shots;
+    in property <[image]> current-shots;
+    in property <[bool]> shot-is-video;
+    in property <length> shots-y;
+    in property <length> shot-w;
+    in property <length> shot-h;
+    in property <length> shot-gap;
+    in property <float> warn-tip;
+    in-out property <bool> warn-hover;
+    in property <color> ink;
+    in property <color> secondary;
+    in property <color> muted;
+
+    out property <length> controls-height: stage-controls.preferred-height;
+
+    callback play();
+    callback request-options();
+    callback toggle-favorite();
+    callback open-shot(int);
+
+    public function play-heart() {
+        stage-heart.play();
+    }
+
+    width: 100%;
+    height: 100%;
+    background: #00000000;
+
+    stage-controls := VerticalLayout {
+        x: 32px;
+        y: root.stage-bottom - self.height + root.bottom-drift;
+        width: 620px;
+        height: self.preferred-height;
+        spacing: 16px;
+        visible: root.show-library-ui && !root.draft-stage && root.cards.length > 0;
+        opacity: root.ui-alpha;
+
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            play-btn := PrimaryStageButton {
+                label: root.current-running
+                    ? (root.confirm-stop ? @tr("Confirm?") : @tr("Stop"))
+                    : @tr("Play");
+                enabled: root.current-running || !root.current-locked;
+                running: root.current-running;
+                confirming: root.confirm-stop;
+                bg: root.play-bg;
+                hover-bg: root.play-hover-bg;
+                fg: root.play-fg;
+                clicked => { if (root.mode == AppMode.shelf) { root.play(); } }
+            }
+            options-btn := StageButton {
+                label: @tr("Options");
+                clicked => { if (root.mode == AppMode.shelf) { root.request-options(); } }
+            }
+            stage-heart := HeartButton {
+                filled: root.cards.length > 0
+                    ? root.cards[clamp(root.selected, 0, root.cards.length - 1)].favorite
+                    : false;
+                game-id: root.cards.length > 0
+                    ? root.cards[clamp(root.selected, 0, root.cards.length - 1)].id
+                    : "";
+                clicked => { if (root.mode == AppMode.shelf) { root.toggle-favorite(); } }
+            }
+            if root.current-locked && !root.current-running: Rectangle {
+                width: 20px;
+                height: 40px;
+                WarnMark {
+                    y: (parent.height - self.height) / 2;
+                    width: 20px;
+                    height: 20px;
+                }
+                TouchArea {
+                    changed has-hover => { root.warn-hover = self.has-hover; }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 20px;
+            alignment: start;
+            VerticalLayout {
+                min-width: 64px;
+                spacing: 4px;
+                Text { text: @tr("Playtime"); color: root.muted; font-size: 12px; }
+                Text { text: root.current-total; color: root.ink; font-size: 15px; font-weight: 500; }
+            }
+            Rectangle {
+                width: 1px;
+                Rectangle {
+                    y: 4px;
+                    width: 1px;
+                    height: max(0px, parent.height - 8px);
+                    background: #efe9de40;
+                }
+            }
+            VerticalLayout {
+                spacing: 4px;
+                Text { text: @tr("Last played"); color: root.muted; font-size: 12px; }
+                Text { text: root.current-last-played; color: root.ink; font-size: 15px; font-weight: 500; }
+            }
+            Rectangle {
+                width: 1px;
+                Rectangle {
+                    y: 4px;
+                    width: 1px;
+                    height: max(0px, parent.height - 8px);
+                    background: #efe9de40;
+                }
+            }
+            VerticalLayout {
+                min-width: 64px;
+                spacing: 4px;
+                Text {
+                    text: root.current-running ? @tr("Session") : @tr("Last session");
+                    color: root.muted;
+                    font-size: 12px;
+                }
+                Text { text: root.current-session; color: root.ink; font-size: 15px; font-weight: 500; }
+            }
+            if root.current-release-year != "": Rectangle {
+                width: 1px;
+                Rectangle {
+                    y: 4px;
+                    width: 1px;
+                    height: max(0px, parent.height - 8px);
+                    background: #efe9de40;
+                }
+            }
+            if root.current-release-year != "": VerticalLayout {
+                spacing: 4px;
+                Text { text: @tr("Released"); color: root.muted; font-size: 12px; }
+                Text { text: root.current-release-year; color: root.ink; font-size: 15px; font-weight: 500; }
+            }
+        }
+
+        if root.current-genres.length > 0: HorizontalLayout {
+            height: 24px;
+            spacing: 8px;
+            alignment: start;
+            for genre in root.current-genres: Rectangle {
+                width: genre-text.preferred-width + 20px;
+                height: 24px;
+                border-radius: 12px;
+                background: #161619c4;
+                border-width: 1px;
+                border-color: #efe9de22;
+                genre-text := Text {
+                    width: 100%;
+                    height: 100%;
+                    text: genre;
+                    color: root.secondary;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    if root.has-shots: Rectangle {
+        x: 32px;
+        y: root.shots-y + root.bottom-drift;
+        width: parent.width - 64px;
+        height: root.shot-h;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
+        background: #00000000;
+        for shot[index] in root.current-shots: Rectangle {
+            x: index * (root.shot-w + root.shot-gap);
+            y: 0px;
+            width: root.shot-w;
+            height: root.shot-h;
+            background: #00000000;
+            opacity: shot-touch.has-hover ? 1.0 : 0.94;
+            animate opacity { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            Image {
+                width: 100%;
+                height: 100%;
+                source: shot;
+                image-fit: cover;
+                image-rendering: smooth;
+            }
+            if index < root.shot-is-video.length && root.shot-is-video[index]: Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
+                background: #0f0f10bf;
+                Path {
+                    x: (parent.width - self.width) / 2 + 1px;
+                    y: (parent.height - self.height) / 2;
+                    width: 14px;
+                    height: 14px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    fill: #efe9de;
+                    commands: "M7.5 5 L19 12 L7.5 19 Z";
+                }
+            }
+            shot-touch := TouchArea {
+                enabled: root.mode == AppMode.shelf;
+                mouse-cursor: pointer;
+                clicked => { root.open-shot(index); }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        x: 32px;
+        y: parent.height - 32px + root.bottom-drift;
+        width: self.preferred-width;
+        height: 20px;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
+        spacing: 8px;
+        alignment: start;
+        Keycap { label: "←"; }
+        Keycap { label: "→"; }
+        Text { text: @tr("Move"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+        Rectangle { width: 12px; }
+        Keycap { label: "F11"; }
+        Text { text: @tr("Fullscreen"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+    }
+
+    HorizontalLayout {
+        x: parent.width - self.width - 32px;
+        y: parent.height - 32px + root.bottom-drift;
+        width: self.preferred-width;
+        height: 20px;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
+        spacing: 8px;
+        alignment: end;
+        Keycap { label: "V"; }
+        Text { text: @tr("Artwork"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+        Rectangle { width: 12px; }
+        Keycap { label: "O"; }
+        Text { text: @tr("Options"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+        Rectangle { width: 12px; }
+        Keycap { label: "S"; }
+        Text { text: @tr("Library search"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+        Rectangle { width: 12px; }
+        Keycap { label: "F"; }
+        Text { text: @tr("Favorite"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+        Rectangle { width: 12px; }
+        Keycap { label: "↵"; }
+        Text {
+            text: root.current-running
+                ? (root.confirm-stop ? @tr("Confirm?") : @tr("Stop"))
+                : @tr("Play");
+            color: root.secondary;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.warn-tip > 0.01: Rectangle {
+        x: stage-controls.x + play-btn.width + options-btn.width + stage-heart.width + 36px;
+        y: stage-controls.y - 8px - self.height;
+        width: 280px;
+        height: tip-copy.preferred-height + 16px;
+        opacity: root.warn-tip;
+        background: #19191b;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: #ffffff14;
+        tip-copy := Text {
+            x: 10px;
+            y: 8px;
+            width: 260px;
+            wrap: word-wrap;
+            text: @tr("The file cannot be found. The game will not launch.");
+            color: #efe9de;
+            font-size: 13px;
+        }
+    }
+}
+
+export component NoticeBanner inherits Rectangle {
+    in property <NoticeKind> notice;
+
+    visible: root.notice != NoticeKind.none;
+    y: 52px;
+    height: 32px;
+    width: notice-label.preferred-width + 32px;
+    background: #efe9de;
+    border-radius: 8px;
+    notice-label := Text {
+        x: 16px;
+        text: root.notice == NoticeKind.proton ? @tr("This Proton was not found.")
+            : root.notice == NoticeKind.umu ? @tr("umu-run is not installed.")
+            : root.notice == NoticeKind.start ? @tr("Could not start the game.")
+            : root.notice == NoticeKind.shortcut ? @tr("Shortcut created.")
+            : root.notice == NoticeKind.missing ? @tr("The game file is not available.")
+            : root.notice == NoticeKind.shortcut-fail ? @tr("Could not write the shortcut.")
+            : root.notice == NoticeKind.need-file ? @tr("Choose the game file first.")
+            : root.notice == NoticeKind.prefix ? @tr("Could not create the prefix.")
+            : root.notice == NoticeKind.duplicate ? @tr("This game is already in the library.")
+            : root.notice == NoticeKind.need-steam ? @tr("Choose a Steam game.")
+            : root.notice == NoticeKind.install ? @tr("The client was not installed.")
+            : root.notice == NoticeKind.download ? @tr("Could not download the installer.")
+            : root.notice == NoticeKind.running ? @tr("Stop the game before removing it.")
+            : root.notice == NoticeKind.prefix-left ? @tr("Could not remove the prefix.")
+            : root.notice == NoticeKind.backup ? @tr("Could not write the backup.")
+            : root.notice == NoticeKind.restore ? @tr("Could not restore the backup.")
+            : root.notice == NoticeKind.proton-kept ? @tr("This Proton is still in use.")
+            : root.notice == NoticeKind.paths ? @tr("Stop the game before changing its file or prefix.")
+            : "";
+        color: #19191b;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+}
+
+export component FloatingBrand inherits Rectangle {
+    in property <AppMode> mode;
+    in property <bool> draft-stage;
+    in property <length> controls-height;
+    in property <bool> stage-motion-on;
+    in property <bool> rail-fade-on;
+    in property <length> stage-bottom;
+    in property <length> loader-height;
+    in property <float> launch-t;
+    in property <bool> current-has-logo;
+    in property <bool> current-logo-pending;
+    in property <image> current-logo;
+    in property <string> current-title;
+    in property <length> rest-logo-w;
+    in property <length> rest-logo-h;
+    in property <length> center-logo-w;
+    in property <length> center-logo-h;
+    in property <color> ink;
+
+    property <length> controls-gap: root.draft-stage ? 0px : (root.controls-height + 16px);
+    animate controls-gap {
+        duration: 220ms;
+        easing: cubic-bezier(0.25, 1, 0.5, 1);
+        enabled: root.stage-motion-on && root.rail-fade-on;
+    }
+    property <length> rest-bottom: root.stage-bottom - self.controls-gap;
+    property <length> brand-center-h: root.current-has-logo ? root.center-logo-h : 40px;
+    property <length> center-top: (root.height - (self.brand-center-h + 24px + root.loader-height)) / 2;
+
+    x: 0px;
+    y: 0px;
+    width: 100%;
+    height: 100%;
+    background: #00000000;
+
+    if root.current-has-logo: Image {
+        property <length> rx: 32px;
+        property <length> ry: root.rest-bottom - root.rest-logo-h;
+        property <length> cx: (parent.width - root.center-logo-w) / 2;
+        property <length> cy: root.center-top;
+        x: self.rx + (self.cx - self.rx) * root.launch-t;
+        y: self.ry + (self.cy - self.ry) * root.launch-t;
+        width: root.rest-logo-w + (root.center-logo-w - root.rest-logo-w) * root.launch-t;
+        height: root.rest-logo-h + (root.center-logo-h - root.rest-logo-h) * root.launch-t;
+        source: root.current-logo;
+        image-fit: contain;
+        image-rendering: smooth;
+    }
+
+    if !root.current-has-logo && (!root.current-logo-pending || root.mode == AppMode.launching): Text {
+        property <length> max-w: 620px + (parent.width - 64px - 620px) * root.launch-t;
+        property <length> nat-w: min(self.max-w, self.preferred-width);
+        property <length> rx: 32px;
+        property <length> ry: root.rest-bottom - self.preferred-height;
+        property <length> cx: (parent.width - self.nat-w) / 2;
+        property <length> cy: root.center-top;
+        x: self.rx + (self.cx - self.rx) * root.launch-t;
+        y: self.ry + (self.cy - self.ry) * root.launch-t;
+        width: self.nat-w;
+        height: self.preferred-height;
+        text: root.mode == AppMode.launching && LaunchBridge.launching-title != "" ? LaunchBridge.launching-title : root.current-title;
+        color: root.ink;
+        font-size: 28px + 4px * root.launch-t;
+        font-weight: 500;
+        overflow: elide;
+    }
+}

@@ -1,0 +1,176 @@
+import { IconDisplay, IconSet } from "@lucide";
+import { SheetClose } from "chrome.slint";
+import { HiddenPinBridge } from "bridges.slint";
+import { PinBoxes } from "pin.slint";
+
+component PadKey inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked();
+
+    width: 64px;
+    height: 48px;
+    border-radius: 10px;
+    border-width: 1.5px;
+    border-color: root.selected ? #efe9de : #ffffff24;
+    background: pad-touch.pressed ? #ffffff14 : #ffffff0a;
+
+    Text {
+        width: 100%;
+        height: 100%;
+        text: root.label;
+        color: #efe9de;
+        font-size: 18px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    pad-touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component HiddenPinModal inherits Rectangle {
+    width: 100%;
+    height: 100%;
+    visible: HiddenPinBridge.open;
+    background: #000000b3;
+
+    if HiddenPinBridge.open: Rectangle {
+        width: 100%;
+        height: 100%;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            clicked => { HiddenPinBridge.cancel(); }
+        }
+
+        Rectangle {
+            x: round((parent.width - self.width) / 2px) * 1px;
+            y: round((parent.height - self.height) / 2px) * 1px;
+            width: min(360px, parent.width - 48px);
+            height: pin-box.preferred-height;
+            background: #19191b;
+            border-radius: 16px;
+            border-width: 1px;
+            border-color: #ffffff1f;
+            drop-shadow-blur: 28px;
+            drop-shadow-color: #00000088;
+            drop-shadow-offset-y: 8px;
+
+            TouchArea {
+                width: 100%;
+                height: 100%;
+            }
+
+            pin-box := VerticalLayout {
+                padding: 26px;
+                spacing: 18px;
+
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 36px;
+                        height: 24px;
+                        IconDisplay {
+                            x: 6px + (HiddenPinBridge.shake ? 6px * sin(360deg * animation-tick() / 140ms) : 0px);
+                            icon: IconSet.Lock;
+                            stroke: #efe9de;
+                            size: 24px;
+                        }
+                    }
+                }
+
+                Text {
+                    text: @tr("Hidden");
+                    color: #efe9de;
+                    font-size: 20px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                }
+
+                VerticalLayout {
+                    spacing: 8px;
+
+                    if HiddenPinBridge.prompt > 0: Text {
+                        height: 16px;
+                        text: HiddenPinBridge.prompt == 1 ? @tr("Current PIN")
+                            : (HiddenPinBridge.prompt == 2 ? @tr("Choose PIN") : @tr("Confirm PIN"));
+                        color: #cfc8bc;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        PinBoxes {
+                            digits: HiddenPinBridge.digits;
+                            active: HiddenPinBridge.wait-min == 0 && !HiddenPinBridge.busy;
+                            wrong: HiddenPinBridge.wrong;
+                        }
+                    }
+
+                    if HiddenPinBridge.wait-min > 0: Text {
+                        text: @tr("Too many tries. Wait {} min.", HiddenPinBridge.wait-min);
+                        color: #cfc8bc;
+                        font-size: 14px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    if HiddenPinBridge.wait-min == 0: Text {
+                        height: 20px;
+                        opacity: HiddenPinBridge.wrong ? 1 : 0;
+                        text: HiddenPinBridge.mismatch ? @tr("PINs don't match") : @tr("Incorrect PIN");
+                        color: #c43838;
+                        font-size: 14px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        animate opacity { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                    }
+                }
+
+                if HiddenPinBridge.wait-min == 0: VerticalLayout {
+                    spacing: 8px;
+                    alignment: center;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: center;
+                        PadKey { label: "1"; selected: HiddenPinBridge.pad == 0; clicked => { HiddenPinBridge.digit("1"); } }
+                        PadKey { label: "2"; selected: HiddenPinBridge.pad == 1; clicked => { HiddenPinBridge.digit("2"); } }
+                        PadKey { label: "3"; selected: HiddenPinBridge.pad == 2; clicked => { HiddenPinBridge.digit("3"); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: center;
+                        PadKey { label: "4"; selected: HiddenPinBridge.pad == 3; clicked => { HiddenPinBridge.digit("4"); } }
+                        PadKey { label: "5"; selected: HiddenPinBridge.pad == 4; clicked => { HiddenPinBridge.digit("5"); } }
+                        PadKey { label: "6"; selected: HiddenPinBridge.pad == 5; clicked => { HiddenPinBridge.digit("6"); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: center;
+                        PadKey { label: "7"; selected: HiddenPinBridge.pad == 6; clicked => { HiddenPinBridge.digit("7"); } }
+                        PadKey { label: "8"; selected: HiddenPinBridge.pad == 7; clicked => { HiddenPinBridge.digit("8"); } }
+                        PadKey { label: "9"; selected: HiddenPinBridge.pad == 8; clicked => { HiddenPinBridge.digit("9"); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: center;
+                        PadKey { label: "0"; selected: HiddenPinBridge.pad == 9; clicked => { HiddenPinBridge.digit("0"); } }
+                    }
+                }
+            }
+
+            SheetClose {
+                x: parent.width - 36px;
+                y: 8px;
+                clicked => { HiddenPinBridge.cancel(); }
+            }
+        }
+    }
+}

@@ -1,53 +1,40 @@
-use std::cell::RefCell;
-use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
 
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use arcana::import::save_library;
-use arcana::model::{ArtMode, Game, GameKind};
+use arcana::model::ArtMode;
 use arcana::paths;
 use arcana::wallpaper::{
     blur_hero_rgb, candidate_from_local_file, discover_art_catalog, extract_icon_accent,
     load_candidate_thumb, load_cover_thumb_rgba_scaled, prepare_candidate_art, save_prepared_art,
     scale_hero_raw_for_viewport, scale_logo_raw, square_cover_thumb, ArtCandidate, ArtSlot,
-    ArtSource, CurrentArtPaths, PreparedArt,
+    ArtSource, PreparedArt,
 };
 
 use crate::app_state::*;
-use crate::shelf::{card_from, publish};
+pub(crate) use crate::art_session::commit_slot_decisions;
+use crate::art_session::{
+    apply_saved_path, choice_mode_code, filtered_thumbs_for, slot_from_tab,
+    visuals_session_for_game,
+};
+use crate::shelf::{publish, update_card_row};
 use crate::stage::{
     apply_play_accent, cover_edge_for_scale, invalidate_game_caches, logo_bounds_for_scale,
     raw_to_slint_image, set_hero_smooth, spawn_wallpapers,
 };
-use crate::{ArtItem, GameCard, MainWindow};
+use crate::{AppMode, ArtBridge, ArtItem, GameCard, MainWindow, NoticeKind};
 
-thread_local! {
-    static VISUALS_THUMBS: RefCell<[Vec<LoadedCandUi>; 3]> =
-        const { RefCell::new([Vec::new(), Vec::new(), Vec::new()]) };
-}
-
-fn slot_from_tab(tab: usize) -> ArtSlot {
-    match tab {
-        1 => ArtSlot::Banner,
-        2 => ArtSlot::Logo,
-        _ => ArtSlot::Tile,
-    }
-}
-
-pub(crate) fn purge_visuals_ram(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
-    {
-        let mut app = state.lock().expect("library");
-        app.vis_async.cancel_all();
-        app.visuals = None;
-    }
-    VISUALS_THUMBS.with(|store| {
-        *store.borrow_mut() = [Vec::new(), Vec::new(), Vec::new()];
+pub(crate) fn purge_visuals_ram(ui: &MainWindow, state: &AppState) {
+    state.shared().vis_async.cancel_all();
+    state.ui_mut().visuals = None;
+    with_ui_caches(|c| {
+        c.visuals_thumbs = [Vec::new(), Vec::new(), Vec::new()];
     });
-    ui.set_art_items(ModelRc::new(VecModel::from(Vec::<ArtItem>::new())));
-    ui.set_art_loading(false);
-    ui.set_art_picked_key(SharedString::new());
+    let art = ui.global::<ArtBridge>();
+    art.set_items(ModelRc::new(VecModel::from(Vec::<ArtItem>::new())));
+    art.set_loading(false);
+    art.set_picked_key(SharedString::new());
     ui.set_draft_card(GameCard {
         id: SharedString::new(),
         title: SharedString::new(),
@@ -62,26 +49,26 @@ pub(crate) fn purge_visuals_ram(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     });
 }
 
-fn back_to_options(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
-    if ui.get_mode() != MODE_VISUALS {
+fn back_to_options(ui: &MainWindow, state: &AppState) {
+    if ui.get_mode() != AppMode::Visuals {
         return;
     }
     purge_visuals_ram(ui, state);
-    ui.set_notice(0);
+    ui.set_notice(NoticeKind::None);
     crate::stage::clear_shown_hero();
     publish(ui, state);
-    ui.set_mode(MODE_OPTIONS);
+    ui.set_mode(AppMode::Options);
 }
 
-pub(crate) fn close_active_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn close_active_panel(ui: &MainWindow, state: &AppState) {
     let mode = ui.get_mode();
-    let had_visuals = matches!(mode, MODE_ADD | MODE_VISUALS);
+    let had_visuals = matches!(mode, AppMode::Add | AppMode::Visuals);
     if had_visuals {
         purge_visuals_ram(ui, state);
     }
     ui.set_draft_stage(false);
-    ui.set_notice(0);
-    ui.set_mode(MODE_SHELF);
+    ui.set_notice(NoticeKind::None);
+    ui.set_mode(AppMode::Shelf);
     crate::add_game::cancel_add(state);
     if had_visuals {
         crate::stage::clear_shown_hero();
@@ -89,98 +76,37 @@ pub(crate) fn close_active_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) 
     }
 }
 
-fn open_visuals_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+fn open_visuals_panel(ui: &MainWindow, state: &AppState) {
     purge_visuals_ram(ui, state);
-    let setup = {
-        let mut app = state.lock().expect("library");
-        let Some(id) = selected_id(&app) else {
-            return;
-        };
+    let Some(id) = selected_id(&state.ui()) else {
+        return;
+    };
+    let (has_key, game) = {
+        let app = state.shared();
         let Some(game) = app.library.games.iter().find(|g| g.id == id).cloned() else {
             return;
         };
         let has_key = !app.settings.steamgriddb_api_key.trim().is_empty();
-        let app_id_hint = if game.kind == GameKind::Steam
-            && !game.path.is_empty()
-            && game.path.chars().all(|c| c.is_ascii_digit())
-        {
-            Some(game.path.clone())
-        } else {
-            Option::None
-        };
-        let dec = |m: ArtMode| match m {
-            ArtMode::None => SlotDecision::None,
-            other => SlotDecision::KeepOriginal(other),
-        };
-        app.visuals = Some(VisualsSession {
-            is_add: false,
-            target_game_id: Some(game.id.clone()),
-            app_id_hint,
-            original_title: game.title.clone(),
-            current_paths: CurrentArtPaths {
-                tile: game.cover.clone(),
-                banner: game.banner.clone(),
-                logo: game.logo.clone(),
-                local_icon: game.icon.clone(),
-            },
-            tab: 0,
-            source_filter: 0,
-            decisions: [
-                dec(game.cover_mode),
-                dec(game.banner_mode),
-                dec(game.logo_mode),
-            ],
-            manual_locked: [
-                game.cover_mode != ArtMode::Auto,
-                game.banner_mode != ArtMode::Auto,
-                game.logo_mode != ArtMode::Auto,
-            ],
-            settled_hd: [Option::None, Option::None, Option::None],
-            art_query_linked: false,
-            art_query_searched: String::new(),
-            art_query_mirroring: false,
-        });
-        (has_key, game.title)
+        (has_key, game)
     };
+    state.ui_mut().visuals = Some(visuals_session_for_game(&game));
 
     ui.set_draft_stage(false);
-    ui.set_has_sgdb_key(setup.0);
-    ui.set_art_query(setup.1.clone().into());
-    ui.set_art_tab(0);
-    ui.set_art_source_filter(0);
-    ui.set_notice(0);
-    ui.set_mode(MODE_VISUALS);
+    let art = ui.global::<ArtBridge>();
+    art.set_has_sgdb_key(has_key);
+    art.set_query(game.title.clone().into());
+    art.set_tab(0);
+    art.set_source_filter(0);
+    ui.set_notice(NoticeKind::None);
+    ui.set_mode(AppMode::Visuals);
     sync_art_gallery_ui(ui, state);
-    start_art_search(ui, state, setup.1);
+    start_art_search(ui, state, game.title);
 }
 
-fn choice_mode_code(dec: &SlotDecision) -> (i32, String) {
-    match dec {
-        SlotDecision::KeepOriginal(ArtMode::Auto) => (0, String::new()),
-        SlotDecision::KeepOriginal(ArtMode::Custom) => (1, String::new()),
-        SlotDecision::KeepOriginal(ArtMode::None) | SlotDecision::None => (2, String::new()),
-        SlotDecision::Auto(cand) => (0, cand.as_ref().map(|c| c.key.clone()).unwrap_or_default()),
-        SlotDecision::Custom(cand) => (1, cand.key.clone()),
-    }
-}
-
-fn filtered_thumbs_for(tab: usize, source_filter: i32) -> Vec<LoadedCandUi> {
-    VISUALS_THUMBS.with(|store| {
-        let borrow = store.borrow();
-        let Some(list) = borrow.get(tab) else {
-            return Vec::new();
-        };
-        list.iter()
-            .filter(|entry| source_filter == 0 || entry.cand.source.filter_code() == source_filter)
-            .cloned()
-            .collect()
-    })
-}
-
-fn sync_art_gallery_ui(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+fn sync_art_gallery_ui(ui: &MainWindow, state: &AppState) {
     let (tab, source_filter, mode_code, mut picked_key) = {
-        let app = state.lock().expect("library");
-        let Some(ref session) = app.visuals else {
+        let ui_st = state.ui();
+        let Some(ref session) = ui_st.visuals else {
             return;
         };
         let (mc, pk) = choice_mode_code(&session.decisions[session.tab]);
@@ -209,45 +135,40 @@ fn sync_art_gallery_ui(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         })
         .collect();
 
-    ui.set_art_tab(tab as i32);
-    ui.set_art_source_filter(source_filter);
-    ui.set_art_choice_mode(mode_code);
-    ui.set_art_picked_key(picked_key.into());
-    ui.set_art_items(ModelRc::new(VecModel::from(items)));
+    let art = ui.global::<ArtBridge>();
+    art.set_tab(tab as i32);
+    art.set_source_filter(source_filter);
+    art.set_choice_mode(mode_code);
+    art.set_picked_key(picked_key.into());
+    art.set_items(ModelRc::new(VecModel::from(items)));
 }
 
-fn handle_pick_art_tab(ui: &MainWindow, state: &Arc<Mutex<AppState>>, tab: i32) {
+fn handle_pick_art_tab(ui: &MainWindow, state: &AppState, tab: i32) {
     let clamped = tab.clamp(0, 2) as usize;
-    {
-        let mut app = state.lock().expect("library");
-        if let Some(ref mut session) = app.visuals {
-            session.tab = clamped;
-        }
+    if let Some(ref mut session) = state.ui_mut().visuals {
+        session.tab = clamped;
     }
     sync_art_gallery_ui(ui, state);
 }
 
-fn handle_pick_art_source(ui: &MainWindow, state: &Arc<Mutex<AppState>>, src: i32) {
+fn handle_pick_art_source(ui: &MainWindow, state: &AppState, src: i32) {
     let clamped = src.clamp(0, 3);
-    {
-        let mut app = state.lock().expect("library");
-        if let Some(ref mut session) = app.visuals {
-            session.source_filter = clamped;
-        }
+    if let Some(ref mut session) = state.ui_mut().visuals {
+        session.source_filter = clamped;
     }
     sync_art_gallery_ui(ui, state);
 }
 
 fn apply_stage_preview_image(
     ui: &MainWindow,
-    state: &Arc<Mutex<AppState>>,
+    state: &AppState,
     slot: usize,
     key: &str,
     image: slint::Image,
 ) {
     let (is_add, target_id) = {
-        let app = state.lock().expect("library");
-        let Some(ref session) = app.visuals else {
+        let ui_st = state.ui();
+        let Some(ref session) = ui_st.visuals else {
             return;
         };
         (session.is_add, session.target_game_id.clone())
@@ -261,34 +182,11 @@ fn apply_stage_preview_image(
                 card.has_cover = true;
                 ui.set_draft_card(card);
             } else if let Some(gid) = target_id {
-                let row_opt = {
-                    let app = state.lock().expect("library");
-                    app.visible_ids
-                        .iter()
-                        .position(|vid| vid == &gid)
-                        .and_then(|row| {
-                            let running = app.live.contains_key(&gid);
-                            app.library
-                                .games
-                                .iter()
-                                .find(|g| g.id == gid)
-                                .cloned()
-                                .map(|g| (row, row == app.selected, g, running))
-                        })
-                };
-                if let Some((row, is_sel, game, running)) = row_opt {
-                    let scale = ui.window().scale_factor();
-                    let mut card = card_from(&game, running, false, scale);
+                update_card_row(ui, state, &gid, |card| {
                     card.cover = image;
                     card.has_cover = true;
-                    let model = ui.get_cards();
-                    if row < model.row_count() {
-                        model.set_row_data(row, card);
-                        if is_sel {
-                            ui.invoke_sync_shown_card();
-                        }
-                    }
-                }
+                    card.loading = false;
+                });
             }
         }
         1 => {
@@ -303,10 +201,10 @@ fn apply_stage_preview_image(
     }
 }
 
-fn apply_stage_preview_clear(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slot: usize) {
+fn apply_stage_preview_clear(ui: &MainWindow, state: &AppState, slot: usize) {
     let (is_add, target_id) = {
-        let app = state.lock().expect("library");
-        let Some(ref session) = app.visuals else {
+        let ui_st = state.ui();
+        let Some(ref session) = ui_st.visuals else {
             return;
         };
         (session.is_add, session.target_game_id.clone())
@@ -321,33 +219,11 @@ fn apply_stage_preview_clear(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slot
                 card.has_cover = false;
                 ui.set_draft_card(card);
             } else if let Some(gid) = target_id {
-                let row_opt = {
-                    let app = state.lock().expect("library");
-                    app.visible_ids
-                        .iter()
-                        .position(|vid| vid == &gid)
-                        .and_then(|row| {
-                            let running = app.live.contains_key(&gid);
-                            app.library
-                                .games
-                                .iter()
-                                .find(|g| g.id == gid)
-                                .cloned()
-                                .map(|g| (row, row == app.selected, g, running))
-                        })
-                };
-                if let Some((row, is_sel, mut game, running)) = row_opt {
-                    game.cover.clear();
-                    let scale = ui.window().scale_factor();
-                    let card = card_from(&game, running, false, scale);
-                    let model = ui.get_cards();
-                    if row < model.row_count() {
-                        model.set_row_data(row, card);
-                        if is_sel {
-                            ui.invoke_sync_shown_card();
-                        }
-                    }
-                }
+                update_card_row(ui, state, &gid, |card| {
+                    card.cover = slint::Image::default();
+                    card.has_cover = false;
+                    card.loading = false;
+                });
             }
         }
         1 => {
@@ -369,21 +245,22 @@ fn apply_stage_preview_clear(ui: &MainWindow, state: &Arc<Mutex<AppState>>, slot
 
 fn trigger_hd_preview(
     ui_weak: slint::Weak<MainWindow>,
-    state: Arc<Mutex<AppState>>,
+    state: AppState,
     slot: usize,
     cand: ArtCandidate,
 ) {
     let (vis_async, gen_id, viewport) = {
-        let mut app = state.lock().expect("library");
+        let app = state.shared();
         let vis_async = app.vis_async.clone();
         let viewport = app.loader.viewport();
         let gen_id = vis_async.preview_gen[slot].fetch_add(1, Ordering::SeqCst) + 1;
-        if let Some(ref mut session) = app.visuals {
-            // Release previous HD buffer for this slot immediately before loading next
-            session.settled_hd[slot] = Option::None;
-        }
         (vis_async, gen_id, viewport)
     };
+    if let Some(ref mut session) = state.ui_mut().visuals {
+        // Release previous HD buffer for this slot immediately before loading next
+        session.settled_hd[slot] = Option::None;
+    }
+    let shared = state.shared.clone();
 
     std::thread::spawn(move || {
         if vis_async.preview_gen[slot].load(Ordering::SeqCst) != gen_id {
@@ -425,56 +302,43 @@ fn trigger_hd_preview(
             .flatten();
         let stage_buf = SendPixelBuf::from_raw(stage_raw);
         let key = cand.key.clone();
-        {
-            let mut app = state.lock().expect("library");
-            if app.vis_async.preview_gen[slot].load(Ordering::SeqCst) != gen_id {
-                return;
-            }
-            let Some(ref mut session) = app.visuals else {
-                return;
-            };
-            session.settled_hd[slot] = Some((key.clone(), prepared));
-        }
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = ui_weak.upgrade() else {
                 return;
             };
-            let still_valid = {
-                let app = state.lock().expect("library");
-                app.visuals.is_some()
-                    && app.vis_async.preview_gen[slot].load(Ordering::SeqCst) == gen_id
-            };
-            if still_valid {
-                if slot == 0 {
-                    apply_play_accent(&window, tile_accent);
+            with_app_state(&shared, |state| {
+                let still_valid = {
+                    let vis_gen = state.shared().vis_async.preview_gen[slot].load(Ordering::SeqCst);
+                    vis_gen == gen_id && state.ui().visuals.is_some()
+                };
+                if still_valid {
+                    if let Some(ref mut session) = state.ui_mut().visuals {
+                        session.settled_hd[slot] = Some((key.clone(), prepared));
+                    }
+                    if slot == 0 {
+                        apply_play_accent(&window, tile_accent);
+                    }
+                    apply_stage_preview_image(&window, state, slot, &key, stage_buf.into_image());
+                    if let Some(bb) = blurred_opt {
+                        window.set_current_blurred_hero(bb.into_image());
+                    }
                 }
-                apply_stage_preview_image(&window, &state, slot, &key, stage_buf.into_image());
-                if let Some(bb) = blurred_opt {
-                    window.set_current_blurred_hero(bb.into_image());
-                }
-            }
+            });
         });
     });
 }
 
-fn handle_pick_art_mode(ui: &MainWindow, state: &Arc<Mutex<AppState>>, mode_code: i32) {
-    let tab = {
-        let app = state.lock().expect("library");
-        let Some(ref session) = app.visuals else {
-            return;
-        };
-        session.tab
+fn handle_pick_art_mode(ui: &MainWindow, state: &AppState, mode_code: i32) {
+    let Some(tab) = state.ui().visuals.as_ref().map(|s| s.tab) else {
+        return;
     };
 
     if mode_code == 2 {
-        {
-            let mut app = state.lock().expect("library");
-            app.vis_async.preview_gen[tab].fetch_add(1, Ordering::SeqCst);
-            if let Some(ref mut session) = app.visuals {
-                session.decisions[tab] = SlotDecision::None;
-                session.manual_locked[tab] = true;
-                session.settled_hd[tab] = Option::None;
-            }
+        state.shared().vis_async.preview_gen[tab].fetch_add(1, Ordering::SeqCst);
+        if let Some(ref mut session) = state.ui_mut().visuals {
+            session.decisions[tab] = SlotDecision::None;
+            session.manual_locked[tab] = true;
+            session.settled_hd[tab] = Option::None;
         }
         apply_stage_preview_clear(ui, state, tab);
         sync_art_gallery_ui(ui, state);
@@ -482,20 +346,17 @@ fn handle_pick_art_mode(ui: &MainWindow, state: &Arc<Mutex<AppState>>, mode_code
     }
 
     // Automatic mode (`0`): pick the first priority non-Current candidate
-    let top_auto = VISUALS_THUMBS.with(|store| {
-        store.borrow()[tab]
+    let top_auto = with_ui_caches(|c| {
+        c.visuals_thumbs[tab]
             .iter()
             .find(|e| e.cand.source != ArtSource::Current)
             .cloned()
     });
-    {
-        let mut app = state.lock().expect("library");
-        app.vis_async.preview_gen[tab].fetch_add(1, Ordering::SeqCst);
-        if let Some(ref mut session) = app.visuals {
-            session.decisions[tab] = SlotDecision::Auto(top_auto.as_ref().map(|e| e.cand.clone()));
-            session.manual_locked[tab] = false;
-            session.settled_hd[tab] = Option::None;
-        }
+    state.shared().vis_async.preview_gen[tab].fetch_add(1, Ordering::SeqCst);
+    if let Some(ref mut session) = state.ui_mut().visuals {
+        session.decisions[tab] = SlotDecision::Auto(top_auto.as_ref().map(|e| e.cand.clone()));
+        session.manual_locked[tab] = false;
+        session.settled_hd[tab] = Option::None;
     }
     if let Some(entry) = top_auto {
         apply_stage_preview_image(ui, state, tab, &entry.cand.key, entry.thumb);
@@ -506,13 +367,13 @@ fn handle_pick_art_mode(ui: &MainWindow, state: &Arc<Mutex<AppState>>, mode_code
     sync_art_gallery_ui(ui, state);
 }
 
-fn handle_pick_art_item(ui: &MainWindow, state: &Arc<Mutex<AppState>>, index: i32) {
+fn handle_pick_art_item(ui: &MainWindow, state: &AppState, index: i32) {
     if index < 0 {
         return;
     }
     let (tab, source_filter) = {
-        let app = state.lock().expect("library");
-        let Some(ref session) = app.visuals else {
+        let ui_st = state.ui();
+        let Some(ref session) = ui_st.visuals else {
             return;
         };
         (session.tab, session.source_filter)
@@ -521,25 +382,18 @@ fn handle_pick_art_item(ui: &MainWindow, state: &Arc<Mutex<AppState>>, index: i3
     let Some(picked) = filtered.get(index as usize).cloned() else {
         return;
     };
-    {
-        let mut app = state.lock().expect("library");
-        if let Some(ref mut session) = app.visuals {
-            session.decisions[tab] = SlotDecision::Custom(picked.cand.clone());
-            session.manual_locked[tab] = true;
-        }
+    if let Some(ref mut session) = state.ui_mut().visuals {
+        session.decisions[tab] = SlotDecision::Custom(picked.cand.clone());
+        session.manual_locked[tab] = true;
     }
     apply_stage_preview_image(ui, state, tab, &picked.cand.key, picked.thumb);
     trigger_hd_preview(ui.as_weak(), state.clone(), tab, picked.cand);
     sync_art_gallery_ui(ui, state);
 }
 
-fn handle_pick_local_art(ui_weak: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
-    let tab = {
-        let app = state.lock().expect("library");
-        let Some(ref session) = app.visuals else {
-            return;
-        };
-        session.tab
+fn handle_pick_local_art(ui_weak: &slint::Weak<MainWindow>, state: &AppState) {
+    let Some(tab) = state.ui().visuals.as_ref().map(|s| s.tab) else {
+        return;
     };
     let file = rfd::FileDialog::new()
         .add_filter("Images", &["png", "jpg", "jpeg", "webp", "ico"])
@@ -558,65 +412,59 @@ fn handle_pick_local_art(ui_weak: &slint::Weak<MainWindow>, state: &Arc<Mutex<Ap
         return;
     };
     let thumb_img = raw_to_slint_image(raw_thumb);
-    VISUALS_THUMBS.with(|store| {
-        let mut borrow = store.borrow_mut();
-        borrow[tab].retain(|e| e.cand.full_url != cand.full_url);
-        borrow[tab].insert(
+    with_ui_caches(|c| {
+        c.visuals_thumbs[tab].retain(|e| e.cand.full_url != cand.full_url);
+        c.visuals_thumbs[tab].insert(
             0,
             LoadedCandUi {
                 cand: cand.clone(),
                 thumb: thumb_img.clone(),
             },
         );
-        if borrow[tab].len() > arcana::wallpaper::MAX_CANDIDATES_PER_SLOT {
-            borrow[tab].pop();
+        if c.visuals_thumbs[tab].len() > arcana::wallpaper::MAX_CANDIDATES_PER_SLOT {
+            c.visuals_thumbs[tab].pop();
         }
     });
-    {
-        let mut app = state.lock().expect("library");
-        if let Some(ref mut session) = app.visuals {
-            session.source_filter = 0;
-            session.decisions[tab] = SlotDecision::Custom(cand.clone());
-            session.manual_locked[tab] = true;
-        }
+    if let Some(ref mut session) = state.ui_mut().visuals {
+        session.source_filter = 0;
+        session.decisions[tab] = SlotDecision::Custom(cand.clone());
+        session.manual_locked[tab] = true;
     }
     apply_stage_preview_image(&ui, state, tab, &cand.key, thumb_img);
     trigger_hd_preview(ui.as_weak(), state.clone(), tab, cand);
     sync_art_gallery_ui(&ui, state);
 }
 
-pub(crate) fn start_art_search(ui: &MainWindow, state: &Arc<Mutex<AppState>>, query: String) {
-    {
-        let mut app = state.lock().expect("library");
-        let Some(session) = app.visuals.as_mut() else {
+pub(crate) fn start_art_search(ui: &MainWindow, state: &AppState, query: String) {
+    let (use_hint, current_paths) = {
+        let mut ui_st = state.ui_mut();
+        let Some(session) = ui_st.visuals.as_mut() else {
             return;
         };
         session.art_query_searched = query.trim().to_string();
-    }
-    let setup = {
-        let app = state.lock().expect("library");
-        let Some(ref session) = app.visuals else {
-            return;
-        };
-        let gen_id = app.vis_async.search_gen.fetch_add(1, Ordering::SeqCst) + 1;
         let use_hint = if arcana::wallpaper::titles_match(&query, &session.original_title) {
             session.app_id_hint.clone()
         } else {
             Option::None
         };
+        (use_hint, session.current_paths.clone())
+    };
+    let setup = {
+        let app = state.shared();
+        let gen_id = app.vis_async.search_gen.fetch_add(1, Ordering::SeqCst) + 1;
         (
             gen_id,
             app.vis_async.clone(),
             use_hint,
-            session.current_paths.clone(),
+            current_paths,
             app.lang,
             app.settings.clone(),
         )
     };
 
-    ui.set_art_loading(true);
+    ui.global::<ArtBridge>().set_loading(true);
     let ui_weak = ui.as_weak();
-    let state_clone = state.clone();
+    let shared = state.shared.clone();
 
     std::thread::spawn(move || {
         let (gen_id, vis_async, app_id_hint, current_paths, lang, settings) = setup;
@@ -637,81 +485,79 @@ pub(crate) fn start_art_search(ui: &MainWindow, state: &Arc<Mutex<AppState>>, qu
             return;
         }
 
-        let decode_list = |cands: Vec<ArtCandidate>| -> Vec<(ArtCandidate, SendPixelBuf)> {
-            if cands.is_empty() {
-                return Vec::new();
-            }
-            let workers = cands.len().min(4);
-            let chunk = cands.len().div_ceil(workers);
+        let all_jobs: Vec<(usize, ArtCandidate)> = catalog
+            .tiles
+            .into_iter()
+            .map(|c| (0usize, c))
+            .chain(catalog.banners.into_iter().map(|c| (1usize, c)))
+            .chain(catalog.logos.into_iter().map(|c| (2usize, c)))
+            .collect();
+
+        let mut decoded_slots: [Vec<(ArtCandidate, SendPixelBuf)>; 3] =
+            [Vec::new(), Vec::new(), Vec::new()];
+        if !all_jobs.is_empty() {
+            let workers = all_jobs.len().min(6);
+            let chunk = all_jobs.len().div_ceil(workers);
             std::thread::scope(|scope| {
-                let handles: Vec<_> = cands
+                let handles: Vec<_> = all_jobs
                     .chunks(chunk)
                     .map(|slice| {
                         let va = &vis_async;
                         scope.spawn(move || {
                             let mut out = Vec::new();
-                            for c in slice {
+                            for (slot, c) in slice {
                                 if va.search_gen.load(Ordering::SeqCst) != gen_id {
                                     break;
                                 }
                                 if let Some(px) = load_candidate_thumb(c) {
-                                    out.push((c.clone(), SendPixelBuf::from_raw(px)));
+                                    out.push((*slot, c.clone(), SendPixelBuf::from_raw(px)));
                                 }
                             }
                             out
                         })
                     })
                     .collect();
-                handles
-                    .into_iter()
-                    .flat_map(|h| h.join().unwrap_or_default())
-                    .collect()
-            })
-        };
-
-        let decoded_tiles = decode_list(catalog.tiles);
+                for handle in handles {
+                    for (slot, cand, buf) in handle.join().unwrap_or_default() {
+                        decoded_slots[slot].push((cand, buf));
+                    }
+                }
+            });
+        }
         if vis_async.search_gen.load(Ordering::SeqCst) != gen_id {
             return;
         }
-        let decoded_banners = decode_list(catalog.banners);
-        if vis_async.search_gen.load(Ordering::SeqCst) != gen_id {
-            return;
-        }
-        let decoded_logos = decode_list(catalog.logos);
-        if vis_async.search_gen.load(Ordering::SeqCst) != gen_id {
-            return;
-        }
+        let [decoded_tiles, decoded_banners, decoded_logos] = decoded_slots;
 
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = ui_weak.upgrade() else {
                 return;
             };
-            let valid = {
-                let app = state_clone.lock().expect("library");
-                app.visuals.is_some() && app.vis_async.search_gen.load(Ordering::SeqCst) == gen_id
-            };
-            if !valid {
-                return;
-            }
+            with_app_state(&shared, |state| {
+                let valid = {
+                    let vis_gen = state.shared().vis_async.search_gen.load(Ordering::SeqCst);
+                    vis_gen == gen_id && state.ui().visuals.is_some()
+                };
+                if !valid {
+                    return;
+                }
 
-            let to_ui = |vec: Vec<(ArtCandidate, SendPixelBuf)>| -> Vec<LoadedCandUi> {
-                vec.into_iter()
-                    .map(|(cand, buf)| LoadedCandUi {
-                        cand,
-                        thumb: buf.into_image(),
-                    })
-                    .collect()
-            };
-            let ui_lists = [
-                to_ui(decoded_tiles),
-                to_ui(decoded_banners),
-                to_ui(decoded_logos),
-            ];
+                let to_ui = |vec: Vec<(ArtCandidate, SendPixelBuf)>| -> Vec<LoadedCandUi> {
+                    vec.into_iter()
+                        .map(|(cand, buf)| LoadedCandUi {
+                            cand,
+                            thumb: buf.into_image(),
+                        })
+                        .collect()
+                };
+                let ui_lists = [
+                    to_ui(decoded_tiles),
+                    to_ui(decoded_banners),
+                    to_ui(decoded_logos),
+                ];
 
-            let mut auto_previews: Vec<(usize, LoadedCandUi)> = Vec::new();
-            {
-                let mut app = state_clone.lock().expect("library");
-                if let Some(ref mut session) = app.visuals {
+                let mut auto_previews: Vec<(usize, LoadedCandUi)> = Vec::new();
+                if let Some(ref mut session) = state.ui_mut().visuals {
                     for slot in 0..3 {
                         if session.manual_locked[slot] {
                             continue;
@@ -732,118 +578,35 @@ pub(crate) fn start_art_search(ui: &MainWindow, state: &Arc<Mutex<AppState>>, qu
                         }
                     }
                 }
-            }
 
-            VISUALS_THUMBS.with(|store| {
-                *store.borrow_mut() = ui_lists;
+                with_ui_caches(|c| {
+                    c.visuals_thumbs = ui_lists;
+                });
+                window.global::<ArtBridge>().set_loading(false);
+
+                for (slot, entry) in auto_previews {
+                    apply_stage_preview_image(&window, state, slot, &entry.cand.key, entry.thumb);
+                    trigger_hd_preview(window.as_weak(), state.clone(), slot, entry.cand);
+                }
+                sync_art_gallery_ui(&window, state);
             });
-            window.set_art_loading(false);
-
-            for (slot, entry) in auto_previews {
-                apply_stage_preview_image(
-                    &window,
-                    &state_clone,
-                    slot,
-                    &entry.cand.key,
-                    entry.thumb,
-                );
-                trigger_hd_preview(window.as_weak(), state_clone.clone(), slot, entry.cand);
-            }
-            sync_art_gallery_ui(&window, &state_clone);
         });
     });
 }
 
-pub(crate) fn commit_slot_decisions(
-    game: &mut Game,
-    decisions: [SlotDecision; 3],
-    settled_hd: [Option<(String, PreparedArt)>; 3],
-    artwork_dir: &std::path::Path,
-) -> Vec<(ArtSlot, ArtMode, ArtCandidate)> {
-    let mut deferred = Vec::new();
-    for slot in 0..3 {
-        let target_slot = slot_from_tab(slot);
-        match (&decisions[slot], &settled_hd[slot]) {
-            (SlotDecision::KeepOriginal(_), _) => {}
-            (SlotDecision::None, _) => match target_slot {
-                ArtSlot::Tile => {
-                    game.cover.clear();
-                    game.cover_mode = ArtMode::None;
-                }
-                ArtSlot::Banner => {
-                    game.banner.clear();
-                    game.banner_mode = ArtMode::None;
-                }
-                ArtSlot::Logo => {
-                    game.logo.clear();
-                    game.logo_mode = ArtMode::None;
-                }
-            },
-            (SlotDecision::Auto(cand_opt), hd_opt) => {
-                match target_slot {
-                    ArtSlot::Tile => game.cover_mode = ArtMode::Auto,
-                    ArtSlot::Banner => game.banner_mode = ArtMode::Auto,
-                    ArtSlot::Logo => game.logo_mode = ArtMode::Auto,
-                }
-                if let Some(cand) = cand_opt {
-                    let saved = hd_opt
-                        .as_ref()
-                        .filter(|(k, _)| k == &cand.key)
-                        .and_then(|(_, prep)| save_prepared_art(&game.id, prep, artwork_dir));
-                    if let Some(path) = saved {
-                        apply_saved_path(game, target_slot, path);
-                    } else {
-                        deferred.push((target_slot, ArtMode::Auto, cand.clone()));
-                    }
-                }
-            }
-            (SlotDecision::Custom(cand), hd_opt) => {
-                match target_slot {
-                    ArtSlot::Tile => game.cover_mode = ArtMode::Custom,
-                    ArtSlot::Banner => game.banner_mode = ArtMode::Custom,
-                    ArtSlot::Logo => game.logo_mode = ArtMode::Custom,
-                }
-                let saved = hd_opt
-                    .as_ref()
-                    .filter(|(k, _)| k == &cand.key)
-                    .and_then(|(_, prep)| save_prepared_art(&game.id, prep, artwork_dir));
-                if let Some(path) = saved {
-                    apply_saved_path(game, target_slot, path);
-                } else {
-                    deferred.push((target_slot, ArtMode::Custom, cand.clone()));
-                }
-            }
-        }
-    }
-    deferred
-}
-
-fn apply_saved_path(game: &mut Game, slot: ArtSlot, path: PathBuf) {
-    let path_str = path.to_string_lossy().into_owned();
-    match slot {
-        ArtSlot::Tile => {
-            game.cover = path_str.clone();
-            if !arcana::wallpaper::tile_art_is_ready(&game.icon) {
-                game.icon = path_str;
-            }
-        }
-        ArtSlot::Banner => game.banner = path_str,
-        ArtSlot::Logo => game.logo = path_str,
-    }
-}
-
 pub(crate) fn spawn_deferred_saves(
     ui: slint::Weak<MainWindow>,
-    state: Arc<Mutex<AppState>>,
+    state: AppState,
     game_id: String,
     deferred: Vec<(ArtSlot, ArtMode, ArtCandidate)>,
 ) {
     if deferred.is_empty() {
         return;
     }
-    let scale = state.lock().expect("library").loader.scale();
+    let scale = state.shared().loader.scale();
     let target_edge = cover_edge_for_scale(scale);
     let artwork = paths::artwork_dir();
+    let shared = state.shared.clone();
     std::thread::spawn(move || {
         for (slot, mode, cand) in deferred {
             let Some(prepared) = prepare_candidate_art(&cand) else {
@@ -863,7 +626,7 @@ pub(crate) fn spawn_deferred_saves(
                 Option::None
             };
             let updated = {
-                let mut app = state.lock().expect("library");
+                let mut app = shared.lock().expect("library");
                 let Some(game) = app.library.games.iter_mut().find(|g| g.id == game_id) else {
                     continue;
                 };
@@ -880,7 +643,7 @@ pub(crate) fn spawn_deferred_saves(
                 continue;
             }
             let ui_clone = ui.clone();
-            let state_clone = state.clone();
+            let shared_clone = shared.clone();
             let gid = game_id.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = ui_clone.upgrade() else {
@@ -890,21 +653,22 @@ pub(crate) fn spawn_deferred_saves(
                 if let Some((tpath, buf, acc)) = tile_px {
                     crate::stage::remember_cover(tpath, buf.into_image(), acc);
                 }
-                if !matches!(window.get_mode(), MODE_ADD | MODE_VISUALS) {
-                    publish(&window, &state_clone);
+                if !matches!(window.get_mode(), AppMode::Add | AppMode::Visuals) {
+                    with_app_state(&shared_clone, |state| {
+                        publish(&window, state);
+                    });
                 }
             });
         }
     });
 }
 
-fn save_visuals(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+fn save_visuals(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(window) = ui.upgrade() else {
         return;
     };
     let extracted = {
-        let mut app = state.lock().expect("library");
-        let Some(session) = app.visuals.take() else {
+        let Some(session) = state.ui_mut().visuals.take() else {
             return;
         };
         let Some(gid) = session.target_game_id else {
@@ -917,7 +681,7 @@ fn save_visuals(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     };
     let artwork = paths::artwork_dir();
     let (old_cover, new_cover, deferred) = {
-        let mut app = state.lock().expect("library");
+        let mut app = state.shared();
         let Some(game) = app.library.games.iter_mut().find(|g| g.id == gid) else {
             return;
         };
@@ -930,21 +694,20 @@ fn save_visuals(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     invalidate_game_caches(&gid, &[&old_cover, &new_cover]);
     purge_visuals_ram(&window, state);
     window.set_draft_stage(false);
-    window.set_mode(MODE_SHELF);
+    window.set_mode(AppMode::Shelf);
     publish(&window, state);
     spawn_deferred_saves(ui.clone(), state.clone(), gid, deferred);
     spawn_wallpapers(ui.clone(), state.clone());
 }
 
-pub(crate) fn set_art_hint(state: &Arc<Mutex<AppState>>, app_id: Option<String>, title: &str) {
-    let mut app = state.lock().expect("library");
-    if let Some(session) = app.visuals.as_mut() {
+pub(crate) fn set_art_hint(state: &AppState, app_id: Option<String>, title: &str) {
+    if let Some(session) = state.ui_mut().visuals.as_mut() {
         session.app_id_hint = app_id;
         session.original_title = title.to_string();
     }
 }
 
-pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_request_visuals(move || {
@@ -952,9 +715,10 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             open_visuals_panel(&ui, &ui_state);
         }
     });
+    let art = ui.global::<ArtBridge>();
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_back_to_options(move || {
+    art.on_back_to_options(move || {
         if let Some(ui) = ui_weak.upgrade() {
             back_to_options(&ui, &ui_state);
         }
@@ -968,19 +732,20 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     });
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_save_visuals(move || save_visuals(&ui_weak, &ui_state));
+    art.on_save(move || save_visuals(&ui_weak, &ui_state));
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_search_art(move || {
+    art.on_search(move || {
         if let Some(ui) = ui_weak.upgrade() {
-            start_art_search(&ui, &ui_state, ui.get_art_query().to_string());
+            let q = ui.global::<ArtBridge>().get_query().to_string();
+            start_art_search(&ui, &ui_state, q);
         }
     });
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_pick_art_tab(move |tab| {
+    art.on_pick_tab(move |tab| {
         if let Some(ui) = ui_weak.upgrade() {
             handle_pick_art_tab(&ui, &ui_state, tab);
         }
@@ -988,7 +753,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_pick_art_source(move |src| {
+    art.on_pick_source(move |src| {
         if let Some(ui) = ui_weak.upgrade() {
             handle_pick_art_source(&ui, &ui_state, src);
         }
@@ -996,7 +761,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_pick_art_mode(move |mode_code| {
+    art.on_pick_mode(move |mode_code| {
         if let Some(ui) = ui_weak.upgrade() {
             handle_pick_art_mode(&ui, &ui_state, mode_code);
         }
@@ -1004,7 +769,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_pick_art_item(move |index| {
+    art.on_pick_item(move |index| {
         if let Some(ui) = ui_weak.upgrade() {
             handle_pick_art_item(&ui, &ui_state, index);
         }
@@ -1012,7 +777,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_pick_local_art(move || {
+    art.on_pick_local(move || {
         handle_pick_local_art(&ui_weak, &ui_state);
     });
 }

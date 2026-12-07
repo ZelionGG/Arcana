@@ -7,7 +7,7 @@ use arcana::paths;
 
 use crate::app_state::*;
 use crate::shelf::publish;
-use crate::MainWindow;
+use crate::{AppMode, MainWindow, NoticeKind, SettingsBridge};
 
 fn latest_row(variant: usize) -> Option<arcana::proton_manager::ReleaseRow> {
     let variant = arcana::proton_manager::variants().get(variant)?;
@@ -39,31 +39,19 @@ fn show_proton_progress(ui: &slint::Weak<MainWindow>, event: arcana::proton_mana
         let Some(window) = ui.upgrade() else {
             return;
         };
-        match event {
-            arcana::proton_manager::InstallEvent::Download { received, total } => {
-                window.set_proton_phase(1);
-                if let Some(total) = total.filter(|total| *total > 0) {
-                    let fraction = (received as f32 / total as f32).clamp(0.0, 1.0);
-                    window.set_proton_known(true);
-                    window.set_proton_progress(fraction);
-                    window.set_proton_amount(format!("{}%", (fraction * 100.0) as u32).into());
-                } else {
-                    window.set_proton_known(false);
-                    window.set_proton_amount(crate::settings::format_bytes(received).into());
-                }
-            }
-            arcana::proton_manager::InstallEvent::Extract => {
-                window.set_proton_phase(2);
-                window.set_proton_known(true);
-                window.set_proton_progress(1.0);
-            }
+        let view = crate::fetch::TransferView::from_install_event(event);
+        window.global::<SettingsBridge>().set_proton_phase(view.phase);
+        window.global::<SettingsBridge>().set_proton_known(view.known);
+        window.global::<SettingsBridge>().set_proton_progress(view.progress);
+        if !view.amount.is_empty() {
+            window.global::<SettingsBridge>().set_proton_amount(view.amount.into());
         }
     });
 }
 
 pub(crate) fn request_proton_list(
     ui: slint::Weak<MainWindow>,
-    state: Arc<Mutex<AppState>>,
+    shared: Arc<Mutex<SharedState>>,
     variant: usize,
 ) {
     std::thread::spawn(move || {
@@ -77,11 +65,11 @@ pub(crate) fn request_proton_list(
             };
             let mut rows = match result {
                 Ok(rows) => {
-                    ui.set_proton_status(slint::SharedString::new());
+                    ui.global::<SettingsBridge>().set_proton_status(slint::SharedString::new());
                     rows
                 }
                 Err(error) => {
-                    ui.set_proton_status(error.into());
+                    ui.global::<SettingsBridge>().set_proton_status(error.into());
                     Vec::new()
                 }
             };
@@ -89,34 +77,27 @@ pub(crate) fn request_proton_list(
                 rows.insert(0, latest);
             }
             let labels = proton_labels(&rows);
-            state.lock().expect("library").proton_rows = rows;
-            ui.set_proton_names(string_model(&labels));
+            with_app_state(&shared, |state| {
+                state.ui_mut().proton_rows = rows;
+            });
+            ui.global::<SettingsBridge>().set_proton_names(string_model(&labels));
         });
     });
 }
 
-pub(crate) fn reload_protons(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn reload_protons(ui: &MainWindow, state: &AppState) {
     let system = arcana::proton::system_proton();
     let dirs = arcana::proton::compatibility_dirs();
     let protons = arcana::proton::list_proton_names(&dirs, system.as_deref());
-    state.lock().expect("library").protons = protons.clone();
+    state.shared().protons = protons.clone();
     ui.set_protons(string_model(&protons));
 }
 
-pub(crate) fn install_proton(
-    ui: &slint::Weak<MainWindow>,
-    state: &Arc<Mutex<AppState>>,
-    index: i32,
-) {
+pub(crate) fn install_proton(ui: &slint::Weak<MainWindow>, state: &AppState, index: i32) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let row = state
-        .lock()
-        .expect("library")
-        .proton_rows
-        .get(index.max(0) as usize)
-        .cloned();
+    let row = state.ui().proton_rows.get(index.max(0) as usize).cloned();
     let Some(row) = row else {
         return;
     };
@@ -124,17 +105,17 @@ pub(crate) fn install_proton(
         return;
     }
     let cancel = arcana::proton_manager::cancel_flag();
-    state.lock().expect("library").proton_cancel = Some(cancel.clone());
-    window.set_proton_busy(true);
-    window.set_proton_phase(1);
-    window.set_proton_known(false);
-    window.set_proton_progress(0.0);
-    window.set_proton_amount(slint::SharedString::new());
-    window.set_proton_status(slint::SharedString::new());
-    let variant = window.get_proton_variant().max(0) as usize;
+    state.shared().proton_cancel = Some(cancel.clone());
+    window.global::<SettingsBridge>().set_proton_busy(true);
+    window.global::<SettingsBridge>().set_proton_phase(1);
+    window.global::<SettingsBridge>().set_proton_known(false);
+    window.global::<SettingsBridge>().set_proton_progress(0.0);
+    window.global::<SettingsBridge>().set_proton_amount(slint::SharedString::new());
+    window.global::<SettingsBridge>().set_proton_status(slint::SharedString::new());
+    let variant = window.global::<SettingsBridge>().get_proton_variant().max(0) as usize;
     let ui_done = ui.clone();
     let ui_progress = ui.clone();
-    let state = state.clone();
+    let shared = state.shared.clone();
     std::thread::spawn(move || {
         let result = if row.url.is_empty() {
             arcana::proton_manager::ensure_alias(&row.name, true, &cancel, |event| {
@@ -154,55 +135,48 @@ pub(crate) fn install_proton(
             let Some(window) = ui_done.upgrade() else {
                 return;
             };
-            window.set_proton_busy(false);
-            window.set_proton_phase(0);
-            state.lock().expect("library").proton_cancel = None;
+            window.global::<SettingsBridge>().set_proton_busy(false);
+            window.global::<SettingsBridge>().set_proton_phase(0);
+            shared.lock().expect("shared state").proton_cancel = None;
             if let Err(error) = &result {
-                window.set_proton_status(error.into());
+                window.global::<SettingsBridge>().set_proton_status(error.into());
             }
-            reload_protons(&window, &state);
-            request_proton_list(window.as_weak(), state.clone(), variant);
+            with_app_state(&shared, |state| {
+                reload_protons(&window, state);
+            });
+            request_proton_list(window.as_weak(), shared.clone(), variant);
         });
     });
 }
 
-pub(crate) fn remove_proton(
-    ui: &slint::Weak<MainWindow>,
-    state: &Arc<Mutex<AppState>>,
-    index: i32,
-) {
+pub(crate) fn remove_proton(ui: &slint::Weak<MainWindow>, state: &AppState, index: i32) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let row = state
-        .lock()
-        .expect("library")
-        .proton_rows
-        .get(index.max(0) as usize)
-        .cloned();
+    let row = state.ui().proton_rows.get(index.max(0) as usize).cloned();
     let Some(row) = row else {
         return;
     };
     let (default_proton, games) = {
-        let app = state.lock().expect("library");
+        let app = state.shared();
         (
             app.settings.default_proton.clone(),
             app.library.games.clone(),
         )
     };
     if arcana::proton_manager::refuse_delete(&row.name, &default_proton, &games).is_some() {
-        window.set_notice(NOTICE_PROTON_KEPT);
+        window.set_notice(NoticeKind::ProtonKept);
         return;
     }
     if let Err(error) = arcana::proton_manager::delete_installed(&row.name, &row.tag) {
-        window.set_proton_status(error.into());
+        window.global::<SettingsBridge>().set_proton_status(error.into());
         return;
     }
     reload_protons(&window, state);
     request_proton_list(
         window.as_weak(),
-        state.clone(),
-        window.get_proton_variant().max(0) as usize,
+        state.shared.clone(),
+        window.global::<SettingsBridge>().get_proton_variant().max(0) as usize,
     );
 }
 
@@ -218,15 +192,15 @@ pub(crate) fn backup_library(ui: &slint::Weak<MainWindow>) {
         return;
     };
     match arcana::backup::write_backup(&dest) {
-        Ok(()) => window.set_notice(0),
+        Ok(()) => window.set_notice(NoticeKind::None),
         Err(error) => {
             eprintln!("{error}");
-            window.set_notice(NOTICE_BACKUP);
+            window.set_notice(NoticeKind::Backup);
         }
     }
 }
 
-pub(crate) fn restore_library(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn restore_library(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(window) = ui.upgrade() else {
         return;
     };
@@ -238,7 +212,7 @@ pub(crate) fn restore_library(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<Ap
     };
     if let Err(error) = arcana::backup::restore_backup(&file) {
         eprintln!("{error}");
-        window.set_notice(NOTICE_RESTORE);
+        window.set_notice(NoticeKind::Restore);
         return;
     }
     let settings = import::load_settings(&paths::settings_path());
@@ -246,67 +220,72 @@ pub(crate) fn restore_library(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<Ap
         Ok((_, library)) => library,
         Err(error) => {
             eprintln!("{error}");
-            window.set_notice(NOTICE_RESTORE);
+            window.set_notice(NoticeKind::Restore);
             return;
         }
     };
     let ids: Vec<String> = library.games.iter().map(|game| game.id.clone()).collect();
     {
-        let mut app = state.lock().expect("library");
-        app.library = library;
-        app.settings = settings.clone();
-        app.selected = 0;
-        app.filter = arcana::model::LibraryFilter::All;
+        let mut shared = state.shared();
+        shared.library = library;
+        shared.settings = settings.clone();
+    }
+    {
+        let mut ui_st = state.ui_mut();
+        ui_st.selected = 0;
+        ui_st.filter = arcana::model::LibraryFilter::All;
     }
     for id in &ids {
         crate::stage::invalidate_game_caches(id, &[]);
     }
-    crate::play::set_gamepad(settings.gamepad_navigation);
+    crate::gamepad::set_gamepad(settings.gamepad_navigation);
     let _ = import::sync_autostart(&settings);
     crate::tray::apply(&window, state);
     reload_protons(&window, state);
-    window.set_mode(MODE_SHELF);
+    window.set_mode(AppMode::Shelf);
     publish(&window, state);
     crate::stage::spawn_wallpapers(ui.clone(), state.clone());
 }
 
-pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
+    let sb = ui.global::<SettingsBridge>();
     let ui_weak = ui.as_weak();
-    let ui_state = state.clone();
-    ui.on_open_proton_manager(move || {
+    let shared = state.shared.clone();
+    sb.on_open_proton_manager(move || {
         if let Some(ui) = ui_weak.upgrade() {
-            ui.set_proton_open(true);
-            ui.set_proton_variant(0);
-            request_proton_list(ui_weak.clone(), ui_state.clone(), 0);
+            let sb = ui.global::<SettingsBridge>();
+            sb.set_proton_open(true);
+            sb.set_proton_variant(0);
+            request_proton_list(ui_weak.clone(), shared.clone(), 0);
         }
     });
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_close_proton_manager(move || {
-        if let Some(flag) = ui_state.lock().expect("library").proton_cancel.take() {
+    sb.on_close_proton_manager(move || {
+        if let Some(flag) = ui_state.shared().proton_cancel.take() {
             flag.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         if let Some(ui) = ui_weak.upgrade() {
-            ui.set_proton_open(false);
+            ui.global::<SettingsBridge>().set_proton_open(false);
         }
     });
     let ui_weak = ui.as_weak();
-    let ui_state = state.clone();
-    ui.on_pick_proton_variant(move |index| {
+    let shared = state.shared.clone();
+    sb.on_pick_proton_variant(move |index| {
         if let Some(ui) = ui_weak.upgrade() {
-            ui.set_proton_variant(index);
-            request_proton_list(ui.as_weak(), ui_state.clone(), index.max(0) as usize);
+            ui.global::<SettingsBridge>().set_proton_variant(index);
+            request_proton_list(ui.as_weak(), shared.clone(), index.max(0) as usize);
         }
     });
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_install_proton(move |index| install_proton(&ui_weak, &ui_state, index));
+    sb.on_install_proton(move |index| install_proton(&ui_weak, &ui_state, index));
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_remove_proton(move |index| remove_proton(&ui_weak, &ui_state, index));
+    sb.on_remove_proton(move |index| remove_proton(&ui_weak, &ui_state, index));
     let ui_weak = ui.as_weak();
-    ui.on_backup_library(move || backup_library(&ui_weak));
+    sb.on_backup_library(move || backup_library(&ui_weak));
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_restore_library(move || restore_library(&ui_weak, &ui_state));
+    sb.on_restore_library(move || restore_library(&ui_weak, &ui_state));
 }

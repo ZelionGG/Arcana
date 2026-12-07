@@ -1,9 +1,8 @@
-use std::cell::RefCell;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use arcana::import::{save_library, save_settings};
 use arcana::model::{format_last_played, format_session, format_total, shot_row, Game, GameKind};
@@ -14,17 +13,21 @@ use arcana::wallpaper::{
 
 use crate::app_state::*;
 use crate::preview::PreviewPlayer;
-use crate::shelf::{card_from, publish};
+use crate::shelf::{publish, refresh_card_running};
 use crate::stage_cache::{
     build_cached_detail, cached_cover_with_accent, clear_covers, decode_detail_assets,
     detail_lru_contains, detail_lru_get, detail_lru_put, fingerprint_of, forget_details_for,
     keep_detail_bucket, load_image,
 };
-use crate::MainWindow;
+use crate::{AppMode, MainWindow};
 
 pub(crate) use crate::stage_cache::{
     cached_cover, invalidate_game_caches, preload_covers, raw_to_slint_image, remember_cover,
 };
+
+pub(crate) fn clear_shown_hero() {
+    with_ui_caches(|c| c.shown_hero_key = None);
+}
 
 pub(crate) fn cover_edge_for_scale(scale: f32) -> u32 {
     ((140.0 * scale.clamp(1.0, 2.5)).round() as u32).clamp(140, 350)
@@ -61,9 +64,9 @@ pub(crate) fn window_viewport_bucket(ui: &MainWindow) -> (u32, u32, u32) {
     quantize_viewport(sz.width, sz.height, ui.window().scale_factor())
 }
 
-pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppState>>) {
+pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: AppState) {
     let (pending, lang, settings, scale) = {
-        let app = state.lock().expect("library");
+        let app = state.shared();
         let settings = app.settings.clone();
         let scale = app.loader.scale();
         let key_sig = settings.steamgriddb_api_key.trim().to_string();
@@ -93,6 +96,7 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<App
     if pending.is_empty() {
         return;
     }
+    let shared = state.shared.clone();
     let artwork = paths::artwork_dir();
     let steam_cache = paths::steam_library_cache_dir();
     let target_edge = cover_edge_for_scale(scale);
@@ -114,8 +118,8 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<App
                         (s.to_string(), SendPixelBuf::from_raw(px), acc)
                     })
                 });
-            let (did_change, was_loading, refresh_selected) = {
-                let mut app = state.lock().expect("library");
+            let (did_change, was_loading) = {
+                let mut app = shared.lock().expect("shared state");
                 if had_art_req {
                     app.attempted_auto.insert((
                         id.clone(),
@@ -128,13 +132,12 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<App
                 if changed {
                     let _ = save_library(&app.library_path, &app.library);
                 }
-                let is_sel = selected_id(&app).as_deref() == Some(id.as_str());
-                (changed, was_loading, changed && is_sel)
+                (changed, was_loading)
             };
             if !did_change && !was_loading {
                 continue;
             }
-            let state = state.clone();
+            let shared_cb = shared.clone();
             let ui = ui.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = ui.upgrade() else {
@@ -143,40 +146,20 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: Arc<Mutex<App
                 if did_change {
                     forget_details_for(&id);
                 }
-                let previewing = matches!(window.get_mode(), MODE_ADD | MODE_VISUALS);
+                let previewing = matches!(window.get_mode(), AppMode::Add | AppMode::Visuals);
                 if let Some((tile_path, send_buf, acc)) = decoded_tile {
                     remember_cover(tile_path, send_buf.into_image(), acc);
                 }
-                if !previewing && (did_change || was_loading) {
-                    let scale = window.window().scale_factor();
-                    let row_target = {
-                        let app = state.lock().expect("library");
-                        app.visible_ids
-                            .iter()
-                            .position(|vid| vid == &id)
-                            .and_then(|row| {
-                                let running = app.live.contains_key(&id);
-                                let loading = app.loading_art.contains(&id);
-                                app.library.games.iter().find(|g| g.id == id).cloned().map(
-                                    |fresh| (row, row == app.selected, fresh, running, loading),
-                                )
-                            })
-                    };
-                    if let Some((row, row_is_sel, fresh_game, running, loading)) = row_target {
-                        let cards_model = window.get_cards();
-                        if row < cards_model.row_count() {
-                            cards_model
-                                .set_row_data(row, card_from(&fresh_game, running, loading, scale));
-                            if row_is_sel {
-                                window.invoke_sync_shown_card();
-                            }
-                        }
+                with_app_state(&shared_cb, |state| {
+                    if !previewing && (did_change || was_loading) {
+                        refresh_card_running(&window, state, &id);
                     }
-                }
-                if refresh_selected && !previewing {
-                    invalidate_game_caches(&id, &[]);
-                    sync_selection(&window, &state, false);
-                }
+                    let is_sel = selected_id(&state.ui()).as_deref() == Some(id.as_str());
+                    if did_change && is_sel && !previewing {
+                        invalidate_game_caches(&id, &[]);
+                        sync_selection(&window, state, false);
+                    }
+                });
             });
         }
     });
@@ -202,10 +185,6 @@ pub(crate) fn apply_play_accent(ui: &MainWindow, accent: Option<IconAccent>) {
     }
 }
 
-thread_local! {
-    static SHOWN_HERO_KEY: RefCell<Option<String>> = const { RefCell::new(None) };
-}
-
 pub(crate) fn set_hero_smooth(
     ui: &MainWindow,
     key: &str,
@@ -214,18 +193,15 @@ pub(crate) fn set_hero_smooth(
     has_hero: bool,
 ) {
     let effective_key = if has_hero { key } else { "" };
-    let first_time = SHOWN_HERO_KEY.with(|slot| {
-        let mut prev = slot.borrow_mut();
-        match prev.as_deref() {
-            None => {
-                *prev = Some(effective_key.to_string());
-                Some(true)
-            }
-            Some(old) if old == effective_key => None,
-            Some(_) => {
-                *prev = Some(effective_key.to_string());
-                Some(false)
-            }
+    let first_time = with_ui_caches(|c| match c.shown_hero_key.as_deref() {
+        None => {
+            c.shown_hero_key = Some(effective_key.to_string());
+            Some(true)
+        }
+        Some(old) if old == effective_key => None,
+        Some(_) => {
+            c.shown_hero_key = Some(effective_key.to_string());
+            Some(false)
         }
     });
     match first_time {
@@ -260,24 +236,29 @@ fn apply_cached_detail(ui: &MainWindow, detail: &CachedDetail) {
     );
 }
 
-fn sync_tick(ui: &MainWindow, state: &mut AppState) {
+fn sync_tick(ui: &MainWindow, state: &AppState) {
     let clock = local_clock();
     if ui.get_current_clock().as_str() != clock {
         ui.set_current_clock(clock.into());
     }
-    if let Some((_, armed_at)) = &state.confirm_stop_for {
-        if armed_at.elapsed() >= STOP_CONFIRM_WINDOW {
-            state.confirm_stop_for = None;
-            ui.set_confirm_stop(false);
+    let id = {
+        let mut ui_st = state.ui_mut();
+        if let Some((_, armed_at)) = &ui_st.confirm_stop_for {
+            if armed_at.elapsed() >= STOP_CONFIRM_WINDOW {
+                ui_st.confirm_stop_for = None;
+                ui.set_confirm_stop(false);
+            }
         }
-    }
-    let Some(id) = state.visible_ids.get(state.selected) else {
+        let Some(id) = selected_id(&ui_st) else {
+            return;
+        };
+        id
+    };
+    let shared = state.shared();
+    let Some(session) = shared.live.get(&id) else {
         return;
     };
-    let Some(session) = state.live.get(id) else {
-        return;
-    };
-    let Some(game) = state.library.games.iter().find(|game| &game.id == id) else {
+    let Some(game) = shared.library.games.iter().find(|game| game.id == id) else {
         return;
     };
     let live_secs = session.started.elapsed().as_secs();
@@ -286,34 +267,41 @@ fn sync_tick(ui: &MainWindow, state: &mut AppState) {
 }
 
 pub(crate) fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game> {
-    let Some(id) = state.visible_ids.get(state.selected) else {
-        ui.set_current_title(SharedString::new());
-        ui.set_current_locked(false);
-        ui.set_current_steam(false);
-        ui.set_current_native(false);
-        ui.set_current_running(false);
-        ui.set_current_favorite(false);
-        ui.set_confirm_stop(false);
-        apply_play_accent(ui, None);
-        ui.set_current_session("—".into());
-        ui.set_current_total("0 s".into());
-        ui.set_current_last_played("—".into());
-        ui.set_current_release_year(SharedString::new());
-        ui.set_current_genres(string_model(&[]));
-        return None;
+    let (id, confirming_for) = {
+        let ui_st = state.ui();
+        let Some(id) = selected_id(&ui_st) else {
+            ui.set_current_title(SharedString::new());
+            ui.set_current_locked(false);
+            ui.set_current_steam(false);
+            ui.set_current_native(false);
+            ui.set_current_running(false);
+            ui.set_current_favorite(false);
+            ui.set_confirm_stop(false);
+            apply_play_accent(ui, None);
+            ui.set_current_session("—".into());
+            ui.set_current_total("0 s".into());
+            ui.set_current_last_played("—".into());
+            ui.set_current_release_year(SharedString::new());
+            ui.set_current_genres(string_model(&[]));
+            return None;
+        };
+        (id, ui_st.confirm_stop_for.clone())
     };
-    let game = state
-        .library
-        .games
-        .iter()
-        .find(|game| &game.id == id)?
-        .clone();
-    let live = state
-        .live
-        .get(&game.id)
-        .map(|session| session.started.elapsed().as_secs());
-    let confirming = state
-        .confirm_stop_for
+    let (game, live, lang) = {
+        let shared = state.shared();
+        let game = shared
+            .library
+            .games
+            .iter()
+            .find(|game| game.id == id)?
+            .clone();
+        let live = shared
+            .live
+            .get(&game.id)
+            .map(|session| session.started.elapsed().as_secs());
+        (game, live, shared.lang)
+    };
+    let confirming = confirming_for
         .as_ref()
         .map(|(cid, at)| cid == &game.id && at.elapsed() < STOP_CONFIRM_WINDOW)
         .unwrap_or(false);
@@ -336,25 +324,24 @@ pub(crate) fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game
     apply_play_accent(ui, accent);
     ui.set_current_session(format_session(session_seconds, live.is_some()).into());
     ui.set_current_total(format_total(total).into());
-    ui.set_current_last_played(
-        format_last_played(&game.last_played, now_unix(), state.lang).into(),
-    );
+    ui.set_current_last_played(format_last_played(&game.last_played, now_unix(), lang).into());
     ui.set_current_release_year(game.release_year.clone().into());
     ui.set_current_genres(string_model(genres));
     Some(game)
 }
 
-pub(crate) fn sync_selection(ui: &MainWindow, state: &Arc<Mutex<AppState>>, coalesce: bool) {
-    let (selected_game, neighbors, loader) = {
-        let app = state.lock().expect("library");
-        let current = sync_detail_meta(ui, &app);
+pub(crate) fn sync_selection(ui: &MainWindow, state: &AppState, coalesce: bool) {
+    let current = sync_detail_meta(ui, state);
+    let (neighbors, loader) = {
+        let ui_st = state.ui();
+        let shared = state.shared();
         let mut near = Vec::new();
-        for idx in [app.selected.checked_add(1), app.selected.checked_sub(1)]
+        for idx in [ui_st.selected.checked_add(1), ui_st.selected.checked_sub(1)]
             .into_iter()
             .flatten()
         {
-            if let Some(nid) = app.visible_ids.get(idx) {
-                if let Some(ng) = app.library.games.iter().find(|g| &g.id == nid) {
+            if let Some(nid) = ui_st.visible_ids.get(idx) {
+                if let Some(ng) = shared.library.games.iter().find(|g| &g.id == nid) {
                     let nfp = fingerprint_of(ng);
                     if !nfp.is_empty() && !near.contains(&nfp) {
                         near.push(nfp);
@@ -362,10 +349,10 @@ pub(crate) fn sync_selection(ui: &MainWindow, state: &Arc<Mutex<AppState>>, coal
                 }
             }
         }
-        (current, near, app.loader.clone())
+        (near, shared.loader.clone())
     };
 
-    let Some(game) = selected_game else {
+    let Some(game) = current else {
         loader.set_tasks(None, Vec::new());
         clear_shots(ui);
         ui.set_current_logo_pending(false);
@@ -409,7 +396,7 @@ pub(crate) fn sync_selection(ui: &MainWindow, state: &Arc<Mutex<AppState>>, coal
     }
 
     let same_banner_on_stage = !fp.banner.is_empty()
-        && SHOWN_HERO_KEY.with(|slot| slot.borrow().as_deref() == Some(fp.banner.as_str()));
+        && with_ui_caches(|c| c.shown_hero_key.as_deref() == Some(fp.banner.as_str()));
     if !same_banner_on_stage {
         ui.set_current_logo_pending(!fp.logo.is_empty());
         ui.set_current_has_logo(false);
@@ -422,7 +409,7 @@ pub(crate) fn sync_selection(ui: &MainWindow, state: &Arc<Mutex<AppState>>, coal
 
 pub(crate) fn spawn_detail_loader(
     ui: slint::Weak<MainWindow>,
-    state: Arc<Mutex<AppState>>,
+    shared: Arc<Mutex<SharedState>>,
     loader: Arc<DetailLoader>,
 ) {
     std::thread::spawn(move || loop {
@@ -463,7 +450,7 @@ pub(crate) fn spawn_detail_loader(
                     continue;
                 }
                 let ui_handle = ui.clone();
-                let state_handle = state.clone();
+                let shared_handle = shared.clone();
                 let loader_handle = loader.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     let cached = build_cached_detail(decoded);
@@ -472,12 +459,14 @@ pub(crate) fn spawn_detail_loader(
                     let Some(window) = ui_handle.upgrade() else {
                         return;
                     };
-                    let still_selected = loader_handle.generation.load(Ordering::SeqCst) == gen_id
-                        || selected_id(&state_handle.lock().expect("library")).as_deref()
-                            == Some(id.as_str());
-                    if still_selected {
-                        apply_cached_detail(&window, &cached);
-                    }
+                    with_app_state(&shared_handle, |state| {
+                        let still_selected = loader_handle.generation.load(Ordering::SeqCst)
+                            == gen_id
+                            || selected_id(&state.ui()).as_deref() == Some(id.as_str());
+                        if still_selected {
+                            apply_cached_detail(&window, &cached);
+                        }
+                    });
                 });
             }
             Err(prefetch_fp) => {
@@ -487,22 +476,29 @@ pub(crate) fn spawn_detail_loader(
                     continue;
                 };
                 let ui_handle = ui.clone();
-                let state_handle = state.clone();
+                let shared_handle = shared.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     let cached = build_cached_detail(decoded);
                     let fp = cached.fp.clone();
                     detail_lru_put(cached.clone());
                     if let Some(window) = ui_handle.upgrade() {
-                        let current_matches = {
-                            let app = state_handle.lock().expect("library");
-                            selected_id(&app)
-                                .and_then(|id| app.library.games.iter().find(|g| g.id == id))
-                                .map(|g| fingerprint_of(g) == fp)
-                                .unwrap_or(false)
-                        };
-                        if current_matches {
-                            apply_cached_detail(&window, &cached);
-                        }
+                        with_app_state(&shared_handle, |state| {
+                            let current_matches = selected_id(&state.ui())
+                                .and_then(|id| {
+                                    state
+                                        .shared()
+                                        .library
+                                        .games
+                                        .iter()
+                                        .find(|g| g.id == id)
+                                        .map(fingerprint_of)
+                                })
+                                .map(|cur| cur == fp)
+                                .unwrap_or(false);
+                            if current_matches {
+                                apply_cached_detail(&window, &cached);
+                            }
+                        });
                     }
                 });
             }
@@ -519,14 +515,7 @@ fn clear_shots(ui: &MainWindow) {
     publish_shots(ui, Vec::new(), Vec::new());
 }
 
-pub(crate) fn clear_shown_hero() {
-    SHOWN_HERO_KEY.with(|slot| *slot.borrow_mut() = None);
-}
-
-pub(crate) fn start_clock(
-    ui: slint::Weak<MainWindow>,
-    state: Arc<Mutex<AppState>>,
-) -> slint::Timer {
+pub(crate) fn start_clock(ui: slint::Weak<MainWindow>, state: AppState) -> slint::Timer {
     let timer_state = state;
     let timer_ui = ui;
     let timer = slint::Timer::default();
@@ -536,13 +525,18 @@ pub(crate) fn start_clock(
         Duration::from_secs(1),
         move || {
             if let Some(ui) = timer_ui.upgrade() {
-                let mut state = timer_state.lock().expect("library");
-                if steam_playtime.sync(&mut state.library) {
-                    let _ = save_library(&state.library_path, &state.library);
-                    sync_detail_meta(&ui, &state);
+                let synced = {
+                    let mut shared = timer_state.shared();
+                    let changed = steam_playtime.sync(&mut shared.library);
+                    if changed {
+                        let _ = save_library(&shared.library_path, &shared.library);
+                    }
+                    changed
+                };
+                if synced {
+                    sync_detail_meta(&ui, &timer_state);
                 }
-                sync_tick(&ui, &mut state);
-                drop(state);
+                sync_tick(&ui, &timer_state);
                 crate::hidden_lock::tick_relock(&ui, &timer_state);
             }
         },
@@ -550,8 +544,8 @@ pub(crate) fn start_clock(
     timer
 }
 
-fn remember_preview_quality(state: &Arc<Mutex<AppState>>, quality: i32) {
-    let mut app = state.lock().expect("library");
+fn remember_preview_quality(state: &AppState, quality: i32) {
+    let mut app = state.shared();
     if app.settings.preview_quality == quality {
         return;
     }
@@ -565,8 +559,8 @@ fn clear_preview_quality(ui: &MainWindow) {
     ui.set_preview_quality_label("".into());
 }
 
-fn remember_preview_sound(state: &Arc<Mutex<AppState>>, volume: f32, muted: bool) {
-    let mut app = state.lock().expect("library");
+fn remember_preview_sound(state: &AppState, volume: f32, muted: bool) {
+    let mut app = state.shared();
     if (app.settings.preview_volume - volume).abs() < 0.001 && app.settings.preview_muted == muted {
         return;
     }
@@ -581,15 +575,15 @@ fn preview_player() -> &'static PreviewPlayer {
     PLAYER.get_or_init(PreviewPlayer::new)
 }
 
-pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>, loader: Arc<DetailLoader>) {
+pub(crate) fn attach(ui: &MainWindow, state: &AppState, loader: Arc<DetailLoader>) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_open_shot(move |index| {
+        let Some(id) = selected_id(&ui_state.ui()) else {
+            return;
+        };
         let slot = {
-            let app = ui_state.lock().expect("library");
-            let Some(id) = selected_id(&app) else {
-                return;
-            };
+            let app = ui_state.shared();
             app.library
                 .games
                 .iter()
@@ -623,13 +617,14 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>, loader: Arc<
         ui.set_preview_video(false);
         clear_preview_quality(&ui);
         ui.set_preview_shot(image.clone());
-        ui.set_mode(MODE_SHOTS);
+        ui.set_mode(AppMode::Shots);
         if !is_video {
             return;
         }
         let Some(url) = ({
-            let app = ui_state.lock().expect("library");
-            selected_id(&app).and_then(|id| {
+            let id = selected_id(&ui_state.ui());
+            let app = ui_state.shared();
+            id.and_then(|id| {
                 app.library
                     .games
                     .iter()
@@ -767,12 +762,12 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>, loader: Arc<
         keep_detail_bucket((bw, bh));
         if scale_changed {
             clear_covers();
-            if !matches!(ui.get_mode(), MODE_ADD | MODE_VISUALS) {
+            if !matches!(ui.get_mode(), AppMode::Add | AppMode::Visuals) {
                 publish(&ui, &ui_state);
                 return;
             }
         }
-        if !matches!(ui.get_mode(), MODE_ADD | MODE_VISUALS) {
+        if !matches!(ui.get_mode(), AppMode::Add | AppMode::Visuals) {
             sync_selection(&ui, &ui_state, true);
         }
     });

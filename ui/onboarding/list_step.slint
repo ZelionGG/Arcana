@@ -1,0 +1,244 @@
+import { ScrollView } from "std-widgets.slint";
+import { CheckBoxMark, ChoiceRow, ListSearch, ModeCard, OnboardingChoice } from "widgets.slint";
+
+export component ChoiceListCard inherits Rectangle {
+    in property <int> total-count: 0;
+    in property <int> selected-count: 0;
+    in-out property <string> query: "";
+    in property <bool> filtering: false;
+    in property <bool> shown-all: false;
+    in property <[OnboardingChoice]> items;
+    in property <length> scroll-max: 240px;
+
+    callback edit-query(string);
+    callback search-focus-changed(bool);
+    callback search-escape();
+    callback toggle-all();
+    callback toggle-item(int);
+
+    background: #19191bcc;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: #ffffff14;
+    clip: true;
+
+    VerticalLayout {
+        if root.total-count > 8: ListSearch {
+            text <=> root.query;
+            edited(value) => { root.edit-query(value); }
+            focus-changed(focused) => { root.search-focus-changed(focused); }
+            escape-pressed => { root.search-escape(); }
+        }
+
+        Rectangle {
+            height: 44px;
+            background: #ffffff06;
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 12px;
+                alignment: space-between;
+                cross-axis-alignment: center;
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    cross-axis-alignment: center;
+                    CheckBoxMark {
+                        checked: root.shown-all;
+                    }
+                    Text {
+                        text: root.filtering ? @tr("Select shown") : @tr("Select all");
+                        color: #efe9de;
+                        font-size: 14px;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    text: root.selected-count + " / " + root.total-count;
+                    color: #9c968d;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                }
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.toggle-all(); }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: #ffffff12;
+        }
+
+        ScrollView {
+            height: min(root.scroll-max, max(44px, root.items.length * 44px));
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+            VerticalLayout {
+                alignment: start;
+                if root.items.length == 0 && root.total-count > 0: Text {
+                    height: 44px;
+                    text: @tr("No games match");
+                    color: #9c968d;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                for item in root.items: ChoiceRow {
+                    title: item.title;
+                    detail: item.detail;
+                    checked: item.checked;
+                    toggled => { root.toggle-item(item.source-index); }
+                }
+            }
+        }
+    }
+}
+
+export component FaugusStep inherits VerticalLayout {
+    in property <length> heading-size;
+    in property <length> subtitle-size;
+    in property <length> card-width;
+    in property <length> scroll-max;
+    in property <int> faugus-count: 0;
+    in property <int> faugus-selected-count: 0;
+    in property <int> faugus-mode: 0;
+    in-out property <string> faugus-query: "";
+    in property <bool> faugus-filtering: false;
+    in property <bool> faugus-shown-all: false;
+    in property <[OnboardingChoice]> faugus-items;
+
+    callback pick-faugus-mode(int);
+    callback edit-faugus-query(string);
+    callback toggle-faugus-all();
+    callback toggle-faugus-item(int);
+    callback search-focus-changed(bool);
+    callback search-escape();
+
+    spacing: 22px;
+
+    VerticalLayout {
+        spacing: 6px;
+        Text {
+            text: @tr("Faugus library found");
+            color: #efe9de;
+            font-size: root.heading-size;
+            font-weight: 500;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.faugus-count == 1
+                ? @tr("1 game detected in your Faugus installation.")
+                : @tr("{} games detected in your Faugus installation.", root.faugus-count);
+            color: #9c968d;
+            font-size: root.subtitle-size;
+            horizontal-alignment: center;
+        }
+    }
+
+    Rectangle {
+        height: 148px;
+
+        HorizontalLayout {
+            x: round((parent.width - self.width) / 2px) * 1px;
+            width: root.card-width * 3 + 28px;
+            spacing: 14px;
+
+            ModeCard {
+                card-width: root.card-width;
+                title: @tr("Migrate all");
+                subtitle: @tr("Bring over all your games, prefixes, and settings. Faugus stays untouched.");
+                selected: root.faugus-mode == 0;
+                clicked => { root.pick-faugus-mode(0); }
+            }
+
+            ModeCard {
+                card-width: root.card-width;
+                title: @tr("Select what to migrate");
+                subtitle: @tr("Pick only the games you want to copy into Arcana.");
+                selected: root.faugus-mode == 1;
+                clicked => { root.pick-faugus-mode(1); }
+            }
+
+            ModeCard {
+                card-width: root.card-width;
+                title: @tr("Start fresh");
+                subtitle: @tr("Leave Faugus untouched and start without migrating.");
+                selected: root.faugus-mode == 2;
+                clicked => { root.pick-faugus-mode(2); }
+            }
+        }
+    }
+
+    if root.faugus-mode == 1: ChoiceListCard {
+        total-count: root.faugus-count;
+        selected-count: root.faugus-selected-count;
+        query <=> root.faugus-query;
+        filtering: root.faugus-filtering;
+        shown-all: root.faugus-shown-all;
+        items: root.faugus-items;
+        scroll-max: root.scroll-max;
+        edit-query(v) => { root.edit-faugus-query(v); }
+        search-focus-changed(f) => { root.search-focus-changed(f); }
+        search-escape => { root.search-escape(); }
+        toggle-all => { root.toggle-faugus-all(); }
+        toggle-item(i) => { root.toggle-faugus-item(i); }
+    }
+}
+
+export component SteamStep inherits VerticalLayout {
+    in property <length> heading-size;
+    in property <length> subtitle-size;
+    in property <length> scroll-max;
+    in property <int> steam-count: 0;
+    in property <int> steam-selected-count: 0;
+    in-out property <string> steam-query: "";
+    in property <bool> steam-filtering: false;
+    in property <bool> steam-shown-all: false;
+    in property <[OnboardingChoice]> steam-items;
+
+    callback edit-steam-query(string);
+    callback toggle-steam-all();
+    callback toggle-steam-item(int);
+    callback search-focus-changed(bool);
+    callback search-escape();
+
+    spacing: 22px;
+
+    VerticalLayout {
+        spacing: 6px;
+        Text {
+            text: @tr("Steam games detected");
+            color: #efe9de;
+            font-size: root.heading-size;
+            font-weight: 500;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: @tr("Choose which installed Steam games to add to your Arcana shelf.");
+            color: #9c968d;
+            font-size: root.subtitle-size;
+            horizontal-alignment: center;
+        }
+    }
+
+    ChoiceListCard {
+        total-count: root.steam-count;
+        selected-count: root.steam-selected-count;
+        query <=> root.steam-query;
+        filtering: root.steam-filtering;
+        shown-all: root.steam-shown-all;
+        items: root.steam-items;
+        scroll-max: root.scroll-max;
+        edit-query(v) => { root.edit-steam-query(v); }
+        search-focus-changed(f) => { root.search-focus-changed(f); }
+        search-escape => { root.search-escape(); }
+        toggle-all => { root.toggle-steam-all(); }
+        toggle-item(i) => { root.toggle-steam-item(i); }
+    }
+}

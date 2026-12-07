@@ -1,6 +1,3 @@
-use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
-
 use arcana::model::{shot_row, Game};
 use arcana::wallpaper::{
     blur_hero_rgb, extract_icon_accent, load_cover_thumb_rgba_scaled, load_hero_rgb_for_viewport,
@@ -9,25 +6,20 @@ use arcana::wallpaper::{
 
 use crate::app_state::*;
 
-thread_local! {
-    static COVER_CACHE: RefCell<HashMap<String, CachedCoverEntry>> = RefCell::new(HashMap::new());
-    static DETAIL_LRU: RefCell<VecDeque<CachedDetail>> = RefCell::new(VecDeque::new());
-}
-
 pub(crate) fn forget_details_for(id: &str) {
-    DETAIL_LRU.with(|lru| {
-        lru.borrow_mut().retain(|item| item.fp.id != id);
+    with_ui_caches(|c| {
+        c.detail_lru.retain(|item| item.fp.id != id);
     });
 }
 
 pub(crate) fn keep_detail_bucket(bucket: (u32, u32)) {
-    DETAIL_LRU.with(|lru| {
-        lru.borrow_mut().retain(|item| item.bucket == bucket);
+    with_ui_caches(|c| {
+        c.detail_lru.retain(|item| item.bucket == bucket);
     });
 }
 
 pub(crate) fn clear_covers() {
-    COVER_CACHE.with(|cache| cache.borrow_mut().clear());
+    with_ui_caches(|c| c.cover_cache.clear());
 }
 
 pub(crate) fn load_image(path: &str) -> (slint::Image, bool) {
@@ -44,35 +36,29 @@ pub(crate) fn raw_to_slint_image(raw: RawPixels) -> slint::Image {
     SendPixelBuf::from_raw(raw).into_image()
 }
 
-pub(crate) type CachedCoverEntry = (slint::Image, bool, Option<IconAccent>);
-
 fn cached_entry_from_raw(raw: RawPixels) -> CachedCoverEntry {
     let accent = extract_icon_accent(&raw);
     (raw_to_slint_image(raw), true, accent)
 }
 
 pub(crate) fn invalidate_game_caches(game_id: &str, cover_paths: &[&str]) {
-    COVER_CACHE.with(|cache| {
-        let mut map = cache.borrow_mut();
+    with_ui_caches(|c| {
         for p in cover_paths {
             if !p.is_empty() {
-                map.remove(*p);
+                c.cover_cache.remove(*p);
             }
         }
+        c.detail_lru.retain(|item| item.fp.id != game_id);
+        c.shown_hero_key = None;
     });
-    DETAIL_LRU.with(|lru| {
-        lru.borrow_mut().retain(|item| item.fp.id != game_id);
-    });
-    crate::stage::clear_shown_hero();
 }
 
 pub(crate) fn preload_covers(games: &[Game], scale: f32) {
     let mut missing: Vec<String> = Vec::new();
-    COVER_CACHE.with(|cache| {
-        let map = cache.borrow();
+    with_ui_caches(|c| {
         for game in games {
             if !game.cover.is_empty()
-                && !map.contains_key(&game.cover)
+                && !c.cover_cache.contains_key(&game.cover)
                 && !missing.contains(&game.cover)
             {
                 missing.push(game.cover.clone());
@@ -110,8 +96,7 @@ pub(crate) fn preload_covers(games: &[Game], scale: f32) {
                 .flat_map(|h| h.join().unwrap_or_default())
                 .collect()
         });
-    COVER_CACHE.with(|cache| {
-        let mut map = cache.borrow_mut();
+    with_ui_caches(|c| {
         for (path, loaded) in decoded {
             let entry = if let Some((buf, acc)) = loaded {
                 (buf.into_image(), true, acc)
@@ -119,7 +104,7 @@ pub(crate) fn preload_covers(games: &[Game], scale: f32) {
                 let (img, ok) = load_image(&path);
                 (img, ok, None)
             };
-            map.insert(path, entry);
+            c.cover_cache.insert(path, entry);
         }
     });
 }
@@ -128,7 +113,7 @@ pub(crate) fn cached_cover_with_accent(path: &str, scale: f32) -> CachedCoverEnt
     if path.is_empty() {
         return (slint::Image::default(), false, None);
     }
-    if let Some(entry) = COVER_CACHE.with(|cache| cache.borrow().get(path).cloned()) {
+    if let Some(entry) = with_ui_caches(|c| c.cover_cache.get(path).cloned()) {
         return entry;
     }
     let target_edge = crate::stage::cover_edge_for_scale(scale);
@@ -138,8 +123,8 @@ pub(crate) fn cached_cover_with_accent(path: &str, scale: f32) -> CachedCoverEnt
             let (img, ok) = load_image(path);
             (img, ok, None)
         });
-    COVER_CACHE.with(|cache| {
-        cache.borrow_mut().insert(path.to_string(), entry.clone());
+    with_ui_caches(|c| {
+        c.cover_cache.insert(path.to_string(), entry.clone());
     });
     entry
 }
@@ -150,35 +135,34 @@ pub(crate) fn cached_cover(path: &str, scale: f32) -> (slint::Image, bool) {
 }
 
 pub(crate) fn detail_lru_get(fp: &AssetFingerprint, bucket: (u32, u32)) -> Option<CachedDetail> {
-    DETAIL_LRU.with(|lru| {
-        let mut list = lru.borrow_mut();
-        let pos = list
+    with_ui_caches(|c| {
+        let pos = c
+            .detail_lru
             .iter()
             .position(|item| &item.fp == fp && item.bucket == bucket)?;
-        let item = list.remove(pos)?;
-        list.push_back(item.clone());
+        let item = c.detail_lru.remove(pos)?;
+        c.detail_lru.push_back(item.clone());
         Some(item)
     })
 }
 
 pub(crate) fn detail_lru_contains(fp: &AssetFingerprint, bucket: (u32, u32)) -> bool {
-    DETAIL_LRU.with(|lru| {
-        lru.borrow()
+    with_ui_caches(|c| {
+        c.detail_lru
             .iter()
             .any(|item| &item.fp == fp && item.bucket == bucket)
     })
 }
 
 pub(crate) fn detail_lru_put(entry: CachedDetail) {
-    DETAIL_LRU.with(|lru| {
-        let mut list = lru.borrow_mut();
-        if let Some(pos) = list.iter().position(|item| item.fp.id == entry.fp.id) {
-            list.remove(pos);
+    with_ui_caches(|c| {
+        if let Some(pos) = c.detail_lru.iter().position(|item| item.fp.id == entry.fp.id) {
+            c.detail_lru.remove(pos);
         }
-        if list.len() >= DETAIL_CACHE_LIMIT {
-            list.pop_front();
+        if c.detail_lru.len() >= DETAIL_CACHE_LIMIT {
+            c.detail_lru.pop_front();
         }
-        list.push_back(entry);
+        c.detail_lru.push_back(entry);
     });
 }
 
@@ -273,7 +257,7 @@ pub(crate) fn build_cached_detail(decoded: DecodedDetail) -> CachedDetail {
 }
 
 pub(crate) fn remember_cover(path: String, image: slint::Image, accent: Option<IconAccent>) {
-    COVER_CACHE.with(|cache| {
-        cache.borrow_mut().insert(path, (image, true, accent));
+    with_ui_caches(|c| {
+        c.cover_cache.insert(path, (image, true, accent));
     });
 }

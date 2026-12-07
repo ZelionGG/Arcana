@@ -1,0 +1,437 @@
+import { WarnMark } from "chrome.slint";
+import { AppMode, GameCard } from "types.slint";
+
+export component CardFace inherits Rectangle {
+    in property <GameCard> card;
+    in property <length> radius: 14px;
+
+    property <string> heart-id: "";
+    property <bool> heart-was: false;
+    property <bool> heart-live: false;
+    property <float> heart-fade: 0;
+    property <float> heart-alpha: root.heart-live ? root.heart-fade : (root.card.favorite ? 1 : 0);
+    changed card => {
+        if (root.card.id != root.heart-id) {
+            root.heart-live = false;
+            root.heart-id = root.card.id;
+            root.heart-fade = root.card.favorite ? 1 : 0;
+            root.heart-was = root.card.favorite;
+        } else if (root.card.favorite != root.heart-was) {
+            root.heart-live = true;
+            root.heart-fade = root.card.favorite ? 1 : 0;
+            root.heart-was = root.card.favorite;
+        }
+    }
+    animate heart-fade {
+        duration: 160ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+        enabled: root.heart-live;
+    }
+
+    border-radius: root.radius;
+    clip: true;
+    background: #19191b;
+    if root.card.has-cover: Image {
+        width: 100%;
+        height: 100%;
+        source: root.card.cover;
+        image-fit: cover;
+        image-rendering: smooth;
+        opacity: root.card.loading ? 0.45 : 1.0;
+    }
+    if !root.card.has-cover: Text {
+        text: root.card.initial;
+        color: #efe9de;
+        font-size: root.card.initial-len <= 1 ? 30px : (root.card.initial-len == 2 ? 24px : 20px);
+        font-weight: 600;
+        letter-spacing: 0.8px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        opacity: root.card.loading ? 0.45 : 1.0;
+    }
+    if root.card.loading: Rectangle {
+        property <float> sweep: 0.5 - 0.5 * cos(360deg * animation-tick() / 1.4s);
+        width: parent.width * 0.48;
+        height: 4px;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 20px;
+        border-radius: 2px;
+        background: #ffffff1a;
+        clip: true;
+
+        Rectangle {
+            width: parent.width * 0.42;
+            height: 100%;
+            x: (parent.width - self.width) * parent.sweep;
+            border-radius: 2px;
+            background: #efe9de;
+        }
+    }
+    if root.card.locked: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #0f0f1099;
+    }
+    if root.card.locked: WarnMark {
+        x: parent.width - self.width - 10px;
+        y: 10px;
+        width: 20px;
+        height: 20px;
+    }
+    if root.card.running && !root.card.locked: Rectangle {
+        x: parent.width - self.width - 8px;
+        y: 8px;
+        width: 22px;
+        height: 22px;
+        property <float> pulse: 0.5 - 0.5 * cos(360deg * animation-tick() / 1.6s);
+
+        Rectangle {
+            property <length> span: 22px + parent.pulse * 8px;
+            width: self.span;
+            height: self.span;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: self.span / 2;
+            border-width: 1.5px;
+            border-color: #4ade80;
+            opacity: 0.65 * (1 - parent.pulse);
+            background: #00000000;
+        }
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            border-radius: 11px;
+            background: #0f0f10bf;
+            border-width: 1px;
+            border-color: #ffffff26;
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: #4ade80;
+            }
+        }
+    }
+    Rectangle {
+        x: 8px;
+        y: 8px;
+        width: 22px;
+        height: 22px;
+        opacity: root.heart-alpha;
+        border-radius: 11px;
+        background: #0f0f10bf;
+        Path {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 12px;
+            height: 12px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            fill: #c43838;
+            commands: "M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z";
+        }
+    }
+}
+
+export component FilterChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> interactive: true;
+    in property <length> view-origin: 0px;
+    in property <length> view-width: 0px;
+    in property <int> nudge-seq: 0;
+    callback picked(length, length);
+    callback scrolled(PointerScrollEvent) -> EventResult;
+    callback drag-started(length);
+    callback drag-moved(length);
+    callback drag-ended();
+    callback ensure-shown(length, length);
+    callback nudge-offer(int, length, length);
+
+    function sync-active() {
+        if (root.active && root.width > 0px) {
+            root.ensure-shown(root.x, root.width);
+        }
+    }
+
+    changed active => { root.sync-active(); }
+    changed x => { root.sync-active(); }
+    changed width => { root.sync-active(); }
+    changed view-width => { root.sync-active(); }
+    changed nudge-seq => { root.nudge-offer(root.nudge-seq, root.x, root.width); }
+
+    property <length> vis-left: max(root.x, root.view-origin);
+    property <length> vis-right: min(root.x + root.width, root.view-origin + root.view-width);
+    property <length> vis-w: max(0px, self.vis-right - self.vis-left);
+    property <float> edge-alpha: root.width <= 0px || root.view-width <= 0px || self.vis-w >= root.width - 0.5px
+        ? 1.0
+        : clamp(0.15 + 0.75 * (self.vis-w / root.width), 0.0, 0.9);
+
+    height: 28px;
+    border-radius: 14px;
+    opacity: self.edge-alpha;
+    background: active ? #efe9de : (touch.has-hover ? #efe9de1f : #00000000);
+    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: active ? #19191b : #efe9dee6;
+            font-size: 14px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.interactive;
+        clicked => { root.picked(root.x, root.width); }
+        moved => {
+            if (self.pressed) {
+                root.drag-moved(root.x + self.mouse-x);
+            }
+        }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                root.drag-started(root.x + self.mouse-x);
+            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                root.drag-ended();
+            }
+        }
+        scroll-event(event) => { return root.scrolled(event); }
+    }
+}
+
+export component FilterChevron inherits Rectangle {
+    in property <bool> left-dir: false;
+    callback clicked();
+    callback scrolled(PointerScrollEvent) -> EventResult;
+
+    width: 16px;
+    height: 16px;
+
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: #00000000;
+        stroke: #efe9de;
+        stroke-width: 2.2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: root.left-dir ? "M15 6 L9 12 L15 18" : "M9 6 L15 12 L9 18";
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        scroll-event(event) => { return root.scrolled(event); }
+    }
+}
+
+export component RailArrow inherits Rectangle {
+    in property <bool> left-dir: false;
+    in property <bool> shown: false;
+    in property <bool> interactive: true;
+    in property <bool> fade-on: true;
+    in property <float> stage-scale: 1.0;
+    callback clicked();
+    callback scrolled(PointerScrollEvent) -> EventResult;
+
+    property <float> alpha: root.shown ? 1.0 : 0.0;
+    property <bool> hovered: root.shown && root.interactive && touch.has-hover;
+    property <length> grow: self.hovered ? 2px : 0px;
+    animate alpha {
+        duration: 180ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+        enabled: root.fade-on;
+    }
+    animate grow { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    width: 40px;
+    height: 40px;
+    opacity: self.alpha * root.stage-scale;
+    visible: self.alpha > 0.01;
+    background: #00000000;
+
+    Rectangle {
+        x: -parent.grow;
+        y: -parent.grow;
+        width: parent.width + 2 * parent.grow;
+        height: parent.height + 2 * parent.grow;
+        border-radius: (parent.width + 2 * parent.grow) / 2;
+        background: parent.hovered ? #2c2a26eb : #17171ad9;
+        border-width: parent.hovered ? 1.5px : 1px;
+        border-color: parent.hovered ? #efe9dee6 : #efe9de52;
+        drop-shadow-blur: 14px;
+        drop-shadow-color: #00000088;
+        drop-shadow-offset-y: 3px;
+        animate background, border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+        Path {
+            x: (parent.width - self.width) / 2 + (root.left-dir ? -1px : 1px);
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            fill: #00000000;
+            stroke: #efe9de;
+            stroke-width: 2.2px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+            commands: root.left-dir ? "M15 6 L9 12 L15 18" : "M9 6 L15 12 L9 18";
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.shown && root.interactive;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        scroll-event(event) => { return root.scrolled(event); }
+    }
+}
+
+export component SlideTile inherits Rectangle {
+    in property <GameCard> card;
+    in property <int> logical: -1;
+    in property <bool> leaving: false;
+    in property <bool> fresh: false;
+    in property <bool> was-shown: false;
+    in property <length> origin-x: 0px;
+    in property <int> selected: 0;
+    in property <int> prev-selected: 0;
+    in property <length> scroll-target: 0px;
+    in property <length> rail-shift: 0px;
+    in property <length> stride: 136px;
+    in property <length> tile-size: 120px;
+    in property <length> rail-span: 0px;
+    in property <length> pad: 0px;
+    in property <length> clip-width: 0px;
+    in property <length> row-pad: 8px;
+    in property <AppMode> mode: AppMode.shelf;
+    in property <bool> slide-armed: false;
+    in property <bool> cull-armed: false;
+    in property <string> probe-id: "";
+    callback chosen(int);
+    callback hover-on(int, string);
+    callback hover-off(int);
+    callback scrolled(PointerScrollEvent) -> EventResult;
+    callback tracked(float, length);
+
+    property <bool> picked: !root.leaving && root.logical == root.selected;
+    property <bool> in-rail: !root.picked && (root.logical > root.selected || root.scroll-target > 0px);
+    property <bool> arrive: !root.leaving && !root.fresh && self.in-rail;
+    property <float> presence: root.fresh
+        ? 0.0
+        : ((root.leaving && root.cull-armed)
+            ? 0.0
+            : (root.leaving ? (root.was-shown ? 1.0 : 0.0) : (self.in-rail ? 1.0 : 0.0)));
+    property <int> slot: !self.in-rail
+        ? (root.logical < root.prev-selected ? root.logical : max(0, root.logical - 1))
+        : (root.logical < root.selected ? root.logical : (root.logical - 1));
+    property <length> goal-rel: self.slot * root.stride + root.rail-shift;
+    property <bool> hold: false;
+    property <length> held-x: 0px;
+    property <length> shown-rel: self.hold
+        ? self.held-x
+        : ((root.leaving || !root.slide-armed) ? root.origin-x : self.goal-rel);
+    property <length> vis-left: max(0px, self.shown-rel);
+    property <length> vis-right: min(root.rail-span, self.shown-rel + root.tile-size);
+    property <length> vis-w: clamp(self.vis-right - self.vis-left, 0px, root.tile-size);
+    property <float> edge-alpha: self.vis-w >= root.tile-size - 0.5px
+        ? 1.0
+        : clamp(0.15 + 0.75 * (self.vis-w / root.tile-size), 0.0, 0.9);
+    property <bool> hovered: self.in-rail && !root.leaving && root.mode == AppMode.shelf && !root.card.loading && card-touch.has-hover;
+    property <length> grow: (self.hovered && self.vis-w >= root.tile-size * 0.75) ? 5px : 0px;
+    property <length> fade-shrink: (1.0 - self.presence) * 5px;
+    property <length> delta: self.grow - self.fade-shrink;
+    animate grow { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate presence {
+        duration: self.arrive ? 220ms : 180ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    animate shown-rel {
+        duration: 180ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    changed leaving => {
+        if (self.leaving) {
+            self.held-x = self.shown-rel;
+            self.hold = true;
+        } else {
+            self.hold = false;
+        }
+    }
+    changed presence => {
+        if (root.probe-id != "" && root.card.id == root.probe-id) {
+            root.tracked(self.presence, self.shown-rel);
+        }
+    }
+    changed shown-rel => {
+        if (root.probe-id != "" && root.card.id == root.probe-id) {
+            root.tracked(self.presence, self.shown-rel);
+        }
+    }
+
+    x: root.pad + self.shown-rel;
+    y: root.row-pad;
+    z: root.leaving ? 0 : (self.hovered ? 5 : 1);
+    width: root.tile-size;
+    height: root.tile-size;
+    opacity: self.presence * self.edge-alpha;
+    visible: self.presence > 0.01
+        && self.x + self.width >= -24px
+        && self.x <= root.clip-width + 24px;
+    background: #00000000;
+
+    Rectangle {
+        x: -parent.delta;
+        y: -parent.delta;
+        width: parent.width + 2 * parent.delta;
+        height: parent.height + 2 * parent.delta;
+        border-radius: 14px;
+        background: #19191b;
+        drop-shadow-blur: parent.hovered ? 20px : 12px;
+        drop-shadow-color: parent.vis-w < root.tile-size - 0.5px
+            ? #00000026
+            : (parent.hovered ? #000000a6 : #00000066);
+        drop-shadow-offset-y: parent.hovered ? 6px : 4px;
+
+        CardFace {
+            width: 100%;
+            height: 100%;
+            radius: 14px;
+            card: root.card;
+        }
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            border-radius: parent.border-radius;
+            background: #00000000;
+            border-width: root.hovered ? 2px : 1px;
+            border-color: root.hovered ? #efe9dee6 : #efe9de14;
+            animate border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        }
+    }
+    card-touch := TouchArea {
+        enabled: root.mode == AppMode.shelf && !root.leaving && parent.in-rail && !root.card.loading;
+        clicked => { root.chosen(root.logical); }
+        scroll-event(event) => { return root.scrolled(event); }
+        changed has-hover => {
+            if (self.has-hover) {
+                root.hover-on(root.logical, root.card.title);
+            } else {
+                root.hover-off(root.logical);
+            }
+        }
+    }
+}

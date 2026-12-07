@@ -29,9 +29,15 @@ pub enum ArtSource {
 }
 
 impl ArtSource {
-    pub fn badge(self) -> &'static str {
+    pub fn badge(self, lang: &str) -> &'static str {
         match self {
-            Self::Current => "Actuel",
+            Self::Current => {
+                if lang == "fr" {
+                    "Actuel"
+                } else {
+                    "Current"
+                }
+            }
             Self::Steam => "Steam",
             Self::Xbox => "Xbox",
             Self::SteamGridDb => "SteamGridDB",
@@ -131,7 +137,10 @@ pub struct IconAccent {
     pub dark_text: bool,
 }
 
+mod accent;
+mod blur;
 mod catalog;
+mod decode;
 mod fetch;
 mod pixels;
 mod ready;

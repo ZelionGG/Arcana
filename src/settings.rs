@@ -1,8 +1,5 @@
-use std::sync::{Arc, Mutex};
-
 use slint::ComponentHandle;
 
-use arcana::hidden_pin;
 use arcana::import;
 use arcana::launch::{plan_game_with, plan_tool_with, spawn, PrefixTool};
 use arcana::model::{AppSettings, GameKind, HiddenRelock, StartupCategory, StartupGame};
@@ -11,17 +8,18 @@ use arcana::paths;
 use crate::app_state::*;
 use crate::shelf::publish;
 use crate::stage::spawn_wallpapers;
-use crate::MainWindow;
+use crate::{AppMode, ArtBridge, HiddenPinBridge, MainWindow, NoticeKind, SettingsBridge};
 
-pub(crate) fn open_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn open_settings(ui: &MainWindow, state: &AppState) {
     let (settings, protons) = {
-        let app = state.lock().expect("library");
+        let app = state.shared();
         (app.settings.clone(), app.protons.clone())
     };
-    ui.set_edit_sgdb_key(settings.steamgriddb_api_key.clone().into());
-    ui.set_edit_sgdb_nsfw(settings.steamgriddb_nsfw);
-    ui.set_set_prefix(settings.default_prefix.clone().into());
-    ui.set_set_prefix_hint(
+    let sb = ui.global::<SettingsBridge>();
+    sb.set_edit_sgdb_key(settings.steamgriddb_api_key.clone().into());
+    sb.set_edit_sgdb_nsfw(settings.steamgriddb_nsfw);
+    ui.global::<SettingsBridge>().set_set_prefix(settings.default_prefix.clone().into());
+    ui.global::<SettingsBridge>().set_set_prefix_hint(
         paths::default_prefix_root()
             .to_string_lossy()
             .into_owned()
@@ -31,13 +29,13 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         .iter()
         .position(|name| name == &settings.default_proton)
         .unwrap_or(0) as i32;
-    ui.set_set_proton_index(proton_index);
-    ui.set_set_gamemode(settings.default_gamemode);
-    ui.set_set_mangohud(settings.default_mangohud);
-    ui.set_set_gamescope(settings.default_gamescope);
-    ui.set_set_wayland(settings.wayland_driver);
-    ui.set_set_wow64(settings.wow64);
-    ui.set_set_umu_update(settings.umu_auto_update);
+    ui.global::<SettingsBridge>().set_set_proton_index(proton_index);
+    ui.global::<SettingsBridge>().set_set_gamemode(settings.default_gamemode);
+    ui.global::<SettingsBridge>().set_set_mangohud(settings.default_mangohud);
+    ui.global::<SettingsBridge>().set_set_gamescope(settings.default_gamescope);
+    ui.global::<SettingsBridge>().set_set_wayland(settings.wayland_driver);
+    ui.global::<SettingsBridge>().set_set_wow64(settings.wow64);
+    ui.global::<SettingsBridge>().set_set_umu_update(settings.umu_auto_update);
     let gpus = arcana::gpu::scan_gpus();
     let mut names = vec!["Default".to_string()];
     let mut slots = vec![String::new()];
@@ -49,35 +47,35 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         .iter()
         .position(|slot| slot == &settings.gpu)
         .unwrap_or(0) as i32;
-    state.lock().expect("library").gpu_slots = slots;
-    ui.set_set_gpus(string_model(&names));
-    ui.set_set_gpu_index(gpu_index);
-    ui.set_set_env(settings.global_env.clone().into());
-    ui.set_set_verbose(settings.verbose_logs);
-    ui.set_set_language(match settings.language.as_str() {
+    state.ui_mut().gpu_slots = slots;
+    ui.global::<SettingsBridge>().set_set_gpus(string_model(&names));
+    ui.global::<SettingsBridge>().set_set_gpu_index(gpu_index);
+    ui.global::<SettingsBridge>().set_set_env(settings.global_env.clone().into());
+    ui.global::<SettingsBridge>().set_set_verbose(settings.verbose_logs);
+    ui.global::<SettingsBridge>().set_set_language(match settings.language.as_str() {
         "en" => 1,
         "fr" => 2,
         _ => 0,
     });
-    ui.set_set_gamepad(settings.gamepad_navigation);
-    ui.set_set_close_launch(settings.auto_close_on_launch);
-    ui.set_set_quit_steam(settings.quit_steam_on_close);
-    ui.set_set_tray(settings.system_tray);
-    ui.set_set_minimized(settings.start_minimized);
-    ui.set_set_start_fullscreen(settings.start_fullscreen);
-    let categories = state.lock().expect("library").categories.clone();
-    ui.set_set_startup_game(settings.startup_game.as_index());
-    ui.set_startup_category_names(string_model(&startup_category_names(ui, &categories)));
-    ui.set_set_startup_category(settings.startup_category.as_combo_index(&categories));
-    ui.set_set_autostart(settings.autostart);
-    ui.set_set_shortcuts(settings.auto_create_shortcuts);
-    ui.set_set_hidden_lock(!settings.hidden_pin.is_empty());
-    ui.set_hidden_pin_set(!settings.hidden_pin.is_empty());
-    ui.set_set_hidden_relock(settings.hidden_relock.as_index());
-    ui.set_set_logs_size(format_bytes(arcana::backup::logs_bytes()).into());
-    ui.set_proton_open(false);
-    ui.set_mode(MODE_SETTINGS);
-    ui.set_notice(0);
+    ui.global::<SettingsBridge>().set_set_gamepad(settings.gamepad_navigation);
+    ui.global::<SettingsBridge>().set_set_close_launch(settings.auto_close_on_launch);
+    ui.global::<SettingsBridge>().set_set_quit_steam(settings.quit_steam_on_close);
+    ui.global::<SettingsBridge>().set_set_tray(settings.system_tray);
+    ui.global::<SettingsBridge>().set_set_minimized(settings.start_minimized);
+    ui.global::<SettingsBridge>().set_set_start_fullscreen(settings.start_fullscreen);
+    let categories = state.ui().categories.clone();
+    ui.global::<SettingsBridge>().set_set_startup_game(settings.startup_game.as_index());
+    ui.global::<SettingsBridge>().set_startup_category_names(string_model(&startup_category_names(ui, &categories)));
+    ui.global::<SettingsBridge>().set_set_startup_category(settings.startup_category.as_combo_index(&categories));
+    ui.global::<SettingsBridge>().set_set_autostart(settings.autostart);
+    ui.global::<SettingsBridge>().set_set_shortcuts(settings.auto_create_shortcuts);
+    ui.global::<SettingsBridge>().set_set_hidden_lock(!settings.hidden_pin.is_empty());
+    ui.global::<SettingsBridge>().set_hidden_pin_set(!settings.hidden_pin.is_empty());
+    ui.global::<SettingsBridge>().set_set_hidden_relock(settings.hidden_relock.as_index());
+    ui.global::<SettingsBridge>().set_set_logs_size(arcana::model::format_bytes(arcana::backup::logs_bytes()).into());
+    ui.global::<SettingsBridge>().set_proton_open(false);
+    ui.set_mode(AppMode::Settings);
+    ui.set_notice(NoticeKind::None);
 }
 
 fn startup_category_names(ui: &MainWindow, categories: &[String]) -> Vec<String> {
@@ -89,57 +87,56 @@ fn startup_category_names(ui: &MainWindow, categories: &[String]) -> Vec<String>
     names
 }
 
-fn draft_settings(window: &MainWindow, state: &Arc<Mutex<AppState>>) -> AppSettings {
-    let gpu_index = window.get_set_gpu_index().max(0) as usize;
-    let gpu = state
-        .lock()
-        .expect("library")
-        .gpu_slots
-        .get(gpu_index)
-        .cloned()
-        .unwrap_or_default();
-    let proton_index = window.get_set_proton_index().max(0) as usize;
-    let language = match window.get_set_language() {
+fn draft_settings(window: &MainWindow, state: &AppState) -> AppSettings {
+    let gpu_index = window.global::<SettingsBridge>().get_set_gpu_index().max(0) as usize;
+    let (gpu, categories) = {
+        let ui_st = state.ui();
+        (
+            ui_st.gpu_slots.get(gpu_index).cloned().unwrap_or_default(),
+            ui_st.categories.clone(),
+        )
+    };
+    let proton_index = window.global::<SettingsBridge>().get_set_proton_index().max(0) as usize;
+    let language = match window.global::<SettingsBridge>().get_set_language() {
         1 => "en",
         2 => "fr",
         _ => "",
     };
-    let app = state.lock().expect("library");
-    let categories = app.categories.clone();
+    let app = state.shared();
     AppSettings {
-        steamgriddb_api_key: window.get_edit_sgdb_key().trim().to_string(),
-        steamgriddb_nsfw: window.get_edit_sgdb_nsfw(),
-        default_prefix: window.get_set_prefix().trim().to_string(),
+        steamgriddb_api_key: window.global::<SettingsBridge>().get_edit_sgdb_key().trim().to_string(),
+        steamgriddb_nsfw: window.global::<SettingsBridge>().get_edit_sgdb_nsfw(),
+        default_prefix: window.global::<SettingsBridge>().get_set_prefix().trim().to_string(),
         default_proton: app
             .protons
             .get(proton_index)
             .cloned()
             .unwrap_or_else(|| arcana::DEFAULT_PROTON.to_string()),
-        default_gamemode: window.get_set_gamemode(),
-        default_mangohud: window.get_set_mangohud(),
-        default_gamescope: window.get_set_gamescope(),
-        wayland_driver: window.get_set_wayland(),
-        wow64: window.get_set_wow64(),
-        umu_auto_update: window.get_set_umu_update(),
+        default_gamemode: window.global::<SettingsBridge>().get_set_gamemode(),
+        default_mangohud: window.global::<SettingsBridge>().get_set_mangohud(),
+        default_gamescope: window.global::<SettingsBridge>().get_set_gamescope(),
+        wayland_driver: window.global::<SettingsBridge>().get_set_wayland(),
+        wow64: window.global::<SettingsBridge>().get_set_wow64(),
+        umu_auto_update: window.global::<SettingsBridge>().get_set_umu_update(),
         gpu,
-        global_env: window.get_set_env().to_string(),
-        verbose_logs: window.get_set_verbose(),
+        global_env: window.global::<SettingsBridge>().get_set_env().to_string(),
+        verbose_logs: window.global::<SettingsBridge>().get_set_verbose(),
         language: language.to_string(),
-        gamepad_navigation: window.get_set_gamepad(),
-        auto_close_on_launch: window.get_set_close_launch(),
-        quit_steam_on_close: window.get_set_quit_steam(),
-        system_tray: window.get_set_tray(),
-        start_minimized: window.get_set_minimized() && window.get_set_tray(),
-        start_fullscreen: window.get_set_start_fullscreen(),
-        startup_game: StartupGame::from_index(window.get_set_startup_game()),
+        gamepad_navigation: window.global::<SettingsBridge>().get_set_gamepad(),
+        auto_close_on_launch: window.global::<SettingsBridge>().get_set_close_launch(),
+        quit_steam_on_close: window.global::<SettingsBridge>().get_set_quit_steam(),
+        system_tray: window.global::<SettingsBridge>().get_set_tray(),
+        start_minimized: window.global::<SettingsBridge>().get_set_minimized() && window.global::<SettingsBridge>().get_set_tray(),
+        start_fullscreen: window.global::<SettingsBridge>().get_set_start_fullscreen(),
+        startup_game: StartupGame::from_index(window.global::<SettingsBridge>().get_set_startup_game()),
         startup_category: StartupCategory::from_combo_index(
-            window.get_set_startup_category(),
+            window.global::<SettingsBridge>().get_set_startup_category(),
             &categories,
         ),
         last_selected_id: app.settings.last_selected_id.clone(),
         onboarding_done: app.settings.onboarding_done,
-        autostart: window.get_set_autostart(),
-        auto_create_shortcuts: window.get_set_shortcuts(),
+        autostart: window.global::<SettingsBridge>().get_set_autostart(),
+        auto_create_shortcuts: window.global::<SettingsBridge>().get_set_shortcuts(),
         preview_volume: app.settings.preview_volume,
         preview_muted: app.settings.preview_muted,
         preview_quality: app.settings.preview_quality,
@@ -153,26 +150,25 @@ fn draft_settings(window: &MainWindow, state: &Arc<Mutex<AppState>>) -> AppSetti
 enum PinWrite {
     Keep,
     Clear,
-    Set(String),
+    SetHash(String),
 }
 
-pub(crate) fn save_settings_panel(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn save_settings_panel(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    if window.get_hidden_pin_open() {
+    if window.global::<HiddenPinBridge>().get_open() {
         return;
     }
-    let current_hash = state.lock().expect("library").settings.hidden_pin.clone();
-    let want_lock = window.get_set_hidden_lock();
+    let current_hash = state.shared().settings.hidden_pin.clone();
+    let want_lock = window.global::<SettingsBridge>().get_set_hidden_lock();
     if want_lock && current_hash.is_empty() {
-        window.set_set_hidden_lock(false);
+        window.global::<SettingsBridge>().set_set_hidden_lock(false);
         commit_settings(&window, state, PinWrite::Keep, true);
         return;
     }
     if !want_lock && !current_hash.is_empty() {
-        state.lock().expect("library").hidden_pin_pending =
-            HiddenPinPending::SettingsClear { leave: true };
+        state.ui_mut().hidden_pin_pending = HiddenPinPending::SettingsClear { leave: true };
         crate::hidden_lock::open_modal(&window, state);
         return;
     }
@@ -183,69 +179,53 @@ pub(crate) fn save_settings_panel(ui: &slint::Weak<MainWindow>, state: &Arc<Mute
     commit_settings(&window, state, PinWrite::Clear, true);
 }
 
-pub(crate) fn toggle_hidden_lock(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
-    if ui.get_mode() != MODE_SETTINGS || ui.get_hidden_pin_open() {
+pub(crate) fn toggle_hidden_lock(ui: &MainWindow, state: &AppState) {
+    if ui.get_mode() != AppMode::Settings || ui.global::<HiddenPinBridge>().get_open() {
         return;
     }
-    let want = ui.get_set_hidden_lock();
-    let has = !state
-        .lock()
-        .expect("library")
-        .settings
-        .hidden_pin
-        .is_empty();
+    let want = ui.global::<SettingsBridge>().get_set_hidden_lock();
+    let has = !state.shared().settings.hidden_pin.is_empty();
     if want == has {
         return;
     }
     if want {
-        state.lock().expect("library").hidden_pin_pending = HiddenPinPending::SettingsSetup {
+        state.ui_mut().hidden_pin_pending = HiddenPinPending::SettingsSetup {
             first: String::new(),
             replacing: false,
         };
     } else {
-        state.lock().expect("library").hidden_pin_pending =
-            HiddenPinPending::SettingsClear { leave: false };
+        state.ui_mut().hidden_pin_pending = HiddenPinPending::SettingsClear { leave: false };
     }
     crate::hidden_lock::open_modal(ui, state);
 }
 
-pub(crate) fn change_hidden_pin(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
-    if ui.get_mode() != MODE_SETTINGS || ui.get_hidden_pin_open() {
+pub(crate) fn change_hidden_pin(ui: &MainWindow, state: &AppState) {
+    if ui.get_mode() != AppMode::Settings || ui.global::<HiddenPinBridge>().get_open() {
         return;
     }
-    if state
-        .lock()
-        .expect("library")
-        .settings
-        .hidden_pin
-        .is_empty()
-    {
+    if state.shared().settings.hidden_pin.is_empty() {
         return;
     }
-    state.lock().expect("library").hidden_pin_pending = HiddenPinPending::SettingsChange;
+    state.ui_mut().hidden_pin_pending = HiddenPinPending::SettingsChange;
     crate::hidden_lock::open_modal(ui, state);
 }
 
 pub(crate) fn finish_hidden_pin_save(
     window: &MainWindow,
-    state: &Arc<Mutex<AppState>>,
-    new_pin: Option<String>,
+    state: &AppState,
+    new_hash: Option<String>,
     leave: bool,
 ) {
-    match new_pin {
+    match new_hash {
         None => commit_settings(window, state, PinWrite::Clear, leave),
-        Some(pin) => commit_settings(window, state, PinWrite::Set(pin), leave),
+        Some(hash) => commit_settings(window, state, PinWrite::SetHash(hash), leave),
     }
 }
 
-fn commit_settings(
-    window: &MainWindow,
-    state: &Arc<Mutex<AppState>>,
-    write: PinWrite,
-    leave: bool,
-) {
+fn commit_settings(window: &MainWindow, state: &AppState, write: PinWrite, leave: bool) {
     let mut next = draft_settings(window, state);
-    next.hidden_relock = HiddenRelock::from_index(window.get_set_hidden_relock());
+    next.hidden_relock =
+        HiddenRelock::from_index(window.global::<SettingsBridge>().get_set_hidden_relock());
     match &write {
         PinWrite::Keep => {}
         PinWrite::Clear => {
@@ -254,64 +234,49 @@ fn commit_settings(
             next.hidden_pin_fails = 0;
             next.hidden_pin_window = 0;
         }
-        PinWrite::Set(pin) => match hidden_pin::hash_pin(pin) {
-            Ok(hash) => next.hidden_pin = hash,
-            Err(_) => return,
-        },
+        PinWrite::SetHash(hash) => next.hidden_pin = hash.clone(),
     }
-    let (art_changed, has_key) = {
-        let mut app = state.lock().expect("library");
-        let art_changed = app.settings.steamgriddb_api_key != next.steamgriddb_api_key
-            || app.settings.steamgriddb_nsfw != next.steamgriddb_nsfw;
-        let has_key = !next.steamgriddb_api_key.is_empty();
+    let (fails, win) = {
+        let mut ui_st = state.ui_mut();
         match &write {
-            PinWrite::Clear => {
-                app.hidden_unlocked = false;
-                app.hidden_unlocked_at = None;
-                app.hidden_pin_tries.clear();
-            }
-            PinWrite::Set(_) => {
-                app.hidden_unlocked = false;
-                app.hidden_unlocked_at = None;
-                app.hidden_pin_tries.clear();
+            PinWrite::Clear | PinWrite::SetHash(_) => {
+                ui_st.hidden_unlocked = false;
+                ui_st.hidden_unlocked_at = None;
+                ui_st.hidden_pin_tries.clear();
             }
             PinWrite::Keep => {}
         }
-        let (fails, window) = app.hidden_pin_tries.saved();
+        ui_st.hidden_pin_tries.saved()
+    };
+    let (art_changed, has_key) = {
+        let mut app = state.shared();
+        let art_changed = app.settings.steamgriddb_api_key != next.steamgriddb_api_key
+            || app.settings.steamgriddb_nsfw != next.steamgriddb_nsfw;
+        let has_key = !next.steamgriddb_api_key.is_empty();
         next.hidden_pin_fails = fails;
-        next.hidden_pin_window = window;
+        next.hidden_pin_window = win;
         app.settings = next.clone();
         let _ = import::save_settings(&app.settings_path, &app.settings);
         (art_changed, has_key)
     };
-    crate::play::set_gamepad(next.gamepad_navigation);
+    crate::gamepad::set_gamepad(next.gamepad_navigation);
     let _ = import::sync_autostart(&next);
     crate::tray::apply(window, state);
     if !next.system_tray && !window.window().is_visible() {
         crate::play::reveal_window(window, state);
     }
-    window.set_has_sgdb_key(has_key);
+    window.global::<ArtBridge>().set_has_sgdb_key(has_key);
     let locked = !next.hidden_pin.is_empty();
-    window.set_hidden_pin_set(locked);
-    window.set_set_hidden_lock(locked);
-    if matches!(write, PinWrite::Set(_)) {
+    window.global::<SettingsBridge>().set_hidden_pin_set(locked);
+    window.global::<SettingsBridge>().set_set_hidden_lock(locked);
+    if matches!(write, PinWrite::SetHash(_)) {
         crate::shelf::relock_hidden(window, state);
     }
     if art_changed {
         spawn_wallpapers(window.as_weak(), state.clone());
     }
     if leave {
-        window.set_mode(MODE_SHELF);
-    }
-}
-
-pub(crate) fn format_bytes(bytes: u64) -> String {
-    if bytes < 1024 {
-        format!("{bytes} B")
-    } else if bytes < 1024 * 1024 {
-        format!("{:.1} KB", bytes as f64 / 1024.0)
-    } else {
-        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+        window.set_mode(AppMode::Shelf);
     }
 }
 
@@ -353,11 +318,7 @@ fn default_game(settings: &AppSettings, path: &str, arguments: &str) -> arcana::
     }
 }
 
-pub(crate) fn run_default_tool(
-    ui: &slint::Weak<MainWindow>,
-    state: &Arc<Mutex<AppState>>,
-    tool: PrefixTool,
-) {
+pub(crate) fn run_default_tool(ui: &slint::Weak<MainWindow>, state: &AppState, tool: PrefixTool) {
     let Some(window) = ui.upgrade() else {
         return;
     };
@@ -366,7 +327,7 @@ pub(crate) fn run_default_tool(
     let _ = std::fs::create_dir_all(&game.prefix);
     let name = arcana::proton::proton_name("", &settings.default_proton);
     let ui_done = ui.clone();
-    let state_done = state.clone();
+    let shared_done = state.shared.clone();
     crate::fetch::start(
         ui.clone(),
         game.title.clone(),
@@ -380,12 +341,12 @@ pub(crate) fn run_default_tool(
                 Ok(ready) => ready,
                 Err(fail) => {
                     window.set_mode(outcome.previous_mode);
-                    show_fetch_fail(&window, fail);
+                    crate::fetch::show_fetch_fail(&window, fail);
                     return;
                 }
             };
             window.set_mode(outcome.previous_mode);
-            let mut tools = state_done.lock().expect("library").tools.clone();
+            let mut tools = shared_done.lock().expect("shared state").tools.clone();
             tools.umu = ready.umu;
             let plan = plan_tool_with(
                 &game,
@@ -400,10 +361,16 @@ pub(crate) fn run_default_tool(
                         let _ = spawned.child.wait();
                     });
                 }
-                Err(_) => window.set_notice(NOTICE_START),
+                Err(_) => window.set_notice(NoticeKind::Start),
             }
         },
     );
+}
+
+struct AdoptedShortcut {
+    prefix: std::path::PathBuf,
+    title: String,
+    exe: std::path::PathBuf,
 }
 
 pub(crate) fn launch_windows_file(path: &std::path::Path) -> Result<(), String> {
@@ -424,17 +391,19 @@ pub(crate) fn launch_windows_file(path: &std::path::Path) -> Result<(), String> 
     .map_err(|stop| crate::prepare_error(stop, &name))?;
     let mut tools = crate::discover_tools();
     tools.umu = prepared.umu;
-    run_default_file(&settings, &tools, &mut library, path, &prepared.proton)?;
-    import::save_library(&library_path, &library)
+    if let Some(adopted) = run_default_file(&settings, &tools, path, &prepared.proton)? {
+        adopt_shortcut(&mut library, &settings, &adopted)?;
+        import::save_library(&library_path, &library)?;
+    }
+    Ok(())
 }
 
 fn run_default_file(
     settings: &AppSettings,
     tools: &arcana::launch::ToolPaths,
-    library: &mut arcana::model::Library,
     path: &std::path::Path,
     proton: &std::path::Path,
-) -> Result<(), String> {
+) -> Result<Option<AdoptedShortcut>, String> {
     let ext = path
         .extension()
         .and_then(|ext| ext.to_str())
@@ -459,33 +428,44 @@ fn run_default_file(
     let _ = spawned.child.wait();
     if settings.auto_create_shortcuts {
         if let Some(found) = arcana::lnk::newest_game_exe(&prefix, &before) {
-            adopt_shortcut(library, settings, &prefix, &found.name, &found.target)?;
+            return Ok(Some(AdoptedShortcut {
+                prefix,
+                title: found.name,
+                exe: found.target,
+            }));
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 fn adopt_shortcut(
     library: &mut arcana::model::Library,
     settings: &AppSettings,
-    prefix: &std::path::Path,
-    title: &str,
-    exe: &std::path::Path,
+    adopted: &AdoptedShortcut,
 ) -> Result<(), String> {
-    let id = arcana::model::unique_id(&arcana::model::slugify(title), &library.ids());
-    let mut game = default_game(settings, &exe.to_string_lossy(), "");
-    game.id = id.clone();
-    game.title = title.to_string();
-    game.prefix = prefix.to_string_lossy().into_owned();
-    game.proton = String::new();
-    game.umu_game_id = format!("umu-arcana-{id}");
+    let game = make_adopted_game(library, settings, adopted);
     let exe_path = std::env::current_exe().map_err(|error| error.to_string())?;
     let _ = import::write_shortcut(&game, &paths::applications_dir(), &exe_path);
     library.games.push(game);
     Ok(())
 }
 
-pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+fn make_adopted_game(
+    library: &arcana::model::Library,
+    settings: &AppSettings,
+    adopted: &AdoptedShortcut,
+) -> arcana::model::Game {
+    let id = arcana::model::unique_id(&arcana::model::slugify(&adopted.title), &library.ids());
+    let mut game = default_game(settings, &adopted.exe.to_string_lossy(), "");
+    game.id = id.clone();
+    game.title = adopted.title.clone();
+    game.prefix = adopted.prefix.to_string_lossy().into_owned();
+    game.proton = String::new();
+    game.umu_game_id = format!("umu-arcana-{id}");
+    game
+}
+
+pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(window) = ui.upgrade() else {
         return;
     };
@@ -501,9 +481,9 @@ pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &Arc<M
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Windows".into());
-    window.set_notice(0);
+    window.set_notice(NoticeKind::None);
     let ui_done = ui.clone();
-    let state_done = state.clone();
+    let shared_done = state.shared.clone();
     crate::fetch::start(
         ui.clone(),
         title,
@@ -517,32 +497,35 @@ pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &Arc<M
                 Ok(ready) => ready,
                 Err(fail) => {
                     window.set_mode(outcome.previous_mode);
-                    show_fetch_fail(&window, fail);
+                    crate::fetch::show_fetch_fail(&window, fail);
                     return;
                 }
             };
             window.set_mode(outcome.previous_mode);
-            let mut tools = state_done.lock().expect("library").tools.clone();
+            let mut tools = shared_done.lock().expect("shared state").tools.clone();
             tools.umu = ready.umu;
             let proton = ready.proton;
             let ui_worker = ui_done.clone();
-            let state_worker = state_done.clone();
+            let shared_worker = shared_done.clone();
             std::thread::spawn(move || {
-                let mut library = state_worker.lock().expect("library").library.clone();
-                let result = run_default_file(&settings, &tools, &mut library, &file, &proton);
+                let result = run_default_file(&settings, &tools, &file, &proton);
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(window) = ui_worker.upgrade() else {
                         return;
                     };
                     match result {
-                        Ok(()) => {
-                            let mut app = state_worker.lock().expect("library");
-                            app.library = library;
-                            let _ = import::save_library(&app.library_path, &app.library);
+                        Ok(Some(adopted)) => {
+                            let mut app = shared_worker.lock().expect("shared state");
+                            if adopt_shortcut(&mut app.library, &settings, &adopted).is_ok() {
+                                let _ = import::save_library(&app.library_path, &app.library);
+                            }
                             drop(app);
-                            publish(&window, &state_worker);
+                            with_app_state(&shared_worker, |state| {
+                                publish(&window, state);
+                            });
                         }
-                        Err(_) => window.set_notice(NOTICE_START),
+                        Ok(None) => {}
+                        Err(_) => window.set_notice(NoticeKind::Start),
                     }
                 });
             });
@@ -550,26 +533,18 @@ pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &Arc<M
     );
 }
 
-pub(crate) fn show_fetch_fail(window: &MainWindow, fail: crate::fetch::FetchFail) {
-    match fail {
-        crate::fetch::FetchFail::Proton => window.set_notice(NOTICE_PROTON),
-        crate::fetch::FetchFail::Umu => window.set_notice(NOTICE_UMU),
-        crate::fetch::FetchFail::Cancelled => {}
-    }
-}
-
 pub(crate) fn pick_prefix(ui: &MainWindow) {
-    let current = ui.get_set_prefix().to_string();
+    let current = ui.global::<SettingsBridge>().get_set_prefix().to_string();
     let mut dialog = rfd::FileDialog::new();
     if !current.trim().is_empty() {
         dialog = dialog.set_directory(&current);
     }
     if let Some(dir) = dialog.pick_folder() {
-        ui.set_set_prefix(dir.to_string_lossy().to_string().into());
+        ui.global::<SettingsBridge>().set_set_prefix(dir.to_string_lossy().to_string().into());
     }
 }
 
-pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_request_settings(move || {
@@ -577,43 +552,77 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             open_settings(&ui, &ui_state);
         }
     });
+    let sb = ui.global::<SettingsBridge>();
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_save_settings(move || save_settings_panel(&ui_weak, &ui_state));
+    sb.on_save_settings(move || save_settings_panel(&ui_weak, &ui_state));
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_toggle_hidden_lock(move || {
+    sb.on_toggle_hidden_lock(move || {
         if let Some(ui) = ui_weak.upgrade() {
             toggle_hidden_lock(&ui, &ui_state);
         }
     });
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_change_hidden_pin(move || {
+    sb.on_change_hidden_pin(move || {
         if let Some(ui) = ui_weak.upgrade() {
             change_hidden_pin(&ui, &ui_state);
         }
     });
     let ui_weak = ui.as_weak();
-    ui.on_pick_prefix(move || {
+    sb.on_pick_prefix(move || {
         if let Some(ui) = ui_weak.upgrade() {
             pick_prefix(&ui);
         }
     });
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_default_winecfg(move || run_default_tool(&ui_weak, &ui_state, PrefixTool::Winecfg));
+    sb.on_default_winecfg(move || run_default_tool(&ui_weak, &ui_state, PrefixTool::Winecfg));
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_default_winetricks(move || run_default_tool(&ui_weak, &ui_state, PrefixTool::Winetricks));
+    sb.on_default_winetricks(move || run_default_tool(&ui_weak, &ui_state, PrefixTool::Winetricks));
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_default_run(move || launch_default_from_ui(&ui_weak, &ui_state));
+    sb.on_default_run(move || launch_default_from_ui(&ui_weak, &ui_state));
     let ui_weak = ui.as_weak();
-    ui.on_clear_logs(move || {
+    sb.on_clear_logs(move || {
         arcana::backup::clear_logs();
         if let Some(ui) = ui_weak.upgrade() {
-            ui.set_set_logs_size(format_bytes(0).into());
+            ui.global::<SettingsBridge>().set_set_logs_size(arcana::model::format_bytes(0).into());
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{make_adopted_game, AdoptedShortcut};
+    use arcana::model::{AppSettings, Library};
+    use std::path::PathBuf;
+
+    #[test]
+    fn adopting_shortcut_merges_without_overwriting_concurrent_library_edits() {
+        let mut library = Library::empty();
+        let mut existing = arcana::import::new_game(
+            "Hades",
+            std::path::Path::new("/games/hades.exe"),
+            std::path::Path::new("/pfx"),
+            &library.ids(),
+        );
+        existing.favorite = true;
+        library.games.push(existing);
+
+        let adopted = AdoptedShortcut {
+            prefix: PathBuf::from("/pfx/default"),
+            title: "Hades".into(),
+            exe: PathBuf::from("/pfx/default/drive_c/game.exe"),
+        };
+        let game = make_adopted_game(&library, &AppSettings::default(), &adopted);
+        library.games.push(game);
+
+        assert_eq!(library.games.len(), 2);
+        assert!(library.games[0].favorite);
+        assert_eq!(library.games[1].id, "hades-2");
+        assert_eq!(library.games[1].umu_game_id, "umu-arcana-hades-2");
+    }
 }

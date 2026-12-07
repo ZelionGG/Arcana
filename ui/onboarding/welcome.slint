@@ -1,0 +1,183 @@
+import { DialogButton } from "../chrome.slint";
+import { StepDots } from "widgets.slint";
+
+export component WelcomeStep inherits VerticalLayout {
+    in property <float> ui-scale: 1.0;
+    in property <length> logo-home-h;
+    in property <length> welcome-title-size;
+    in property <length> subtitle-size;
+    in property <bool> finishing: false;
+    in property <int> intro-stage: 3;
+    in property <int> slide-dir: 1;
+    in property <float> slide-t: 1.0;
+    in property <bool> slide-anim: false;
+    in property <int> dot-count: 2;
+    in property <int> dot-index: 0;
+
+    callback next-step();
+    callback request-skip();
+
+    width: 100%;
+    height: 100%;
+    padding-top: 48px;
+    padding-bottom: 36px;
+    padding-left: 48px;
+    padding-right: 48px;
+
+    Rectangle {
+        height: 12px;
+        vertical-stretch: 0;
+    }
+
+    Rectangle {
+        vertical-stretch: 1;
+        clip: true;
+
+        Rectangle {
+            width: min(640px, parent.width);
+            height: welcome-body.preferred-height;
+            x: round((parent.width - self.width) / 2px) * 1px + (root.finishing ? 0px : (1.0 - root.slide-t) * root.slide-dir * 56px);
+            y: round((parent.height - self.height) / 2px) * 1px;
+            opacity: root.finishing ? 1.0 : root.slide-t;
+            animate x, opacity {
+                duration: 240ms;
+                easing: cubic-bezier(0.22, 1, 0.36, 1);
+                enabled: root.slide-anim && !root.finishing;
+            }
+
+            welcome-body := VerticalLayout {
+                width: 100%;
+                spacing: round(20 * root.ui-scale) * 1px;
+                alignment: center;
+
+                // The mark itself glides from here to the header; this only reserves its place.
+                Rectangle {
+                    height: root.logo-home-h;
+                }
+
+                // Stage 2: Title + subtitle
+                Rectangle {
+                    height: welcome-copy.preferred-height;
+                    opacity: root.finishing || root.intro-stage >= 2 ? 1.0 : 0.0;
+                    animate opacity {
+                        duration: 480ms;
+                        easing: cubic-bezier(0.22, 1, 0.36, 1);
+                    }
+                    welcome-copy := VerticalLayout {
+                        width: 100%;
+                        y: root.finishing || root.intro-stage >= 2 ? 0px : 14px;
+                        spacing: 8px;
+                        animate y {
+                            duration: 480ms;
+                            easing: cubic-bezier(0.22, 1, 0.36, 1);
+                        }
+                        Text {
+                            text: "Arcana";
+                            color: #efe9de;
+                            font-size: root.welcome-title-size;
+                            font-weight: 500;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: root.finishing
+                                ? @tr("Loading your library")
+                                : @tr("Your Linux game library, ready to play");
+                            color: #9c968d;
+                            font-size: root.subtitle-size;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                // Stage 3: Actions (or indeterminate library loader while finishing)
+                if !root.finishing: Rectangle {
+                    height: welcome-actions.preferred-height;
+                    opacity: root.intro-stage >= 3 ? 1.0 : 0.0;
+                    animate opacity {
+                        duration: 440ms;
+                        easing: cubic-bezier(0.22, 1, 0.36, 1);
+                    }
+                    welcome-actions := VerticalLayout {
+                        width: 100%;
+                        padding-top: 12px;
+                        spacing: 12px;
+                        y: root.intro-stage >= 3 ? 0px : 12px;
+                        animate y {
+                            duration: 440ms;
+                            easing: cubic-bezier(0.22, 1, 0.36, 1);
+                        }
+
+                        HorizontalLayout {
+                            alignment: center;
+                            DialogButton {
+                                label: @tr("Get started");
+                                primary: true;
+                                min-width: 210px;
+                                clicked => { root.next-step(); }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 44px;
+                                width: skip-text.preferred-width + 20px;
+                                background: transparent;
+                                skip-text := Text {
+                                    text: @tr("Skip");
+                                    color: skip-touch.has-hover ? #efe9de : #9c968d;
+                                    font-size: 14px;
+                                    font-weight: 500;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                skip-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.request-skip(); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if root.finishing: Rectangle {
+                    height: 98px;
+
+                    Rectangle {
+                        property <float> sweep: 0.5 - 0.5 * cos(360deg * animation-tick() / 1.4s);
+                        width: 240px;
+                        height: 6px;
+                        x: (parent.width - self.width) / 2;
+                        y: 16px;
+                        border-radius: 3px;
+                        background: #ffffff14;
+                        clip: true;
+
+                        Rectangle {
+                            width: parent.width * 0.38;
+                            height: 100%;
+                            x: (parent.width - self.width) * parent.sweep;
+                            border-radius: 3px;
+                            background: #efe9de;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        height: 44px;
+        vertical-stretch: 0;
+        opacity: !root.finishing && root.intro-stage >= 3 ? 1.0 : 0.0;
+        animate opacity { duration: 360ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        StepDots {
+            width: self.preferred-width;
+            height: 8px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            count: root.dot-count;
+            active: root.dot-index;
+        }
+    }
+}

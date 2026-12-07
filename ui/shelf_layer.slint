@@ -1,0 +1,376 @@
+import { CardFace, RailArrow, SlideTile } from "shelf_rail.slint";
+import { AppMode, GameCard, ShelfTile } from "types.slint";
+
+export component ShelfLayer inherits Rectangle {
+    in property <AppMode> mode;
+    in property <[GameCard]> cards;
+    in property <[ShelfTile]> shelf;
+    in property <int> selected;
+    in property <int> prev-selected;
+    in property <GameCard> shown-card;
+    in property <GameCard> prev-active-card;
+    in property <bool> has-prev-active;
+    in property <float> active-fade;
+    in property <float> hero-live;
+    in property <bool> draft-stage;
+    in property <GameCard> draft-card;
+    in property <string> current-title;
+    in property <bool> search-active;
+    in property <bool> library-empty;
+    in property <int> filter-index;
+    in property <bool> show-library-ui;
+    in property <float> ui-alpha;
+    in property <length> top-drift;
+    in property <bool> row-slide;
+    in property <bool> slide-armed;
+    in property <bool> cull-armed;
+    in property <bool> rail-fade-on;
+    in property <string> probe-id;
+    in-out property <length> scroll-target;
+    in-out property <float> probe-presence;
+    in-out property <length> probe-x;
+
+    in property <length> tile;
+    in property <length> sel-outer;
+    in property <length> ring-inset;
+    in property <length> shelf-y;
+    in property <length> row-pad;
+    in property <length> shelf-h;
+    in property <length> tile-top;
+    in property <length> focus-x;
+    in property <length> rail-x;
+    in property <length> stride;
+    in property <length> rail-span;
+    in property <length> rail-shift;
+    in property <bool> show-rail-left;
+    in property <bool> show-rail-right;
+    in property <length> rail-pad-left;
+    in property <length> rail-pad-right;
+    in property <color> ink;
+    in property <color> secondary;
+
+    property <int> hovered-index: -1;
+    property <string> hovered-title: "";
+    property <bool> previewing-hover: root.hovered-index >= 0
+        && root.hovered-index < root.cards.length
+        && root.hovered-index != root.selected
+        && root.hovered-title != "";
+
+    callback request-add();
+    callback select(int);
+    callback step-rail(int);
+    callback row-scrolled(PointerScrollEvent) -> EventResult;
+
+    public function clear-hover() {
+        root.hovered-index = -1;
+        root.hovered-title = "";
+    }
+
+    width: 100%;
+    height: 100%;
+    background: #00000000;
+
+    add-tile := Rectangle {
+        property <bool> hovered: root.mode == AppMode.shelf && add-touch.has-hover;
+        property <length> grow: self.hovered ? 4px : 0px;
+        animate grow { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        x: 32px;
+        y: root.tile-top + root.top-drift;
+        width: root.tile;
+        height: root.tile;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
+        background: #00000000;
+
+        Rectangle {
+            x: -parent.grow;
+            y: -parent.grow;
+            width: parent.width + 2 * parent.grow;
+            height: parent.height + 2 * parent.grow;
+            border-radius: parent.hovered ? 16px : 14px;
+            background: parent.hovered ? #2a2824d9 : #161619b8;
+            border-width: parent.hovered ? 2px : 1px;
+            border-color: parent.hovered ? #efe9ded9 : #efe9de22;
+            animate background, border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            Text {
+                text: "+";
+                color: root.ink;
+                font-size: 32px;
+                font-weight: 400;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        add-touch := TouchArea {
+            enabled: root.mode == AppMode.shelf;
+            clicked => { root.request-add(); }
+        }
+    }
+
+    if root.cards.length == 0 && !root.draft-stage: VerticalLayout {
+        y: (parent.height - self.height) / 2;
+        width: 100%;
+        height: self.preferred-height;
+        spacing: 8px;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
+        Text {
+            text: root.search-active && !root.library-empty ? @tr("No games match")
+                : (!root.library-empty && root.filter-index == 2) ? @tr("Nothing played in the last 30 days")
+                : (!root.library-empty && root.filter-index == 1) ? @tr("No favorites yet")
+                : @tr("No games yet");
+            color: root.ink;
+            font-size: 32px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            visible: !(root.search-active && !root.library-empty);
+            text: root.search-active && !root.library-empty ? ""
+                : (!root.library-empty && root.filter-index == 2) ? @tr("Launch a game to see it here")
+                : (!root.library-empty && root.filter-index == 1) ? @tr("Mark a game with the heart")
+                : @tr("Add a Windows executable to start the row");
+            color: root.secondary;
+            font-size: 14px;
+            horizontal-alignment: center;
+        }
+    }
+
+    if root.mode == AppMode.shelf && root.cards.length > 0 && !root.draft-stage: TouchArea {
+        x: root.focus-x;
+        y: root.shelf-y;
+        width: parent.width - self.x;
+        height: root.shelf-h;
+        scroll-event(event) => { return root.row-scrolled(event); }
+    }
+
+    if root.draft-stage || root.cards.length > 0 || root.hero-live > 0.02: active-card := Rectangle {
+        property <GameCard> item: root.draft-stage
+            ? root.draft-card
+            : (root.cards.length > 0
+                ? root.cards[clamp(root.selected, 0, root.cards.length - 1)]
+                : root.shown-card);
+        property <length> arrive-inset: (1.0 - root.active-fade) * 3.5px;
+        x: root.focus-x;
+        y: root.tile-top + root.top-drift;
+        width: root.sel-outer;
+        height: root.sel-outer;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha * root.hero-live;
+        border-radius: 20px;
+        border-width: 2.5px;
+        border-color: #ffffff;
+        background: #00000000;
+
+        Rectangle {
+            x: root.ring-inset;
+            y: root.ring-inset;
+            width: parent.width - 2 * root.ring-inset;
+            height: parent.height - 2 * root.ring-inset;
+            border-radius: 14px;
+            background: #19191b;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00000066;
+            drop-shadow-offset-y: 4px;
+
+            if root.has-prev-active && root.active-fade < 0.999: CardFace {
+                width: 100%;
+                height: 100%;
+                radius: 14px;
+                card: root.prev-active-card;
+            }
+
+            CardFace {
+                x: active-card.arrive-inset;
+                y: active-card.arrive-inset;
+                width: parent.width - 2 * active-card.arrive-inset;
+                height: parent.height - 2 * active-card.arrive-inset;
+                radius: 14px;
+                opacity: root.active-fade;
+                card: active-card.item;
+            }
+        }
+        TouchArea {
+            clicked => {
+                root.scroll-target = 0px;
+            }
+            scroll-event(event) => { return root.row-scrolled(event); }
+        }
+    }
+
+    if root.cards.length > 1 || root.row-slide: rail := Rectangle {
+        x: root.rail-x - root.rail-pad-left;
+        y: root.shelf-y + root.top-drift;
+        width: max(0px, parent.width - 32px + root.rail-pad-right - self.x);
+        height: root.shelf-h;
+        visible: root.show-library-ui;
+        opacity: (root.draft-stage ? 0.22 : 1.0) * root.ui-alpha;
+        clip: true;
+        if !root.row-slide: Rectangle {
+            width: 100%;
+            height: 100%;
+            for card[index] in root.cards: card-slot := Rectangle {
+                property <bool> picked: index == root.selected;
+                property <bool> in-rail: !self.picked && (index > root.selected || root.scroll-target > 0px);
+                property <float> presence: self.in-rail ? 1.0 : 0.0;
+                property <int> slot: !self.in-rail
+                    ? (index < root.prev-selected ? index : max(0, index - 1))
+                    : (index < root.selected ? index : (index - 1));
+                property <length> rel-x: slot * root.stride + root.rail-shift;
+                property <length> vis-left: max(0px, self.rel-x);
+                property <length> vis-right: min(root.rail-span, self.rel-x + root.tile);
+                property <length> vis-w: clamp(self.vis-right - self.vis-left, 0px, root.tile);
+                property <float> edge-alpha: self.vis-w >= root.tile - 0.5px
+                    ? 1.0
+                    : clamp(0.15 + 0.75 * (self.vis-w / root.tile), 0.0, 0.9);
+                property <bool> hovered: self.in-rail && root.mode == AppMode.shelf && card-touch.has-hover;
+                property <length> grow: (self.hovered && self.vis-w >= root.tile * 0.75) ? 5px : 0px;
+                property <length> fade-shrink: (1.0 - self.presence) * 5px;
+                property <length> delta: self.grow - self.fade-shrink;
+                animate grow { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                animate presence {
+                    duration: self.in-rail ? 220ms : 180ms;
+                    easing: cubic-bezier(0.22, 1, 0.36, 1);
+                    enabled: root.rail-fade-on;
+                }
+                x: root.rail-pad-left + self.rel-x;
+                y: root.row-pad;
+                z: self.hovered ? 5 : 0;
+                width: root.tile;
+                height: root.tile;
+                opacity: self.presence * self.edge-alpha;
+                visible: self.presence > 0.01
+                    && self.x + self.width >= -24px
+                    && self.x <= rail.width + 24px;
+                background: #00000000;
+
+                Rectangle {
+                    x: -card-slot.delta;
+                    y: -card-slot.delta;
+                    width: card-slot.width + 2 * card-slot.delta;
+                    height: card-slot.height + 2 * card-slot.delta;
+                    border-radius: 14px;
+                    background: #19191b;
+                    drop-shadow-blur: card-slot.hovered ? 20px : 12px;
+                    drop-shadow-color: card-slot.vis-w < root.tile - 0.5px
+                        ? #00000026
+                        : (card-slot.hovered ? #000000a6 : #00000066);
+                    drop-shadow-offset-y: card-slot.hovered ? 6px : 4px;
+
+                    CardFace {
+                        width: 100%;
+                        height: 100%;
+                        radius: 14px;
+                        card: card;
+                    }
+
+                    Rectangle {
+                        width: 100%;
+                        height: 100%;
+                        border-radius: parent.border-radius;
+                        background: #00000000;
+                        border-width: card-slot.hovered ? 2px : 1px;
+                        border-color: card-slot.hovered ? #efe9dee6 : #efe9de14;
+                        animate border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                    }
+                }
+                card-touch := TouchArea {
+                    enabled: root.mode == AppMode.shelf && card-slot.in-rail;
+                    clicked => {
+                        root.select(index);
+                    }
+                    scroll-event(event) => { return root.row-scrolled(event); }
+                    changed has-hover => {
+                        if self.has-hover {
+                            root.hovered-index = index;
+                            root.hovered-title = card.title;
+                        } else if root.hovered-index == index {
+                            root.hovered-index = -1;
+                            root.hovered-title = "";
+                        }
+                    }
+                }
+            }
+        }
+        if root.row-slide: Rectangle {
+            width: 100%;
+            height: 100%;
+            for tile in root.shelf: SlideTile {
+                card: tile.card;
+                logical: tile.logical;
+                leaving: tile.leaving;
+                fresh: tile.fresh;
+                was-shown: tile.was-shown;
+                origin-x: tile.origin-x;
+                selected: root.selected;
+                prev-selected: root.prev-selected;
+                scroll-target: root.scroll-target;
+                rail-shift: root.rail-shift;
+                stride: root.stride;
+                tile-size: root.tile;
+                rail-span: root.rail-span;
+                pad: root.rail-pad-left;
+                clip-width: rail.width;
+                row-pad: root.row-pad;
+                mode: root.mode;
+                slide-armed: root.slide-armed;
+                cull-armed: root.cull-armed;
+                probe-id: root.probe-id;
+                chosen(idx) => { root.select(idx); }
+                hover-on(idx, title) => {
+                    root.hovered-index = idx;
+                    root.hovered-title = title;
+                }
+                hover-off(idx) => {
+                    if (root.hovered-index == idx) {
+                        root.hovered-index = -1;
+                        root.hovered-title = "";
+                    }
+                }
+                scrolled(event) => { return root.row-scrolled(event); }
+                tracked(presence, at-x) => {
+                    root.probe-presence = presence;
+                    root.probe-x = at-x;
+                }
+            }
+        }
+    }
+
+    if root.cards.length > 1: RailArrow {
+        x: root.rail-x + 4px;
+        y: root.tile-top + (root.tile - self.height) / 2 + root.top-drift;
+        left-dir: true;
+        shown: root.show-rail-left && root.show-library-ui;
+        interactive: root.mode == AppMode.shelf && !root.draft-stage;
+        fade-on: root.rail-fade-on;
+        stage-scale: (root.draft-stage ? 0.22 : 1.0) * root.ui-alpha;
+        clicked => { root.step-rail(-1); }
+        scrolled(event) => { return root.row-scrolled(event); }
+    }
+
+    if root.cards.length > 1: RailArrow {
+        x: parent.width - 32px - self.width;
+        y: root.tile-top + (root.tile - self.height) / 2 + root.top-drift;
+        left-dir: false;
+        shown: root.show-rail-right && root.show-library-ui;
+        interactive: root.mode == AppMode.shelf && !root.draft-stage;
+        fade-on: root.rail-fade-on;
+        stage-scale: (root.draft-stage ? 0.22 : 1.0) * root.ui-alpha;
+        clicked => { root.step-rail(1); }
+        scrolled(event) => { return root.row-scrolled(event); }
+    }
+
+    if root.cards.length > 0 || root.draft-stage: Text {
+        x: root.rail-x;
+        y: root.tile-top + root.tile + 12px + root.top-drift;
+        width: parent.width - self.x - 32px;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
+        text: (!root.draft-stage && root.previewing-hover) ? root.hovered-title : root.current-title;
+        color: (!root.draft-stage && root.previewing-hover) ? root.secondary : root.ink;
+        font-size: 15px;
+        font-weight: 500;
+        overflow: elide;
+    }
+}

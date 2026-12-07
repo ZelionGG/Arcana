@@ -1,17 +1,73 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
-use slint::SharedString;
+use slint::{ComponentHandle, SharedString};
 
+use arcana::model::Game;
 use arcana::paths;
+use arcana::runtime::{FetchEvent, Prepare, PrepareStop};
+use arcana::stores::{InstallStop, StoreClient};
 
 use crate::app_state::*;
-use crate::MainWindow;
+use crate::{AppMode, LaunchBridge, MainWindow, NoticeKind, SheetBridge};
 
-pub(crate) fn cancel_install(state: &Arc<Mutex<AppState>>) -> Option<i32> {
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProgressOwner {
+    Prepare = 0,
+    Download = 1,
+    Hidden = 2,
+}
+
+struct ProgressGate(AtomicU8);
+
+impl ProgressGate {
+    fn new(initial: ProgressOwner) -> Self {
+        Self(AtomicU8::new(initial as u8))
+    }
+
+    fn set(&self, owner: ProgressOwner) {
+        self.0.store(owner as u8, Ordering::Relaxed);
+    }
+
+    fn is(&self, owner: ProgressOwner) -> bool {
+        self.0.load(Ordering::Relaxed) == owner as u8
+    }
+}
+
+enum ClientError {
+    Cancelled,
+    Download,
+    Failed,
+    Proton,
+    Umu,
+    Prefix,
+}
+
+impl From<PrepareStop> for ClientError {
+    fn from(stop: PrepareStop) -> Self {
+        match stop {
+            PrepareStop::ProtonMissing => Self::Proton,
+            PrepareStop::UmuMissing => Self::Umu,
+            PrepareStop::Cancelled => Self::Cancelled,
+        }
+    }
+}
+
+impl From<InstallStop> for ClientError {
+    fn from(stop: InstallStop) -> Self {
+        match stop {
+            InstallStop::Cancelled => Self::Cancelled,
+            InstallStop::Download => Self::Download,
+            InstallStop::Failed => Self::Failed,
+        }
+    }
+}
+
+pub(crate) fn cancel_install(state: &AppState) -> Option<AppMode> {
     let slot = state
-        .lock()
-        .expect("library")
+        .shared()
         .install
         .as_ref()
         .map(|slot| (slot.cancel.clone(), slot.pgid.clone(), slot.previous_mode));
@@ -24,8 +80,8 @@ pub(crate) fn cancel_install(state: &Arc<Mutex<AppState>>) -> Option<i32> {
     Some(previous_mode)
 }
 
-fn clear_install(state: &Arc<Mutex<AppState>>, cancel: &Arc<AtomicBool>) {
-    let mut app = state.lock().expect("library");
+fn clear_install(shared: &Arc<Mutex<SharedState>>, cancel: &Arc<AtomicBool>) {
+    let mut app = shared.lock().expect("shared state");
     let install = &mut app.install;
     if install
         .as_ref()
@@ -35,22 +91,153 @@ fn clear_install(state: &Arc<Mutex<AppState>>, cancel: &Arc<AtomicBool>) {
     }
 }
 
-pub(crate) fn confirm_client(
+fn paint_if_owner(
     ui: &slint::Weak<MainWindow>,
-    state: &Arc<Mutex<AppState>>,
-    source: i32,
+    gate: &Arc<ProgressGate>,
+    owner: ProgressOwner,
+    cancel: &Arc<AtomicBool>,
+    event: FetchEvent,
 ) {
+    let ui = ui.clone();
+    let gate = gate.clone();
+    let cancel = cancel.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if cancel.load(Ordering::Relaxed) || !gate.is(owner) {
+            return;
+        }
+        if let Some(window) = ui.upgrade() {
+            crate::fetch::paint_transfer(&window, &event);
+        }
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_client_install(
+    ui: &slint::Weak<MainWindow>,
+    shared: &Arc<Mutex<SharedState>>,
+    client: &'static StoreClient,
+    title: &str,
+    prefix: &Path,
+    proton_name: &str,
+    refresh: bool,
+    cancel: &Arc<AtomicBool>,
+    pgid: &Arc<Mutex<Option<i32>>>,
+) -> Result<Game, ClientError> {
+    let gate = Arc::new(ProgressGate::new(ProgressOwner::Prepare));
+    let download_done = Arc::new(AtomicBool::new(false));
+    let download_snap = Arc::new(Mutex::new((0u64, None)));
+
+    let gate_dl = gate.clone();
+    let done_dl = download_done.clone();
+    let snap_dl = download_snap.clone();
+    let cancel_dl = cancel.clone();
+    let ui_dl = ui.clone();
+    let download = std::thread::spawn(move || {
+        let result = arcana::stores::fetch_installer(client, &cancel_dl, |received, total| {
+            *snap_dl.lock().expect("snap") = (received, total);
+            if !gate_dl.is(ProgressOwner::Download) {
+                return;
+            }
+            paint_if_owner(
+                &ui_dl,
+                &gate_dl,
+                ProgressOwner::Download,
+                &cancel_dl,
+                FetchEvent::Download {
+                    label: client.title.to_string(),
+                    received,
+                    total,
+                },
+            );
+        });
+        done_dl.store(true, Ordering::Relaxed);
+        result
+    });
+
+    let prepared = arcana::runtime::prepare(
+        proton_name,
+        Prepare {
+            refresh,
+            runtimes: false,
+            proton: true,
+        },
+        cancel,
+        |event| paint_if_owner(ui, &gate, ProgressOwner::Prepare, cancel, event),
+    );
+    if prepared.is_err() {
+        cancel.store(true, Ordering::SeqCst);
+    }
+
+    let still_fetching = prepared.is_ok() && !download_done.load(Ordering::Relaxed);
+    gate.set(if still_fetching {
+        ProgressOwner::Download
+    } else {
+        ProgressOwner::Hidden
+    });
+    if still_fetching {
+        let (received, total) = *download_snap.lock().expect("snap");
+        if received > 0 {
+            paint_if_owner(
+                ui,
+                &gate,
+                ProgressOwner::Download,
+                cancel,
+                FetchEvent::Download {
+                    label: client.title.to_string(),
+                    received,
+                    total,
+                },
+            );
+        }
+    }
+
+    let fetched = download.join().unwrap_or(Err(InstallStop::Failed));
+    gate.set(ProgressOwner::Hidden);
+    let ui_hide = ui.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(window) = ui_hide.upgrade() {
+            window.global::<LaunchBridge>().set_launch_fetch(false);
+        }
+    });
+
+    let ready = prepared?;
+    if cancel.load(Ordering::SeqCst) {
+        return Err(ClientError::Cancelled);
+    }
+    let installer = fetched?;
+    if prefix.exists() {
+        arcana::stores::discard_prefix(prefix);
+    }
+    if let Err(error) = std::fs::create_dir_all(prefix) {
+        eprintln!("{error}");
+        return Err(ClientError::Prefix);
+    }
+    arcana::stores::launch_installer(
+        client,
+        prefix,
+        &ready.proton,
+        &ready.umu,
+        &installer,
+        refresh,
+        cancel,
+        pgid.as_ref(),
+    )?;
+    let existing = shared.lock().expect("shared state").library.ids();
+    arcana::stores::adopt_client(client, title, prefix, &existing).ok_or(ClientError::Failed)
+}
+
+pub(crate) fn confirm_client(ui: &slint::Weak<MainWindow>, state: &AppState, source: i32) {
     let Some(window) = ui.upgrade() else {
         return;
     };
     let Some(client) = arcana::stores::client_at((source - 3) as usize) else {
         return;
     };
-    let title = window.get_new_title().to_string();
-    let setup = {
-        let app = state.lock().expect("library");
+    let title = window.global::<SheetBridge>().get_new_title().to_string();
+    let (prefix, proton_name, refresh) = {
+        let app = state.shared();
         if arcana::stores::client_taken(&app.library.games, client) {
-            window.set_notice(NOTICE_DUPLICATE);
+            window.set_notice(NoticeKind::Duplicate);
             return;
         }
         let id =
@@ -61,17 +248,15 @@ pub(crate) fn confirm_client(
             app.settings.umu_auto_update,
         )
     };
-    let (prefix, proton_name, refresh) = setup;
     let previous_mode = window.get_mode();
     let cancel = Arc::new(AtomicBool::new(false));
     let pgid = Arc::new(Mutex::new(None));
     {
-        let mut app = state.lock().expect("library");
-        let slot = &mut app.install;
-        if slot.is_some() {
+        let mut app = state.shared();
+        if app.install.is_some() {
             return;
         }
-        *slot = Some(InstallSlot {
+        app.install = Some(InstallSlot {
             cancel: cancel.clone(),
             pgid: pgid.clone(),
             source,
@@ -83,239 +268,67 @@ pub(crate) fn confirm_client(
     } else {
         ""
     };
-    window.set_notice(0);
-    window.set_launch_install(true);
-    window.set_launch_note(note.into());
-    window.set_launch_fetch(false);
-    window.set_mode(MODE_LAUNCHING);
+    window.set_notice(NoticeKind::None);
+    let launch = window.global::<LaunchBridge>();
+    launch.set_launch_install(true);
+    launch.set_launch_note(note.into());
+    launch.set_launch_fetch(false);
+    window.set_mode(AppMode::Launching);
 
     let ui_worker = ui.clone();
-    let state_worker = state.clone();
+    let shared_worker = state.shared.clone();
     std::thread::spawn(move || {
-        let reveal = Arc::new(AtomicBool::new(false));
-        let done = Arc::new(AtomicBool::new(false));
-        let snap = Arc::new(Mutex::new((0u64, None)));
-        let reveal_dl = reveal.clone();
-        let done_dl = done.clone();
-        let snap_dl = snap.clone();
-        let cancel_dl = cancel.clone();
-        let ui_dl = ui_worker.clone();
-        let label = client.title.to_string();
-        let download = std::thread::spawn(move || {
-            let result = arcana::stores::fetch_installer(client, &cancel_dl, |received, total| {
-                *snap_dl.lock().expect("snap") = (received, total);
-                if !reveal_dl.load(Ordering::Relaxed) {
-                    return;
-                }
-                let reveal_ui = reveal_dl.clone();
-                let ui_paint = ui_dl.clone();
-                let label = label.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if !reveal_ui.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    let Some(window) = ui_paint.upgrade() else {
-                        return;
-                    };
-                    crate::fetch::paint_transfer(
-                        &window,
-                        &arcana::runtime::FetchEvent::Download {
-                            label,
-                            received,
-                            total,
-                        },
-                    );
-                });
-            });
-            done_dl.store(true, Ordering::Relaxed);
-            result
-        });
-
-        let show_prepare = Arc::new(AtomicBool::new(true));
-        let ui_progress = ui_worker.clone();
-        let show_progress = show_prepare.clone();
-        let prepared = arcana::runtime::prepare(
+        let outcome = run_client_install(
+            &ui_worker,
+            &shared_worker,
+            client,
+            &title,
+            &prefix,
             &proton_name,
-            arcana::runtime::Prepare {
-                refresh,
-                runtimes: false,
-                proton: true,
-            },
+            refresh,
             &cancel,
-            |event| {
-                let ui_progress = ui_progress.clone();
-                let show_ui = show_progress.clone();
-                let cancel_ui = cancel.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if cancel_ui.load(Ordering::Relaxed) || !show_ui.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    let Some(window) = ui_progress.upgrade() else {
-                        return;
-                    };
-                    crate::fetch::paint_transfer(&window, &event);
-                });
-            },
+            &pgid,
         );
-        show_prepare.store(false, Ordering::Relaxed);
-        if prepared.is_err() {
-            cancel.store(true, Ordering::SeqCst);
-        }
-        let still_fetching = prepared.is_ok() && !done.load(Ordering::Relaxed);
-        reveal.store(still_fetching, Ordering::Relaxed);
-        if still_fetching {
-            let (received, total) = *snap.lock().expect("snap");
-            if received > 0 {
-                let ui_now = ui_worker.clone();
-                let reveal_now = reveal.clone();
-                let label = client.title.to_string();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if !reveal_now.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    let Some(window) = ui_now.upgrade() else {
-                        return;
-                    };
-                    crate::fetch::paint_transfer(
-                        &window,
-                        &arcana::runtime::FetchEvent::Download {
-                            label,
-                            received,
-                            total,
-                        },
-                    );
-                });
-            }
-        }
-        let fetched = match download.join() {
-            Ok(result) => result,
-            Err(_) => Err(arcana::stores::InstallStop::Failed),
-        };
-        reveal.store(false, Ordering::Relaxed);
-        let ui_hide = ui_worker.clone();
-        let _ = slint::invoke_from_event_loop(move || {
-            if let Some(window) = ui_hide.upgrade() {
-                window.set_launch_fetch(false);
-            }
-        });
-
-        let outcome = match prepared {
-            Err(arcana::runtime::PrepareStop::ProtonMissing) => ClientFinish::Proton,
-            Err(arcana::runtime::PrepareStop::UmuMissing) => ClientFinish::Umu,
-            Err(arcana::runtime::PrepareStop::Cancelled) => ClientFinish::Cancelled,
-            Ok(ready) => {
-                if cancel.load(Ordering::SeqCst) {
-                    ClientFinish::Cancelled
-                } else {
-                    match fetched {
-                        Err(arcana::stores::InstallStop::Cancelled) => ClientFinish::Cancelled,
-                        Err(arcana::stores::InstallStop::Download) => ClientFinish::Download,
-                        Err(arcana::stores::InstallStop::Failed) => ClientFinish::Failed,
-                        Ok(installer) => {
-                            if prefix.exists() {
-                                arcana::stores::discard_prefix(&prefix);
-                            }
-                            if let Err(error) = std::fs::create_dir_all(&prefix) {
-                                eprintln!("{error}");
-                                ClientFinish::Prefix
-                            } else {
-                                match arcana::stores::launch_installer(
-                                    client,
-                                    &prefix,
-                                    &ready.proton,
-                                    &ready.umu,
-                                    &installer,
-                                    refresh,
-                                    &cancel,
-                                    pgid.as_ref(),
-                                ) {
-                                    Err(arcana::stores::InstallStop::Cancelled) => {
-                                        ClientFinish::Cancelled
-                                    }
-                                    Err(arcana::stores::InstallStop::Download) => {
-                                        ClientFinish::Download
-                                    }
-                                    Err(arcana::stores::InstallStop::Failed) => {
-                                        ClientFinish::Failed
-                                    }
-                                    Ok(()) => {
-                                        let game = {
-                                            let app = state_worker.lock().expect("library");
-                                            arcana::stores::adopt_client(
-                                                client,
-                                                &title,
-                                                &prefix,
-                                                &app.library.ids(),
-                                            )
-                                        };
-                                        match game {
-                                            Some(game) => ClientFinish::Ready(game),
-                                            None => ClientFinish::Failed,
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        };
-        if !matches!(outcome, ClientFinish::Ready(_)) {
+        if outcome.is_err() {
             arcana::stores::discard_prefix(&prefix);
             arcana::stores::discard_installer(client);
         }
-        clear_install(&state_worker, &cancel);
+        clear_install(&shared_worker, &cancel);
         let ui_done = ui_worker.clone();
-        let state_done = state_worker.clone();
+        let shared_done = shared_worker.clone();
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = ui_done.upgrade() else {
                 return;
             };
-            window.set_launch_fetch(false);
-            window.set_launch_install(false);
-            window.set_launch_note(SharedString::new());
-            window.set_add_busy(false);
-            window.set_add_status(SharedString::new());
+            let launch = window.global::<LaunchBridge>();
+            launch.set_launch_fetch(false);
+            launch.set_launch_install(false);
+            launch.set_launch_note(SharedString::new());
+            let sheet = window.global::<SheetBridge>();
+            sheet.set_add_busy(false);
+            sheet.set_add_status(SharedString::new());
             match outcome {
-                ClientFinish::Ready(game) => {
-                    crate::add_game::commit_new_game(&ui_done, &state_done, game)
-                }
-                ClientFinish::Cancelled => {
-                    if window.get_mode() == MODE_LAUNCHING {
+                Ok(game) => with_app_state(&shared_done, |state| {
+                    crate::add_game::commit_new_game(&ui_done, state, game)
+                }),
+                Err(ClientError::Cancelled) => {
+                    if window.get_mode() == AppMode::Launching {
                         window.set_mode(previous_mode);
                     }
                 }
-                ClientFinish::Download => {
-                    window.set_notice(NOTICE_DOWNLOAD);
-                    window.set_mode(previous_mode);
-                }
-                ClientFinish::Failed => {
-                    window.set_notice(NOTICE_INSTALL);
-                    window.set_mode(previous_mode);
-                }
-                ClientFinish::Proton => {
-                    window.set_notice(NOTICE_PROTON);
-                    window.set_mode(previous_mode);
-                }
-                ClientFinish::Umu => {
-                    window.set_notice(NOTICE_UMU);
-                    window.set_mode(previous_mode);
-                }
-                ClientFinish::Prefix => {
-                    window.set_notice(NOTICE_PREFIX);
+                Err(error) => {
+                    let notice = match error {
+                        ClientError::Download => NoticeKind::Download,
+                        ClientError::Failed => NoticeKind::Install,
+                        ClientError::Proton => NoticeKind::Proton,
+                        ClientError::Umu => NoticeKind::Umu,
+                        ClientError::Prefix => NoticeKind::Prefix,
+                        ClientError::Cancelled => NoticeKind::None,
+                    };
+                    window.set_notice(notice);
                     window.set_mode(previous_mode);
                 }
             }
         });
     });
-}
-
-enum ClientFinish {
-    Ready(arcana::model::Game),
-    Cancelled,
-    Download,
-    Failed,
-    Proton,
-    Umu,
-    Prefix,
 }

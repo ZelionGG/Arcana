@@ -1,0 +1,117 @@
+export component HeartButton inherits Rectangle {
+    in property <bool> filled: false;
+    in property <string> game-id;
+    callback clicked();
+
+    property <bool> shown: false;
+    property <bool> smooth: false;
+    property <float> press: touch.pressed ? 0.96 : 1;
+    property <color> ink: root.shown ? #c43838 : #efe9de;
+    property <color> body: root.shown ? #c43838 : #00000000;
+
+    public function play() {
+        root.smooth = true;
+        root.shown = root.filled;
+    }
+
+    changed game-id => {
+        root.smooth = false;
+        root.shown = root.filled;
+    }
+    animate ink, body {
+        duration: 160ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+        enabled: root.smooth;
+    }
+    animate press { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    border-width: 0px;
+    drop-shadow-blur: 8px;
+    drop-shadow-color: #00000055;
+    drop-shadow-offset-y: 2px;
+    background: touch.has-hover ? #282623db : #161619cc;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: root.press;
+    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: root.body;
+        stroke: root.ink;
+        stroke-width: 1.75px;
+        commands: "M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z";
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component PrimaryStageButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> running: false;
+    in property <bool> confirming: false;
+    in property <color> bg: #efe9de;
+    in property <color> hover-bg: #f7f4ee;
+    in property <color> fg: #19191b;
+    callback clicked();
+
+    property <color> active-bg: root.running
+        ? (root.confirming
+            ? (touch.has-hover ? #e03535 : #cf2a2a)
+            : (touch.has-hover ? #d64545 : #c43838))
+        : (touch.has-hover && root.enabled ? root.hover-bg : root.bg);
+    property <color> active-fg: root.running ? #efe9de : root.fg;
+    property <float> press: touch.pressed && root.enabled ? 0.96 : 1;
+
+    height: 40px;
+    min-width: 120px;
+    border-radius: 20px;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    transform-scale: root.press;
+    border-width: root.running ? (root.confirming ? 1.5px : 1px) : 0px;
+    border-color: root.confirming ? #efe9debf : #ffffff24;
+    drop-shadow-blur: root.running ? 0px : 10px;
+    drop-shadow-color: #00000080;
+    drop-shadow-offset-y: root.running ? 0px : 2px;
+    opacity: root.enabled ? 1 : 0.45;
+    background: self.active-bg;
+    animate background, border-color { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate press { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 22px;
+        spacing: 8px;
+        alignment: center;
+        Path {
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            fill: root.active-fg;
+            commands: root.running ? "M6.5 6.5 H17.5 V17.5 H6.5 Z" : "M7.5 5 L19 12 L7.5 19 Z";
+        }
+        Text {
+            text: root.label;
+            color: root.active-fg;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}

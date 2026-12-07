@@ -1,5 +1,4 @@
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use slint::ComponentHandle;
@@ -9,44 +8,53 @@ use arcana::import;
 
 use crate::app_state::*;
 use crate::shelf;
-use crate::MainWindow;
+use crate::{HiddenPinBridge, MainWindow, SettingsBridge};
 
 const FAIL_SHAKE: Duration = Duration::from_millis(480);
 const FAIL_PAUSE: Duration = Duration::from_millis(480);
 
 static FAIL_GEN: AtomicU64 = AtomicU64::new(0);
+static CRYPTO_GEN: AtomicU64 = AtomicU64::new(0);
 
 fn bump_fail_gen() -> u64 {
     FAIL_GEN.fetch_add(1, Ordering::Relaxed) + 1
 }
 
+fn bump_crypto_gen() -> u64 {
+    CRYPTO_GEN.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 fn clear_fail_feedback(ui: &MainWindow) {
     bump_fail_gen();
-    ui.set_hidden_pin_shake(false);
-    ui.set_hidden_pin_busy(false);
-    ui.set_hidden_pin_wrong(false);
-    ui.set_hidden_pin_mismatch(false);
+    let pin = ui.global::<HiddenPinBridge>();
+    pin.set_shake(false);
+    pin.set_busy(false);
+    pin.set_wrong(false);
+    pin.set_mismatch(false);
 }
 
 fn start_fail_pause(ui: &MainWindow, mismatch: bool) {
     let gen = bump_fail_gen();
-    ui.set_hidden_pin_shake(true);
-    ui.set_hidden_pin_busy(true);
-    ui.set_hidden_pin_wrong(true);
-    ui.set_hidden_pin_mismatch(mismatch);
+    let pin = ui.global::<HiddenPinBridge>();
+    pin.set_shake(true);
+    pin.set_busy(true);
+    pin.set_wrong(true);
+    pin.set_mismatch(mismatch);
     let shake_ui = ui.as_weak();
     slint::Timer::single_shot(FAIL_SHAKE, move || {
         if let Some(window) = shake_ui.upgrade() {
-            if window.get_hidden_pin_open() && FAIL_GEN.load(Ordering::Relaxed) == gen {
-                window.set_hidden_pin_shake(false);
+            let pin = window.global::<HiddenPinBridge>();
+            if pin.get_open() && FAIL_GEN.load(Ordering::Relaxed) == gen {
+                pin.set_shake(false);
             }
         }
     });
     let busy_ui = ui.as_weak();
     slint::Timer::single_shot(FAIL_PAUSE, move || {
         if let Some(window) = busy_ui.upgrade() {
-            if window.get_hidden_pin_open() && FAIL_GEN.load(Ordering::Relaxed) == gen {
-                window.set_hidden_pin_busy(false);
+            let pin = window.global::<HiddenPinBridge>();
+            if pin.get_open() && FAIL_GEN.load(Ordering::Relaxed) == gen {
+                pin.set_busy(false);
             }
         }
     });
@@ -71,80 +79,72 @@ fn tries_apply(pending: &HiddenPinPending) -> bool {
 }
 
 fn reset_overlay(ui: &MainWindow) {
-    ui.set_hidden_pin_open(false);
-    ui.set_hidden_pin_digits(slint::SharedString::new());
-    ui.set_hidden_pin_pad(9);
-    ui.set_hidden_pin_wait_min(0);
-    ui.set_hidden_pin_prompt(0);
+    bump_crypto_gen();
+    let pin = ui.global::<HiddenPinBridge>();
+    pin.set_open(false);
+    pin.set_digits(slint::SharedString::new());
+    pin.set_pad(9);
+    pin.set_wait_min(0);
+    pin.set_prompt(0);
     clear_fail_feedback(ui);
 }
 
-pub(crate) fn open_modal(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
-    let pending = state.lock().expect("library").hidden_pin_pending.clone();
-    ui.set_hidden_pin_digits(slint::SharedString::new());
-    ui.set_hidden_pin_pad(9);
-    ui.set_hidden_pin_open(true);
+pub(crate) fn open_modal(ui: &MainWindow, state: &AppState) {
+    bump_crypto_gen();
+    let pending = state.ui().hidden_pin_pending.clone();
+    let pin = ui.global::<HiddenPinBridge>();
+    pin.set_digits(slint::SharedString::new());
+    pin.set_pad(9);
+    pin.set_open(true);
     ui.set_hidden_pin_restore_keys(true);
-    ui.set_hidden_pin_prompt(prompt_kind(&pending));
+    pin.set_prompt(prompt_kind(&pending));
     clear_fail_feedback(ui);
     if tries_apply(&pending) {
         sync_wait(ui, state);
     } else {
-        ui.set_hidden_pin_wait_min(0);
+        pin.set_wait_min(0);
     }
 }
 
-fn persist_tries(state: &Arc<Mutex<AppState>>) {
-    let mut app = state.lock().expect("library");
-    let (fails, window) = app.hidden_pin_tries.saved();
-    app.settings.hidden_pin_fails = fails;
-    app.settings.hidden_pin_window = window;
-    let path = app.settings_path.clone();
-    let settings = app.settings.clone();
-    drop(app);
+fn persist_tries(state: &AppState) {
+    let (fails, window) = state.ui().hidden_pin_tries.saved();
+    let (path, settings) = {
+        let mut shared = state.shared();
+        shared.settings.hidden_pin_fails = fails;
+        shared.settings.hidden_pin_window = window;
+        (shared.settings_path.clone(), shared.settings.clone())
+    };
     let _ = import::save_settings(&path, &settings);
 }
 
-fn sync_wait(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
-    let wait = state
-        .lock()
-        .expect("library")
-        .hidden_pin_tries
-        .wait_minutes(SystemTime::now());
-    ui.set_hidden_pin_wait_min(wait);
+fn sync_wait(ui: &MainWindow, state: &AppState) {
+    let wait = state.ui().hidden_pin_tries.wait_minutes(SystemTime::now());
+    ui.global::<HiddenPinBridge>().set_wait_min(wait);
 }
 
-pub(crate) fn close_modal(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
-    let pending = {
-        let mut app = state.lock().expect("library");
-        std::mem::take(&mut app.hidden_pin_pending)
-    };
+pub(crate) fn close_modal(ui: &MainWindow, state: &AppState) {
+    let pending = std::mem::take(&mut state.ui_mut().hidden_pin_pending);
     match pending {
         HiddenPinPending::SettingsSetup {
             replacing: false, ..
         } => {
-            ui.set_set_hidden_lock(false);
+            ui.global::<SettingsBridge>().set_set_hidden_lock(false);
         }
         HiddenPinPending::SettingsClear { leave: false } => {
-            ui.set_set_hidden_lock(true);
+            ui.global::<SettingsBridge>().set_set_hidden_lock(true);
         }
         _ => {}
     }
     reset_overlay(ui);
 }
 
-fn append_digit(ui: &MainWindow, state: &Arc<Mutex<AppState>>, digit: &str) {
-    if !ui.get_hidden_pin_open() || ui.get_hidden_pin_busy() {
+fn append_digit(ui: &MainWindow, state: &AppState, digit: &str) {
+    let pin = ui.global::<HiddenPinBridge>();
+    if !pin.get_open() || pin.get_busy() {
         return;
     }
-    let pending = state.lock().expect("library").hidden_pin_pending.clone();
-    if tries_apply(&pending)
-        && state
-            .lock()
-            .expect("library")
-            .hidden_pin_tries
-            .blocked(SystemTime::now())
-    {
+    let pending = state.ui().hidden_pin_pending.clone();
+    if tries_apply(&pending) && state.ui().hidden_pin_tries.blocked(SystemTime::now()) {
         sync_wait(ui, state);
         return;
     }
@@ -156,48 +156,67 @@ fn append_digit(ui: &MainWindow, state: &Arc<Mutex<AppState>>, digit: &str) {
     {
         return;
     }
-    ui.set_hidden_pin_wrong(false);
-    ui.set_hidden_pin_mismatch(false);
-    let mut digits = ui.get_hidden_pin_digits().to_string();
+    pin.set_wrong(false);
+    pin.set_mismatch(false);
+    let mut digits = pin.get_digits().to_string();
     if digits.len() >= 4 {
         return;
     }
     digits.push_str(digit);
-    ui.set_hidden_pin_digits(digits.clone().into());
+    pin.set_digits(digits.clone().into());
     if digits.len() == 4 {
         submit(ui, state, &digits);
     }
 }
 
 fn backspace(ui: &MainWindow) {
-    if !ui.get_hidden_pin_open() || ui.get_hidden_pin_busy() {
+    let pin = ui.global::<HiddenPinBridge>();
+    if !pin.get_open() || pin.get_busy() {
         return;
     }
-    let mut digits = ui.get_hidden_pin_digits().to_string();
+    let mut digits = pin.get_digits().to_string();
     digits.pop();
-    ui.set_hidden_pin_digits(digits.into());
+    pin.set_digits(digits.into());
 }
 
-fn submit(ui: &MainWindow, state: &Arc<Mutex<AppState>>, pin: &str) {
-    let (hash, pending) = {
-        let app = state.lock().expect("library");
-        (
-            app.settings.hidden_pin.clone(),
-            app.hidden_pin_pending.clone(),
-        )
-    };
+fn submit(ui: &MainWindow, state: &AppState, pin: &str) {
+    let hash = state.shared().settings.hidden_pin.clone();
+    let pending = state.ui().hidden_pin_pending.clone();
     if let HiddenPinPending::SettingsSetup { first, replacing } = pending {
         submit_setup(ui, state, pin, first, replacing);
         return;
     }
-    if !hidden_pin::verify_pin(pin, &hash) {
-        state
-            .lock()
-            .expect("library")
-            .hidden_pin_tries
-            .note_fail(SystemTime::now());
+    let gen = bump_crypto_gen();
+    ui.global::<HiddenPinBridge>().set_busy(true);
+    let pin = pin.to_string();
+    let ui_weak = ui.as_weak();
+    let shared_clone = state.shared.clone();
+    std::thread::spawn(move || {
+        let verified = hidden_pin::verify_pin(&pin, &hash);
+        let _ = slint::invoke_from_event_loop(move || {
+            if CRYPTO_GEN.load(Ordering::Relaxed) != gen {
+                return;
+            }
+            let Some(window) = ui_weak.upgrade() else {
+                return;
+            };
+            let bridge = window.global::<HiddenPinBridge>();
+            if !bridge.get_open() {
+                return;
+            }
+            bridge.set_busy(false);
+            with_app_state(&shared_clone, |state| {
+                finish_verify(&window, state, pending, verified);
+            });
+        });
+    });
+}
+
+fn finish_verify(ui: &MainWindow, state: &AppState, pending: HiddenPinPending, verified: bool) {
+    if !verified {
+        state.ui_mut().hidden_pin_tries.note_fail(SystemTime::now());
         persist_tries(state);
-        ui.set_hidden_pin_digits(slint::SharedString::new());
+        ui.global::<HiddenPinBridge>().set_digits(slint::SharedString::new());
         sync_wait(ui, state);
         start_fail_pause(ui, false);
         return;
@@ -205,11 +224,11 @@ fn submit(ui: &MainWindow, state: &Arc<Mutex<AppState>>, pin: &str) {
     match pending {
         HiddenPinPending::EnterFilter(index) => {
             {
-                let mut app = state.lock().expect("library");
-                app.hidden_unlocked = true;
-                app.hidden_unlocked_at = Some(Instant::now());
-                app.hidden_pin_pending = HiddenPinPending::None;
-                app.hidden_pin_tries.clear();
+                let mut ui_st = state.ui_mut();
+                ui_st.hidden_unlocked = true;
+                ui_st.hidden_unlocked_at = Some(Instant::now());
+                ui_st.hidden_pin_pending = HiddenPinPending::None;
+                ui_st.hidden_pin_tries.clear();
             }
             persist_tries(state);
             reset_overlay(ui);
@@ -217,26 +236,27 @@ fn submit(ui: &MainWindow, state: &Arc<Mutex<AppState>>, pin: &str) {
         }
         HiddenPinPending::SettingsClear { leave } => {
             {
-                let mut app = state.lock().expect("library");
-                app.hidden_pin_pending = HiddenPinPending::None;
-                app.hidden_pin_tries.clear();
+                let mut ui_st = state.ui_mut();
+                ui_st.hidden_pin_pending = HiddenPinPending::None;
+                ui_st.hidden_pin_tries.clear();
             }
             reset_overlay(ui);
             crate::settings::finish_hidden_pin_save(ui, state, None, leave);
         }
         HiddenPinPending::SettingsChange => {
             {
-                let mut app = state.lock().expect("library");
-                app.hidden_pin_pending = HiddenPinPending::SettingsSetup {
+                let mut ui_st = state.ui_mut();
+                ui_st.hidden_pin_pending = HiddenPinPending::SettingsSetup {
                     first: String::new(),
                     replacing: true,
                 };
-                app.hidden_pin_tries.clear();
+                ui_st.hidden_pin_tries.clear();
             }
             persist_tries(state);
-            ui.set_hidden_pin_digits(slint::SharedString::new());
-            ui.set_hidden_pin_prompt(2);
-            ui.set_hidden_pin_wait_min(0);
+            let bridge = ui.global::<HiddenPinBridge>();
+            bridge.set_digits(slint::SharedString::new());
+            bridge.set_prompt(2);
+            bridge.set_wait_min(0);
             clear_fail_feedback(ui);
         }
         HiddenPinPending::None | HiddenPinPending::SettingsSetup { .. } => {
@@ -245,49 +265,71 @@ fn submit(ui: &MainWindow, state: &Arc<Mutex<AppState>>, pin: &str) {
     }
 }
 
-fn submit_setup(
-    ui: &MainWindow,
-    state: &Arc<Mutex<AppState>>,
-    pin: &str,
-    first: String,
-    replacing: bool,
-) {
+fn submit_setup(ui: &MainWindow, state: &AppState, pin: &str, first: String, replacing: bool) {
     if first.is_empty() {
-        state.lock().expect("library").hidden_pin_pending = HiddenPinPending::SettingsSetup {
+        state.ui_mut().hidden_pin_pending = HiddenPinPending::SettingsSetup {
             first: pin.to_string(),
             replacing,
         };
-        ui.set_hidden_pin_digits(slint::SharedString::new());
-        ui.set_hidden_pin_prompt(3);
-        ui.set_hidden_pin_wrong(false);
-        ui.set_hidden_pin_mismatch(false);
+        let bridge = ui.global::<HiddenPinBridge>();
+        bridge.set_digits(slint::SharedString::new());
+        bridge.set_prompt(3);
+        bridge.set_wrong(false);
+        bridge.set_mismatch(false);
         return;
     }
     if first != pin {
-        ui.set_hidden_pin_digits(slint::SharedString::new());
+        ui.global::<HiddenPinBridge>().set_digits(slint::SharedString::new());
         start_fail_pause(ui, true);
         return;
     }
-    {
-        let mut app = state.lock().expect("library");
-        app.hidden_pin_pending = HiddenPinPending::None;
-        app.hidden_pin_tries.clear();
-    }
-    reset_overlay(ui);
-    crate::settings::finish_hidden_pin_save(ui, state, Some(pin.to_string()), false);
+    let gen = bump_crypto_gen();
+    ui.global::<HiddenPinBridge>().set_busy(true);
+    let pin = pin.to_string();
+    let ui_weak = ui.as_weak();
+    let shared_clone = state.shared.clone();
+    std::thread::spawn(move || {
+        let hashed = hidden_pin::hash_pin(&pin);
+        let _ = slint::invoke_from_event_loop(move || {
+            if CRYPTO_GEN.load(Ordering::Relaxed) != gen {
+                return;
+            }
+            let Some(window) = ui_weak.upgrade() else {
+                return;
+            };
+            let bridge = window.global::<HiddenPinBridge>();
+            if !bridge.get_open() {
+                return;
+            }
+            bridge.set_busy(false);
+            with_app_state(&shared_clone, |state| {
+                let Ok(hash) = hashed else {
+                    close_modal(&window, state);
+                    return;
+                };
+                {
+                    let mut ui_st = state.ui_mut();
+                    ui_st.hidden_pin_pending = HiddenPinPending::None;
+                    ui_st.hidden_pin_tries.clear();
+                }
+                reset_overlay(&window);
+                crate::settings::finish_hidden_pin_save(&window, state, Some(hash), false);
+            });
+        });
+    });
 }
 
-pub(crate) fn on_session_locked(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn on_session_locked(ui: &MainWindow, state: &AppState) {
     let should = {
-        let app = state.lock().expect("library");
+        let app = state.shared();
         !app.settings.hidden_pin.is_empty()
             && app.settings.hidden_relock == arcana::model::HiddenRelock::SessionLock
     };
     if !should {
         return;
     }
-    if ui.get_hidden_pin_open() {
-        let pending = state.lock().expect("library").hidden_pin_pending.clone();
+    if ui.global::<HiddenPinBridge>().get_open() {
+        let pending = state.ui().hidden_pin_pending.clone();
         if matches!(pending, HiddenPinPending::EnterFilter(_)) {
             close_modal(ui, state);
         }
@@ -295,41 +337,39 @@ pub(crate) fn on_session_locked(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     shelf::relock_hidden(ui, state);
 }
 
-pub(crate) fn tick_relock(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn tick_relock(ui: &MainWindow, state: &AppState) {
     let due = {
-        let app = state.lock().expect("library");
-        app.hidden_unlocked
-            && hidden_pin::relock_due(
-                app.settings.hidden_relock,
-                app.hidden_unlocked_at,
-                Instant::now(),
-            )
+        let ui_st = state.ui();
+        let relock = state.shared().settings.hidden_relock;
+        ui_st.hidden_unlocked
+            && hidden_pin::relock_due(relock, ui_st.hidden_unlocked_at, Instant::now())
     };
     if due {
         shelf::relock_hidden(ui, state);
     }
-    if ui.get_hidden_pin_open() {
+    if ui.global::<HiddenPinBridge>().get_open() {
         sync_wait(ui, state);
     }
 }
 
-pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
+    let pin = ui.global::<HiddenPinBridge>();
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_hidden_pin_digit(move |digit| {
+    pin.on_digit(move |digit| {
         if let Some(ui) = ui_weak.upgrade() {
             append_digit(&ui, &ui_state, &digit);
         }
     });
     let ui_weak = ui.as_weak();
-    ui.on_hidden_pin_backspace(move || {
+    pin.on_backspace(move || {
         if let Some(ui) = ui_weak.upgrade() {
             backspace(&ui);
         }
     });
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_hidden_pin_cancel(move || {
+    pin.on_cancel(move || {
         if let Some(ui) = ui_weak.upgrade() {
             close_modal(&ui, &ui_state);
         }

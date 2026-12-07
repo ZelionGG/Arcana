@@ -56,7 +56,7 @@ pub fn candidate_from_local_file(
         key: format!("local:{slot:?}:{path_str}"),
         slot,
         source,
-        badge: source.badge().to_string(),
+        badge: source.badge("en").to_string(),
         detail: format!("{w}×{h}"),
         thumb_url: path_str.clone(),
         full_url: path_str,
@@ -90,29 +90,18 @@ pub fn discover_art_catalog(
     let mut catalog = ArtCatalog::default();
     let clean_query = query.trim();
 
-    if !current.tile.is_empty() {
-        if let Some(c) =
-            candidate_from_local_file(ArtSlot::Tile, Path::new(&current.tile), ArtSource::Current)
-        {
-            push_unique_candidate(&mut catalog.tiles, c);
+    let add_current = |slot: ArtSlot, path: &str, list: &mut Vec<ArtCandidate>| {
+        if path.is_empty() {
+            return;
         }
-    }
-    if !current.banner.is_empty() {
-        if let Some(c) = candidate_from_local_file(
-            ArtSlot::Banner,
-            Path::new(&current.banner),
-            ArtSource::Current,
-        ) {
-            push_unique_candidate(&mut catalog.banners, c);
+        if let Some(mut c) = candidate_from_local_file(slot, Path::new(path), ArtSource::Current) {
+            c.badge = ArtSource::Current.badge(lang).to_string();
+            push_unique_candidate(list, c);
         }
-    }
-    if !current.logo.is_empty() {
-        if let Some(c) =
-            candidate_from_local_file(ArtSlot::Logo, Path::new(&current.logo), ArtSource::Current)
-        {
-            push_unique_candidate(&mut catalog.logos, c);
-        }
-    }
+    };
+    add_current(ArtSlot::Tile, &current.tile, &mut catalog.tiles);
+    add_current(ArtSlot::Banner, &current.banner, &mut catalog.banners);
+    add_current(ArtSlot::Logo, &current.logo, &mut catalog.logos);
 
     if clean_query.is_empty() && app_id_hint.is_none() {
         return catalog;

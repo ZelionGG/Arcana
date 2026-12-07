@@ -1,631 +1,28 @@
 import { IconDisplay, IconSet } from "@lucide";
 import { LineEdit } from "fields.slint";
-import { ArtItem, Keycap, SheetClose, StageButton, SteamOption, WarnMark } from "chrome.slint";
-import { PinBoxes } from "pin.slint";
+import { AppMode, GameCard, NoticeKind, ShelfTile } from "types.slint";
+import {
+    ArtBridge, HiddenPinBridge, LaunchBridge, OnboardingBridge, SettingsBridge, SheetBridge,
+} from "bridges.slint";
+import { FilterBar, TopBarChrome } from "filter_bar.slint";
+import { ShelfLayer } from "shelf_layer.slint";
+import { FloatingBrand, HeroBackdrop, NoticeBanner, StageDetails } from "stage_hero.slint";
+import { HiddenPinModal } from "hidden_pin_modal.slint";
+import { ShotPreview } from "shot_preview.slint";
 import { LaunchScreen } from "launch.slint";
 import { OnboardingChoice, OnboardingScreen } from "onboarding.slint";
 import { SettingsScreen } from "settings.slint";
 import { SheetScreen } from "sheet.slint";
 
+export {
+    AppMode, ArtBridge, GameCard, HiddenPinBridge, LaunchBridge, NoticeKind, OnboardingBridge,
+    OnboardingChoice, SettingsBridge, SheetBridge, ShelfTile,
+}
+
 // Mona Sans: Regular / Medium / SemiBold for font-weight 400 / 500 / 600.
 import "../assets/fonts/MonaSans-Regular.otf";
 import "../assets/fonts/MonaSans-Medium.otf";
 import "../assets/fonts/MonaSans-SemiBold.otf";
-
-export struct GameCard {
-    id: string,
-    title: string,
-    initial: string,
-    initial-len: int,
-    cover: image,
-    has-cover: bool,
-    locked: bool,
-    running: bool,
-    favorite: bool,
-    loading: bool,
-}
-
-export struct ShelfTile {
-    card: GameCard,
-    leaving: bool,
-    logical: int,
-    origin-x: length,
-    fresh: bool,
-    was-shown: bool,
-}
-
-component PadKey inherits Rectangle {
-    in property <string> label;
-    in property <bool> selected: false;
-    callback clicked();
-
-    width: 64px;
-    height: 48px;
-    border-radius: 10px;
-    border-width: 1.5px;
-    border-color: root.selected ? #efe9de : #ffffff24;
-    background: pad-touch.pressed ? #ffffff14 : #ffffff0a;
-
-    Text {
-        width: 100%;
-        height: 100%;
-        text: root.label;
-        color: #efe9de;
-        font-size: 18px;
-        font-weight: 500;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-
-    pad-touch := TouchArea {
-        clicked => { root.clicked(); }
-    }
-}
-
-
-component CardFace inherits Rectangle {
-    in property <GameCard> card;
-    in property <length> radius: 14px;
-
-    property <string> heart-id: "";
-    property <bool> heart-was: false;
-    property <bool> heart-live: false;
-    property <float> heart-fade: 0;
-    property <float> heart-alpha: root.heart-live ? root.heart-fade : (root.card.favorite ? 1 : 0);
-    changed card => {
-        if (root.card.id != root.heart-id) {
-            root.heart-live = false;
-            root.heart-id = root.card.id;
-            root.heart-fade = root.card.favorite ? 1 : 0;
-            root.heart-was = root.card.favorite;
-        } else if (root.card.favorite != root.heart-was) {
-            root.heart-live = true;
-            root.heart-fade = root.card.favorite ? 1 : 0;
-            root.heart-was = root.card.favorite;
-        }
-    }
-    animate heart-fade {
-        duration: 160ms;
-        easing: cubic-bezier(0.22, 1, 0.36, 1);
-        enabled: root.heart-live;
-    }
-
-    border-radius: root.radius;
-    clip: true;
-    background: #19191b;
-    if root.card.has-cover: Image {
-        width: 100%;
-        height: 100%;
-        source: root.card.cover;
-        image-fit: cover;
-        image-rendering: smooth;
-        opacity: root.card.loading ? 0.45 : 1.0;
-    }
-    if !root.card.has-cover: Text {
-        text: root.card.initial;
-        color: #efe9de;
-        font-size: root.card.initial-len <= 1 ? 30px : (root.card.initial-len == 2 ? 24px : 20px);
-        font-weight: 600;
-        letter-spacing: 0.8px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        opacity: root.card.loading ? 0.45 : 1.0;
-    }
-    if root.card.loading: Rectangle {
-        property <float> sweep: 0.5 - 0.5 * cos(360deg * animation-tick() / 1.4s);
-        width: parent.width * 0.48;
-        height: 4px;
-        x: (parent.width - self.width) / 2;
-        y: parent.height - 20px;
-        border-radius: 2px;
-        background: #ffffff1a;
-        clip: true;
-
-        Rectangle {
-            width: parent.width * 0.42;
-            height: 100%;
-            x: (parent.width - self.width) * parent.sweep;
-            border-radius: 2px;
-            background: #efe9de;
-        }
-    }
-    if root.card.locked: Rectangle {
-        width: 100%;
-        height: 100%;
-        background: #0f0f1099;
-    }
-    if root.card.locked: WarnMark {
-        x: parent.width - self.width - 10px;
-        y: 10px;
-        width: 20px;
-        height: 20px;
-    }
-    if root.card.running && !root.card.locked: Rectangle {
-        x: parent.width - self.width - 8px;
-        y: 8px;
-        width: 22px;
-        height: 22px;
-        property <float> pulse: 0.5 - 0.5 * cos(360deg * animation-tick() / 1.6s);
-
-        Rectangle {
-            property <length> span: 22px + parent.pulse * 8px;
-            width: self.span;
-            height: self.span;
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            border-radius: self.span / 2;
-            border-width: 1.5px;
-            border-color: #4ade80;
-            opacity: 0.65 * (1 - parent.pulse);
-            background: #00000000;
-        }
-
-        Rectangle {
-            width: 100%;
-            height: 100%;
-            border-radius: 11px;
-            background: #0f0f10bf;
-            border-width: 1px;
-            border-color: #ffffff26;
-            Rectangle {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                width: 8px;
-                height: 8px;
-                border-radius: 4px;
-                background: #4ade80;
-            }
-        }
-    }
-    Rectangle {
-        x: 8px;
-        y: 8px;
-        width: 22px;
-        height: 22px;
-        opacity: root.heart-alpha;
-        border-radius: 11px;
-        background: #0f0f10bf;
-        Path {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 12px;
-            height: 12px;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            fill: #c43838;
-            commands: "M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z";
-        }
-    }
-}
-
-
-component FilterChip inherits Rectangle {
-    in property <string> label;
-    in property <bool> active;
-    in property <bool> interactive: true;
-    in property <length> view-origin: 0px;
-    in property <length> view-width: 0px;
-    in property <int> nudge-seq: 0;
-    callback picked(length, length);
-    callback scrolled(PointerScrollEvent) -> EventResult;
-    callback drag-started(length);
-    callback drag-moved(length);
-    callback drag-ended();
-    callback ensure-shown(length, length);
-    callback nudge-offer(int, length, length);
-
-    function sync-active() {
-        if (root.active && root.width > 0px) {
-            root.ensure-shown(root.x, root.width);
-        }
-    }
-
-    changed active => { root.sync-active(); }
-    changed x => { root.sync-active(); }
-    changed width => { root.sync-active(); }
-    changed view-width => { root.sync-active(); }
-    changed nudge-seq => { root.nudge-offer(root.nudge-seq, root.x, root.width); }
-
-    property <length> vis-left: max(root.x, root.view-origin);
-    property <length> vis-right: min(root.x + root.width, root.view-origin + root.view-width);
-    property <length> vis-w: max(0px, self.vis-right - self.vis-left);
-    property <float> edge-alpha: root.width <= 0px || root.view-width <= 0px || self.vis-w >= root.width - 0.5px
-        ? 1.0
-        : clamp(0.15 + 0.75 * (self.vis-w / root.width), 0.0, 0.9);
-
-    height: 28px;
-    border-radius: 14px;
-    opacity: self.edge-alpha;
-    background: active ? #efe9de : (touch.has-hover ? #efe9de1f : #00000000);
-    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-    HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        alignment: center;
-        Text {
-            text: root.label;
-            color: active ? #19191b : #efe9dee6;
-            font-size: 14px;
-            font-weight: 500;
-            vertical-alignment: center;
-        }
-    }
-    touch := TouchArea {
-        enabled: root.interactive;
-        clicked => { root.picked(root.x, root.width); }
-        moved => {
-            if (self.pressed) {
-                root.drag-moved(root.x + self.mouse-x);
-            }
-        }
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
-                root.drag-started(root.x + self.mouse-x);
-            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                root.drag-ended();
-            }
-        }
-        scroll-event(event) => { return root.scrolled(event); }
-    }
-}
-
-component FilterChevron inherits Rectangle {
-    in property <bool> left-dir: false;
-    callback clicked();
-    callback scrolled(PointerScrollEvent) -> EventResult;
-
-    width: 16px;
-    height: 16px;
-
-    Path {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: 16px;
-        height: 16px;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        fill: #00000000;
-        stroke: #efe9de;
-        stroke-width: 2.2px;
-        stroke-line-cap: round;
-        stroke-line-join: round;
-        commands: root.left-dir ? "M15 6 L9 12 L15 18" : "M9 6 L15 12 L9 18";
-    }
-
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-        scroll-event(event) => { return root.scrolled(event); }
-    }
-}
-
-
-component HeartButton inherits Rectangle {
-    in property <bool> filled: false;
-    in property <string> game-id;
-    callback clicked();
-
-    property <bool> shown: false;
-    property <bool> smooth: false;
-    property <float> press: touch.pressed ? 0.96 : 1;
-    property <color> ink: root.shown ? #c43838 : #efe9de;
-    property <color> body: root.shown ? #c43838 : #00000000;
-
-    public function play() {
-        root.smooth = true;
-        root.shown = root.filled;
-    }
-
-    changed game-id => {
-        root.smooth = false;
-        root.shown = root.filled;
-    }
-    animate ink, body {
-        duration: 160ms;
-        easing: cubic-bezier(0.22, 1, 0.36, 1);
-        enabled: root.smooth;
-    }
-    animate press { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-
-    width: 40px;
-    height: 40px;
-    border-radius: 20px;
-    border-width: 0px;
-    drop-shadow-blur: 8px;
-    drop-shadow-color: #00000055;
-    drop-shadow-offset-y: 2px;
-    background: touch.has-hover ? #282623db : #161619cc;
-    transform-origin: { x: self.width / 2, y: self.height / 2 };
-    transform-scale: root.press;
-    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-    Path {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: 16px;
-        height: 16px;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        fill: root.body;
-        stroke: root.ink;
-        stroke-width: 1.75px;
-        commands: "M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5-2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z";
-    }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
-component PrimaryStageButton inherits Rectangle {
-    in property <string> label;
-    in property <bool> enabled: true;
-    in property <bool> running: false;
-    in property <bool> confirming: false;
-    in property <color> bg: #efe9de;
-    in property <color> hover-bg: #f7f4ee;
-    in property <color> fg: #19191b;
-    callback clicked();
-
-    property <color> active-bg: root.running
-        ? (root.confirming
-            ? (touch.has-hover ? #e03535 : #cf2a2a)
-            : (touch.has-hover ? #d64545 : #c43838))
-        : (touch.has-hover && root.enabled ? root.hover-bg : root.bg);
-    property <color> active-fg: root.running ? #efe9de : root.fg;
-    property <float> press: touch.pressed && root.enabled ? 0.96 : 1;
-
-    height: 40px;
-    min-width: 120px;
-    border-radius: 20px;
-    transform-origin: { x: self.width / 2, y: self.height / 2 };
-    transform-scale: root.press;
-    border-width: root.running ? (root.confirming ? 1.5px : 1px) : 0px;
-    border-color: root.confirming ? #efe9debf : #ffffff24;
-    drop-shadow-blur: root.running ? 0px : 10px;
-    drop-shadow-color: #00000080;
-    drop-shadow-offset-y: root.running ? 0px : 2px;
-    opacity: root.enabled ? 1 : 0.45;
-    background: self.active-bg;
-    animate background, border-color { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-    animate press { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-
-    HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 22px;
-        spacing: 8px;
-        alignment: center;
-        Path {
-            y: (parent.height - self.height) / 2;
-            width: 14px;
-            height: 14px;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            fill: root.active-fg;
-            commands: root.running ? "M6.5 6.5 H17.5 V17.5 H6.5 Z" : "M7.5 5 L19 12 L7.5 19 Z";
-        }
-        Text {
-            text: root.label;
-            color: root.active-fg;
-            font-size: 14px;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-    }
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: root.enabled ? pointer : default;
-        clicked => { root.clicked(); }
-    }
-}
-
-
-
-component RailArrow inherits Rectangle {
-    in property <bool> left-dir: false;
-    in property <bool> shown: false;
-    in property <bool> interactive: true;
-    in property <bool> fade-on: true;
-    in property <float> stage-scale: 1.0;
-    callback clicked();
-    callback scrolled(PointerScrollEvent) -> EventResult;
-
-    property <float> alpha: root.shown ? 1.0 : 0.0;
-    property <bool> hovered: root.shown && root.interactive && touch.has-hover;
-    property <length> grow: self.hovered ? 2px : 0px;
-    animate alpha {
-        duration: 180ms;
-        easing: cubic-bezier(0.22, 1, 0.36, 1);
-        enabled: root.fade-on;
-    }
-    animate grow { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-
-    width: 40px;
-    height: 40px;
-    opacity: self.alpha * root.stage-scale;
-    visible: self.alpha > 0.01;
-    background: #00000000;
-
-    Rectangle {
-        x: -parent.grow;
-        y: -parent.grow;
-        width: parent.width + 2 * parent.grow;
-        height: parent.height + 2 * parent.grow;
-        border-radius: (parent.width + 2 * parent.grow) / 2;
-        background: parent.hovered ? #2c2a26eb : #17171ad9;
-        border-width: parent.hovered ? 1.5px : 1px;
-        border-color: parent.hovered ? #efe9dee6 : #efe9de52;
-        drop-shadow-blur: 14px;
-        drop-shadow-color: #00000088;
-        drop-shadow-offset-y: 3px;
-        animate background, border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-
-        Path {
-            x: (parent.width - self.width) / 2 + (root.left-dir ? -1px : 1px);
-            y: (parent.height - self.height) / 2;
-            width: 18px;
-            height: 18px;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            fill: #00000000;
-            stroke: #efe9de;
-            stroke-width: 2.2px;
-            stroke-line-cap: round;
-            stroke-line-join: round;
-            commands: root.left-dir ? "M15 6 L9 12 L15 18" : "M9 6 L15 12 L9 18";
-        }
-    }
-
-    touch := TouchArea {
-        enabled: root.shown && root.interactive;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-        scroll-event(event) => { return root.scrolled(event); }
-    }
-}
-
-
-component SlideTile inherits Rectangle {
-    in property <GameCard> card;
-    in property <int> logical: -1;
-    in property <bool> leaving: false;
-    in property <bool> fresh: false;
-    in property <bool> was-shown: false;
-    in property <length> origin-x: 0px;
-    in property <int> selected: 0;
-    in property <int> prev-selected: 0;
-    in property <length> scroll-target: 0px;
-    in property <length> rail-shift: 0px;
-    in property <length> stride: 136px;
-    in property <length> tile-size: 120px;
-    in property <length> rail-span: 0px;
-    in property <length> pad: 0px;
-    in property <length> clip-width: 0px;
-    in property <length> row-pad: 8px;
-    in property <int> mode: 0;
-    in property <bool> slide-armed: false;
-    in property <bool> cull-armed: false;
-    in property <string> probe-id: "";
-    callback chosen(int);
-    callback hover-on(int, string);
-    callback hover-off(int);
-    callback scrolled(PointerScrollEvent) -> EventResult;
-    callback tracked(float, length);
-
-    property <bool> picked: !root.leaving && root.logical == root.selected;
-    property <bool> in-rail: !root.picked && (root.logical > root.selected || root.scroll-target > 0px);
-    property <bool> arrive: !root.leaving && !root.fresh && self.in-rail;
-    property <float> presence: root.fresh
-        ? 0.0
-        : ((root.leaving && root.cull-armed)
-            ? 0.0
-            : (root.leaving ? (root.was-shown ? 1.0 : 0.0) : (self.in-rail ? 1.0 : 0.0)));
-    property <int> slot: !self.in-rail
-        ? (root.logical < root.prev-selected ? root.logical : max(0, root.logical - 1))
-        : (root.logical < root.selected ? root.logical : (root.logical - 1));
-    property <length> goal-rel: self.slot * root.stride + root.rail-shift;
-    property <bool> hold: false;
-    property <length> held-x: 0px;
-    property <length> shown-rel: self.hold
-        ? self.held-x
-        : ((root.leaving || !root.slide-armed) ? root.origin-x : self.goal-rel);
-    property <length> vis-left: max(0px, self.shown-rel);
-    property <length> vis-right: min(root.rail-span, self.shown-rel + root.tile-size);
-    property <length> vis-w: clamp(self.vis-right - self.vis-left, 0px, root.tile-size);
-    property <float> edge-alpha: self.vis-w >= root.tile-size - 0.5px
-        ? 1.0
-        : clamp(0.15 + 0.75 * (self.vis-w / root.tile-size), 0.0, 0.9);
-    property <bool> hovered: self.in-rail && !root.leaving && root.mode == 0 && !root.card.loading && card-touch.has-hover;
-    property <length> grow: (self.hovered && self.vis-w >= root.tile-size * 0.75) ? 5px : 0px;
-    property <length> fade-shrink: (1.0 - self.presence) * 5px;
-    property <length> delta: self.grow - self.fade-shrink;
-    animate grow { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-    animate presence {
-        duration: self.arrive ? 220ms : 180ms;
-        easing: cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    animate shown-rel {
-        duration: 180ms;
-        easing: cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    changed leaving => {
-        if (self.leaving) {
-            self.held-x = self.shown-rel;
-            self.hold = true;
-        } else {
-            self.hold = false;
-        }
-    }
-    changed presence => {
-        if (root.probe-id != "" && root.card.id == root.probe-id) {
-            root.tracked(self.presence, self.shown-rel);
-        }
-    }
-    changed shown-rel => {
-        if (root.probe-id != "" && root.card.id == root.probe-id) {
-            root.tracked(self.presence, self.shown-rel);
-        }
-    }
-
-    x: root.pad + self.shown-rel;
-    y: root.row-pad;
-    z: root.leaving ? 0 : (self.hovered ? 5 : 1);
-    width: root.tile-size;
-    height: root.tile-size;
-    opacity: self.presence * self.edge-alpha;
-    visible: self.presence > 0.01
-        && self.x + self.width >= -24px
-        && self.x <= root.clip-width + 24px;
-    background: #00000000;
-
-    Rectangle {
-        x: -parent.delta;
-        y: -parent.delta;
-        width: parent.width + 2 * parent.delta;
-        height: parent.height + 2 * parent.delta;
-        border-radius: 14px;
-        background: #19191b;
-        drop-shadow-blur: parent.hovered ? 20px : 12px;
-        drop-shadow-color: parent.vis-w < root.tile-size - 0.5px
-            ? #00000026
-            : (parent.hovered ? #000000a6 : #00000066);
-        drop-shadow-offset-y: parent.hovered ? 6px : 4px;
-
-        CardFace {
-            width: 100%;
-            height: 100%;
-            radius: 14px;
-            card: root.card;
-        }
-
-        Rectangle {
-            width: 100%;
-            height: 100%;
-            border-radius: parent.border-radius;
-            background: #00000000;
-            border-width: root.hovered ? 2px : 1px;
-            border-color: root.hovered ? #efe9dee6 : #efe9de14;
-            animate border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-        }
-    }
-    card-touch := TouchArea {
-        enabled: root.mode == 0 && !root.leaving && parent.in-rail && !root.card.loading;
-        clicked => { root.chosen(root.logical); }
-        scroll-event(event) => { return root.scrolled(event); }
-        changed has-hover => {
-            if (self.has-hover) {
-                root.hover-on(root.logical, root.card.title);
-            } else {
-                root.hover-off(root.logical);
-            }
-        }
-    }
-}
-
-
-
-
-
-
 
 export component MainWindow inherits Window {
     min-width: 1280px;
@@ -640,10 +37,10 @@ export component MainWindow inherits Window {
 
     in-out property <[GameCard]> cards;
     in-out property <int> selected: 0;
-    in-out property <int> mode: 0;
+    in-out property <AppMode> mode: AppMode.shelf;
     in-out property <int> filter-index: 0;
     in-out property <[string]> extra-filters;
-    in-out property <int> notice: 0;
+    in-out property <NoticeKind> notice: NoticeKind.none;
     in-out property <string> current-clock: "";
 
     in-out property <string> current-title: "";
@@ -663,7 +60,6 @@ export component MainWindow inherits Window {
     in-out property <color> play-bg: #efe9de;
     in-out property <color> play-hover-bg: #f7f4ee;
     in-out property <color> play-fg: #19191b;
-    in-out property <string> launching-title: "";
     out property <bool> window-focused: keys.has-focus;
     in-out property <string> current-session: "—";
     in-out property <string> current-total: "0 s";
@@ -695,228 +91,16 @@ export component MainWindow inherits Window {
     in-out property <bool> preview-quality-open: false;
 
     in-out property <[string]> protons;
-    in-out property <bool> edit-proton-custom: false;
-    in-out property <int> edit-proton-index: 0;
-    in-out property <bool> edit-gamemode: false;
-    in-out property <bool> edit-mangohud: false;
-    in-out property <bool> edit-gamescope: false;
-    in-out property <string> edit-path: "";
-    in-out property <string> edit-title: "";
-    in-out property <string> edit-prefix: "";
-    in-out property <bool> edit-path-missing: false;
-    in-out property <string> edit-arguments: "";
-    in-out property <string> edit-prelaunch: "";
-    in-out property <string> edit-category: "";
-    in-out property <bool> edit-hidden: false;
-    in-out property <bool> delete-ask: false;
-    in-out property <bool> delete-prefix: false;
-    in-out property <bool> delete-has-prefix: false;
-    in-out property <bool> delete-prefix-shared: false;
-    in-out property <string> delete-prefix-path: "";
-    in-out property <string> new-title: "";
-    in-out property <string> new-path: "";
-    in-out property <int> add-source: 0;
-    in-out property <[string]> runtime-names;
-    in-out property <int> add-runtime-index: 0;
-    in-out property <int> edit-runtime-index: 0;
-    in-out property <[string]> add-sources;
-    in-out property <[SteamOption]> steam-options;
-    in-out property <int> steam-highlight: 0;
-    in-out property <string> steam-filter: "";
-    in-out property <bool> steam-empty: false;
-    in-out property <string> steam-chosen-name: "";
-    in-out property <string> steam-chosen-mark: "";
-    in-out property <image> steam-chosen-icon;
-    in-out property <bool> steam-chosen-has-icon: false;
-    in-out property <bool> add-busy: false;
-    in-out property <string> add-status: "";
-    changed add-source => { root.pick-add-source(root.add-source); }
-    in-out property <string> edit-sgdb-key: "";
-    in-out property <bool> edit-sgdb-nsfw: false;
-    in-out property <string> set-prefix: "";
-    in-out property <string> set-prefix-hint: "";
-    in-out property <int> set-proton-index: 0;
-    in-out property <bool> set-gamemode: false;
-    in-out property <bool> set-mangohud: false;
-    in-out property <bool> set-gamescope: false;
-    in-out property <bool> set-wayland: false;
-    in-out property <bool> set-wow64: false;
-    in-out property <bool> set-umu-update: true;
-    in-out property <[string]> set-gpus;
-    in-out property <int> set-gpu-index: 0;
-    in-out property <string> set-env: "";
-    in-out property <bool> set-verbose: false;
-    in-out property <int> set-language: 0;
-    in-out property <bool> set-gamepad: true;
-    in-out property <bool> set-close-launch: false;
-    in-out property <bool> set-quit-steam: true;
-    in-out property <bool> set-tray: false;
-    in-out property <bool> set-minimized: false;
-    in-out property <bool> set-start-fullscreen: false;
-    in-out property <[string]> startup-category-names;
-    in-out property <int> set-startup-game: 0;
-    in-out property <int> set-startup-category: 0;
-    in-out property <bool> onboarding-open: false;
-    in-out property <bool> onboarding-finishing: false;
-    in-out property <int> onboarding-step: 0;
-    in-out property <int> onboarding-dot-index: 0;
-    in-out property <int> onboarding-dot-count: 2;
-    in-out property <bool> onboarding-can-go-back: false;
-    in-out property <int> onboarding-lang-index: 0;
-    in-out property <bool> onboarding-skip-confirm: false;
-    in-out property <int> onboarding-intro-stage: 3;
-    in-out property <int> onboarding-slide-dir: 1;
-    in-out property <float> onboarding-slide-t: 1.0;
-    in-out property <bool> onboarding-slide-anim: false;
-    in-out property <int> onboarding-faugus-count: 0;
-    in-out property <int> onboarding-faugus-selected-count: 0;
-    in-out property <int> onboarding-faugus-mode: 0;
-    in-out property <string> onboarding-faugus-query: "";
-    in-out property <bool> onboarding-faugus-filtering: false;
-    in-out property <bool> onboarding-faugus-shown-all: false;
-    in-out property <[OnboardingChoice]> onboarding-faugus-items;
-    in-out property <int> onboarding-steam-count: 0;
-    in-out property <int> onboarding-steam-selected-count: 0;
-    in-out property <string> onboarding-steam-query: "";
-    in-out property <bool> onboarding-steam-filtering: false;
-    in-out property <bool> onboarding-steam-shown-all: false;
-    in-out property <[OnboardingChoice]> onboarding-steam-items;
-    in-out property <bool> onboarding-search-focused: false;
-    in-out property <bool> onboarding-env-steam-ok: false;
-    in-out property <bool> onboarding-env-umu-ok: false;
-    in-out property <int> onboarding-env-proton-count: 0;
-    in-out property <bool> onboarding-proton-busy: false;
-    in-out property <int> onboarding-proton-phase: 0;
-    in-out property <bool> onboarding-proton-known: false;
-    in-out property <float> onboarding-proton-progress: 0;
-    in-out property <string> onboarding-proton-amount: "";
-    in-out property <string> onboarding-proton-status: "";
-    in-out property <bool> set-autostart: false;
-    in-out property <bool> set-shortcuts: false;
-    in-out property <string> set-logs-size: "0 B";
-    in-out property <bool> launch-fetch: false;
-    in-out property <int> launch-phase: 0;
-    in-out property <bool> launch-known: false;
-    in-out property <float> launch-progress: 0;
-    in-out property <string> launch-amount: "";
-    in-out property <bool> launch-install: false;
-    in-out property <string> launch-note: "";
-    in-out property <bool> proton-open: false;
-    in-out property <int> proton-variant: 0;
-    in-out property <[string]> proton-names;
-    in-out property <string> proton-status: "";
-    in-out property <bool> proton-busy: false;
-    in-out property <int> proton-phase: 0;
-    in-out property <bool> proton-known: false;
-    in-out property <float> proton-progress: 0;
-    in-out property <string> proton-amount: "";
-    in-out property <[string]> language-names: [@tr("System"), "English", "Français"];
-    in-out property <bool> set-hidden-lock: false;
-    in-out property <bool> hidden-pin-set: false;
-    in-out property <int> set-hidden-relock: 0;
-    in-out property <[string]> hidden-relock-names: [
-        @tr("When leaving Hidden"),
-        @tr("After 5 minutes"),
-        @tr("After 10 minutes"),
-        @tr("After 15 minutes"),
-        @tr("After 1 hour"),
-        @tr("When the session locks"),
-        @tr("Until Arcana quits"),
-    ];
-    in-out property <bool> hidden-pin-open: false;
-    in-out property <string> hidden-pin-digits: "";
-    in-out property <int> hidden-pin-pad: 9;
-    in-out property <int> hidden-pin-wait-min: 0;
-    in-out property <bool> hidden-pin-busy: false;
-    in-out property <bool> hidden-pin-shake: false;
-    in-out property <bool> hidden-pin-wrong: false;
-    in-out property <bool> hidden-pin-mismatch: false;
-    in-out property <int> hidden-pin-prompt: 0;
     in-out property <bool> draft-stage: false;
     in-out property <GameCard> draft-card;
-    in-out property <string> art-query: "";
-    in-out property <int> art-tab: 0;
-    in-out property <int> art-source-filter: 0;
-    in-out property <int> art-choice-mode: 0;
-    in-out property <string> art-picked-key: "";
-    in-out property <[ArtItem]> art-items;
-    in-out property <bool> art-loading: false;
-    in-out property <bool> has-sgdb-key: false;
 
     callback request-options();
     callback request-add();
     callback request-settings();
     callback request-visuals();
-    callback back-to-options();
     callback close-panel();
-    callback save-options();
-    callback save-settings();
-    callback toggle-hidden-lock();
-    callback change-hidden-pin();
-    changed set-hidden-lock => { root.toggle-hidden-lock(); }
-    callback hidden-pin-digit(string);
-    callback hidden-pin-backspace();
-    callback hidden-pin-cancel();
-    callback hidden-pin-move(int, int);
-    callback hidden-pin-press();
-    hidden-pin-move(dx, dy) => { root.shift-pin-pad(dx, dy); }
-    hidden-pin-press => { root.press-pin-pad(); }
-    callback onboarding-pick-lang(int);
-    callback onboarding-next-step();
-    callback onboarding-prev-step();
-    callback onboarding-request-skip();
-    callback onboarding-cancel-skip();
-    callback onboarding-confirm-skip();
-    callback onboarding-pick-faugus-mode(int);
-    callback onboarding-toggle-faugus-item(int);
-    callback onboarding-toggle-faugus-all();
-    callback onboarding-edit-faugus-query(string);
-    callback onboarding-toggle-steam-item(int);
-    callback onboarding-toggle-steam-all();
-    callback onboarding-edit-steam-query(string);
-    callback onboarding-clear-search();
-    callback onboarding-install-proton();
-    callback onboarding-finish();
-    callback save-visuals();
-    callback confirm-add();
-    callback pick-exe();
-    callback pick-game-exe();
-    callback pick-game-prefix();
-    callback refresh-exe-warning();
-    callback blur-new-title();
-    callback edit-art-query(string);
-    callback edit-new-title(string);
-    callback pick-add-source(int);
-    callback type-steam(string);
-    callback open-steam-menu();
-    callback pick-steam(int);
-    callback cancel-add();
-    callback search-art();
-    callback pick-art-tab(int);
-    callback pick-art-source(int);
-    callback pick-art-mode(int);
-    callback pick-art-item(int);
-    callback pick-local-art();
     callback play();
-    callback cancel-launch();
     callback cancel-confirm-stop();
-    callback create-shortcut();
-    callback request-remove();
-    callback confirm-remove(bool);
-    callback winecfg();
-    callback winetricks();
-    callback pick-prefix();
-    callback default-winecfg();
-    callback default-winetricks();
-    callback default-run();
-    callback open-proton-manager();
-    callback close-proton-manager();
-    callback pick-proton-variant(int);
-    callback install-proton(int);
-    callback remove-proton(int);
-    callback clear-logs();
-    callback backup-library();
-    callback restore-library();
     callback select(int);
     callback pick-filter(int);
     callback step-filter(int);
@@ -961,21 +145,11 @@ export component MainWindow inherits Window {
     in-out property <length> filter-scroll: 0px;
     out property <length> search-field-width: 140px + 80px * clamp((root.width - 960px) / 400px, 0.0, 1.0);
     property <length> side-slot: 112px + root.search-field-width + 16px;
-    property <length> filter-room: max(0px, filter-lane.width - q-key.width - e-key.width - 16px);
-    property <bool> filter-fits: chip-row.preferred-width <= root.filter-room;
-    property <length> filter-overflow: max(0px, chip-row.preferred-width - chip-clip.width);
-    out property <length> clamped-filter-scroll: clamp(root.filter-scroll, 0px, root.filter-overflow);
-    out property <bool> show-filter-left: root.clamped-filter-scroll > 0.5px;
-    out property <bool> show-filter-right: root.clamped-filter-scroll < root.filter-overflow - 0.5px;
-    out property <length> filter-nudge-left-x: filter-lane.x + chip-clip.x + 8px;
-    out property <length> filter-nudge-right-x: filter-lane.x + chip-clip.x + chip-clip.width - 8px;
-    property <int> filter-nudge-seq: 0;
-    property <int> filter-nudge-dir: 0;
-    property <length> filter-nudge-mark: 0px;
-    property <bool> filter-nudge-taken: false;
-    property <length> filter-drag-origin: 0px;
-    property <length> filter-drag-base: 0px;
-    property <bool> filter-dragging: false;
+    out property <length> clamped-filter-scroll: filter-lane.clamped-filter-scroll;
+    out property <bool> show-filter-left: filter-lane.show-filter-left;
+    out property <bool> show-filter-right: filter-lane.show-filter-right;
+    out property <length> filter-nudge-left-x: filter-lane.x + filter-lane.chip-clip-x + 8px;
+    out property <length> filter-nudge-right-x: filter-lane.x + filter-lane.chip-clip-x + filter-lane.chip-clip-w - 8px;
     in-out property <bool> rail-fade-on: true;
     property <bool> stage-motion-on: false;
     property <int> prev-selected: 0;
@@ -1004,12 +178,6 @@ export component MainWindow inherits Window {
         && ((root.cards.length - 2 - root.selected) * root.stride + root.clamped-scroll + root.tile > root.rail-span + 1px);
     property <length> rail-pad-left: root.show-rail-left ? 0px : 8px;
     property <length> rail-pad-right: root.show-rail-right ? 0px : 8px;
-    property <int> hovered-index: -1;
-    property <string> hovered-title: "";
-    property <bool> previewing-hover: root.hovered-index >= 0
-        && root.hovered-index < root.cards.length
-        && root.hovered-index != root.selected
-        && root.hovered-title != "";
     property <bool> has-shots: !root.draft-stage && root.cards.length > 0 && root.current-shots.length > 0;
     property <length> shot-gap: 16px;
     property <length> shot-w: (root.width - 64px - 3 * root.shot-gap) / 4;
@@ -1018,12 +186,12 @@ export component MainWindow inherits Window {
     property <length> target-shots-lift: root.has-shots ? (root.shot-h + 64px) : 72px;
     property <length> smooth-shots-lift: root.target-shots-lift;
     property <length> stage-bottom: root.height - root.smooth-shots-lift;
-    out property <float> launch-t: root.mode == 6 ? 1.0 : 0.0;
-    out property <float> shot-t: root.mode == 3 ? 1.0 : 0.0;
-    property <float> panel-t: (root.mode == 1 || root.mode == 2 || root.mode == 5) ? 1.0 : 0.0;
+    out property <float> launch-t: root.mode == AppMode.launching ? 1.0 : 0.0;
+    out property <float> shot-t: root.mode == AppMode.shots ? 1.0 : 0.0;
+    property <float> panel-t: (root.mode == AppMode.options || root.mode == AppMode.add || root.mode == AppMode.visuals) ? 1.0 : 0.0;
     // 0 keeps the options page in the sheet. 1 parks the artwork page there.
     property <float> sheet-page: root.panel-is-options ? 0.0 : 1.0;
-    property <float> settings-t: root.mode == 4 ? 1.0 : 0.0;
+    property <float> settings-t: root.mode == AppMode.settings ? 1.0 : 0.0;
     property <bool> panel-is-add: false;
     property <bool> panel-is-options: false;
     property <bool> art-from-options: false;
@@ -1113,7 +281,7 @@ export component MainWindow inherits Window {
     }
 
     public function play-heart() {
-        stage-heart.play();
+        stage-details.play-heart();
     }
 
     public function startup-category-label(index: int) -> string {
@@ -1130,7 +298,7 @@ export component MainWindow inherits Window {
     }
 
     function handle-row-scroll(event: PointerScrollEvent) -> EventResult {
-        if (root.mode != 0 || root.cards.length <= 1) {
+        if (root.mode != AppMode.shelf || root.cards.length <= 1) {
             return reject;
         }
         let raw = abs(event.delta-x) >= abs(event.delta-y) ? event.delta-x : event.delta-y;
@@ -1145,153 +313,8 @@ export component MainWindow inherits Window {
         return accept;
     }
 
-    function handle-filter-scroll(event: PointerScrollEvent) -> EventResult {
-        if (root.mode != 0) {
-            return reject;
-        }
-        let raw = abs(event.delta-x) >= abs(event.delta-y) ? event.delta-x : event.delta-y;
-        if (raw != 0px && root.filter-overflow > 0px) {
-            root.filter-scroll = clamp(root.clamped-filter-scroll - raw, 0px, root.filter-overflow);
-        }
-        return accept;
-    }
-
-    function begin-filter-drag(clip-x: length) {
-        root.filter-drag-origin = clip-x;
-        root.filter-drag-base = root.clamped-filter-scroll;
-        root.filter-dragging = false;
-    }
-
-    function update-filter-drag(clip-x: length) {
-        let dx = clip-x - root.filter-drag-origin;
-        if (!root.filter-dragging && abs(dx) > 6px) {
-            root.filter-dragging = true;
-        }
-        if (root.filter-dragging && root.filter-overflow > 0px) {
-            root.filter-scroll = clamp(root.filter-drag-base - dx, 0px, root.filter-overflow);
-        }
-    }
-
-    function end-filter-drag() {
-        root.filter-dragging = false;
-    }
-
-    function place-filter-chip(chip-x: length, chip-w: length, cur: length) {
-        let view = chip-clip.width;
-        let max-off = root.filter-overflow;
-        if (max-off <= 0px || view <= 0px) {
-            root.filter-scroll = 0px;
-            return;
-        }
-        if (chip-w >= view || chip-x < cur) {
-            root.filter-scroll = clamp(chip-x, 0px, max-off);
-        } else if (chip-x + chip-w > cur + view) {
-            root.filter-scroll = clamp(chip-x + chip-w - view, 0px, max-off);
-        } else {
-            root.filter-scroll = cur;
-        }
-    }
-
-    function reveal-filter-chip(chip-x: length, chip-w: length) {
-        root.place-filter-chip(chip-x, chip-w, root.clamped-filter-scroll);
-    }
-
-    function nudge-filter(dir: int) {
-        if (root.mode != 0 || root.filter-overflow <= 0px) {
-            return;
-        }
-        root.filter-nudge-dir = dir;
-        root.filter-nudge-mark = root.clamped-filter-scroll;
-        root.filter-nudge-taken = false;
-        root.filter-nudge-seq += 1;
-    }
-
-    function propose-filter-nudge(seq: int, chip-x: length, chip-w: length) {
-        if (seq != root.filter-nudge-seq || chip-w <= 0px || root.filter-nudge-dir == 0) {
-            return;
-        }
-        let mark = root.filter-nudge-mark;
-        let view = chip-clip.width;
-        if (root.filter-nudge-dir > 0) {
-            if (root.filter-nudge-taken) {
-                return;
-            }
-            if (chip-x + chip-w > mark + view + 0.5px) {
-                root.filter-nudge-taken = true;
-                root.place-filter-chip(chip-x, chip-w, mark);
-            }
-        } else if (chip-x < mark - 0.5px) {
-            root.place-filter-chip(chip-x, chip-w, mark);
-        }
-    }
-
-    function shift-pin-pad(dx: int, dy: int) {
-        if !root.hidden-pin-open {
-            return;
-        }
-        if dy < 0 {
-            if root.hidden-pin-pad == 9 {
-                root.hidden-pin-pad = 7;
-            } else if root.hidden-pin-pad >= 3 {
-                root.hidden-pin-pad -= 3;
-            }
-        } else if dy > 0 {
-            if root.hidden-pin-pad == 9 {
-            } else if root.hidden-pin-pad >= 6 {
-                root.hidden-pin-pad = 9;
-            } else {
-                root.hidden-pin-pad += 3;
-            }
-        }
-        if dx < 0 {
-            if root.hidden-pin-pad == 1 || root.hidden-pin-pad == 2 || root.hidden-pin-pad == 4
-                || root.hidden-pin-pad == 5 || root.hidden-pin-pad == 7 || root.hidden-pin-pad == 8 {
-                root.hidden-pin-pad -= 1;
-            }
-        } else if dx > 0 {
-            if root.hidden-pin-pad == 0 || root.hidden-pin-pad == 1 || root.hidden-pin-pad == 3
-                || root.hidden-pin-pad == 4 || root.hidden-pin-pad == 6 || root.hidden-pin-pad == 7 {
-                root.hidden-pin-pad += 1;
-            }
-        }
-    }
-
-    function press-pin-pad() {
-        if !root.hidden-pin-open {
-            return;
-        }
-        if root.hidden-pin-pad == 9 {
-            root.hidden-pin-digit("0");
-        } else if root.hidden-pin-pad == 0 {
-            root.hidden-pin-digit("1");
-        } else if root.hidden-pin-pad == 1 {
-            root.hidden-pin-digit("2");
-        } else if root.hidden-pin-pad == 2 {
-            root.hidden-pin-digit("3");
-        } else if root.hidden-pin-pad == 3 {
-            root.hidden-pin-digit("4");
-        } else if root.hidden-pin-pad == 4 {
-            root.hidden-pin-digit("5");
-        } else if root.hidden-pin-pad == 5 {
-            root.hidden-pin-digit("6");
-        } else if root.hidden-pin-pad == 6 {
-            root.hidden-pin-digit("7");
-        } else if root.hidden-pin-pad == 7 {
-            root.hidden-pin-digit("8");
-        } else {
-            root.hidden-pin-digit("9");
-        }
-    }
-
-    function click-filter(idx: int, chip-x: length, chip-w: length) {
-        if (root.mode == 0 && !root.filter-dragging) {
-            root.pick-filter(idx);
-            root.reveal-filter-chip(chip-x, chip-w);
-        }
-    }
-
     function step-rail(dir: int) {
-        if (root.mode != 0 || root.cards.length <= 1) {
+        if (root.mode != AppMode.shelf || root.cards.length <= 1) {
             return;
         }
         let base = root.clamped-scroll;
@@ -1322,14 +345,12 @@ export component MainWindow inherits Window {
 
     changed filter-index => {
         root.scroll-target = 0px;
-        root.hovered-index = -1;
-        root.hovered-title = "";
+        shelf-layer.clear-hover();
     }
 
     changed cards => {
         root.scroll-target = 0px;
-        root.hovered-index = -1;
-        root.hovered-title = "";
+        shelf-layer.clear-hover();
         if (root.cards.length > 0) {
             let next-card = root.cards[clamp(root.selected, 0, root.cards.length - 1)];
             if (root.shown-card.id != "" && root.shown-card.id != next-card.id) {
@@ -1355,23 +376,23 @@ export component MainWindow inherits Window {
     }
 
     changed mode => {
-        if (root.mode == 1) {
+        if (root.mode == AppMode.options) {
             root.panel-is-options = true;
         }
-        if (root.mode == 2) {
+        if (root.mode == AppMode.add) {
             root.panel-is-add = true;
             root.panel-is-options = false;
             root.art-from-options = false;
         }
-        if (root.mode == 5) {
+        if (root.mode == AppMode.visuals) {
             root.panel-is-add = false;
             root.panel-is-options = false;
         }
-        if (root.mode == 0 || root.mode == 6) {
+        if (root.mode == AppMode.shelf || root.mode == AppMode.launching) {
             root.art-from-options = false;
             keys.focus();
         }
-        if (root.mode != 3) {
+        if (root.mode != AppMode.shots) {
             root.stop-preview();
         }
     }
@@ -1382,7 +403,7 @@ export component MainWindow inherits Window {
     // The search field is the focused item while it is open. Hiding it drops
     // that focus, and the next shortcut is discarded with it.
     changed search-open => {
-        if (!root.search-open && (root.mode == 0 || root.mode == 6)) {
+        if (!root.search-open && (root.mode == AppMode.shelf || root.mode == AppMode.launching)) {
             keys.focus();
         }
     }
@@ -1395,10 +416,9 @@ export component MainWindow inherits Window {
         root.viewport-resized();
     }
 
-    // Leaving a list step destroys the search field. If it still held the
-    // keyboard, later Enter and arrows would reach nobody.
-    changed onboarding-step => {
-        if (root.onboarding-open) {
+    property <int> _onboarding-step: OnboardingBridge.step;
+    changed _onboarding-step => {
+        if (OnboardingBridge.open) {
             keys.focus();
         }
     }
@@ -1406,7 +426,7 @@ export component MainWindow inherits Window {
     changed onboarding-restore-keys => {
         if (root.onboarding-restore-keys) {
             root.onboarding-restore-keys = false;
-            if (root.onboarding-open) {
+            if (OnboardingBridge.open) {
                 keys.focus();
             }
         }
@@ -1416,18 +436,6 @@ export component MainWindow inherits Window {
         if (root.hidden-pin-restore-keys) {
             root.hidden-pin-restore-keys = false;
             keys.focus();
-        }
-    }
-
-    function handle-onboarding-escape() {
-        if root.onboarding-search-focused && (root.onboarding-step == 1 ? root.onboarding-faugus-query : root.onboarding-steam-query) != "" {
-            root.onboarding-clear-search();
-        } else if root.onboarding-skip-confirm {
-            root.onboarding-cancel-skip();
-        } else if root.onboarding-can-go-back && !root.onboarding-proton-busy {
-            root.onboarding-prev-step();
-        } else if root.onboarding-step == 0 {
-            root.onboarding-request-skip();
         }
     }
 
@@ -1441,82 +449,28 @@ export component MainWindow inherits Window {
             if event.text == Key.F11 {
                 root.toggle-fullscreen();
                 accept
-            } else if root.onboarding-open {
-                if root.onboarding-finishing {
-                    accept
-                } else if event.text == Key.Escape {
-                    root.handle-onboarding-escape();
-                    accept
-                } else if root.onboarding-search-focused && (event.text == Key.Return || event.text == Key.Tab) {
+            } else if OnboardingBridge.open {
+                if !OnboardingBridge.finishing && OnboardingBridge.search-focused && (event.text == Key.Return || event.text == Key.Tab) {
                     keys.focus();
                     accept
-                } else if root.onboarding-search-focused {
-                    reject
-                } else if event.text == Key.Return {
-                    if root.onboarding-skip-confirm {
-                        root.onboarding-confirm-skip();
-                    } else if root.onboarding-step == 3 {
-                        if !root.onboarding-proton-busy {
-                            root.onboarding-finish();
-                        }
-                    } else {
-                        root.onboarding-next-step();
-                    }
-                    accept
-                } else if !root.onboarding-skip-confirm && root.onboarding-step == 1 && event.text == Key.LeftArrow {
-                    root.onboarding-pick-faugus-mode(max(0, root.onboarding-faugus-mode - 1));
-                    accept
-                } else if !root.onboarding-skip-confirm && root.onboarding-step == 1 && event.text == Key.RightArrow {
-                    root.onboarding-pick-faugus-mode(min(2, root.onboarding-faugus-mode + 1));
-                    accept
                 } else {
-                    accept
+                    OnboardingBridge.handle-key(event.text)
                 }
-            } else if root.hidden-pin-open {
-                if event.text == Key.Escape {
-                    root.hidden-pin-cancel();
-                    accept
-                } else if root.hidden-pin-wait-min > 0 || root.hidden-pin-busy {
-                    accept
-                } else if event.text == Key.Backspace {
-                    root.hidden-pin-backspace();
-                    accept
-                } else if event.text == Key.Return {
-                    root.press-pin-pad();
-                    accept
-                } else if event.text == Key.LeftArrow {
-                    root.shift-pin-pad(-1, 0);
-                    accept
-                } else if event.text == Key.RightArrow {
-                    root.shift-pin-pad(1, 0);
-                    accept
-                } else if event.text == Key.UpArrow {
-                    root.shift-pin-pad(0, -1);
-                    accept
-                } else if event.text == Key.DownArrow {
-                    root.shift-pin-pad(0, 1);
-                    accept
-                } else if event.text == "0" || event.text == "1" || event.text == "2" || event.text == "3"
-                    || event.text == "4" || event.text == "5" || event.text == "6" || event.text == "7"
-                    || event.text == "8" || event.text == "9" {
-                    root.hidden-pin-digit(event.text);
-                    accept
-                } else {
-                    accept
-                }
-            } else if event.text == Key.Escape && root.mode == 6 {
-                root.cancel-launch();
+            } else if HiddenPinBridge.open {
+                HiddenPinBridge.handle-key(event.text)
+            } else if event.text == Key.Escape && root.mode == AppMode.launching {
+                LaunchBridge.cancel-launch();
                 accept
-            } else if event.text == Key.Escape && root.proton-open {
-                root.close-proton-manager();
+            } else if event.text == Key.Escape && SettingsBridge.proton-open {
+                SettingsBridge.close-proton-manager();
                 accept
-            } else if event.text == Key.Escape && root.mode != 0 {
+            } else if event.text == Key.Escape && root.mode != AppMode.shelf {
                 root.close-panel();
                 accept
             } else if event.text == Key.Escape && root.search-open {
                 root.close-search();
                 accept
-            } else if event.text == Key.Escape && root.mode == 0 && root.confirm-stop {
+            } else if event.text == Key.Escape && root.mode == AppMode.shelf && root.confirm-stop {
                 root.cancel-confirm-stop();
                 accept
             } else {
@@ -1525,14 +479,14 @@ export component MainWindow inherits Window {
         }
 
         key-pressed(event) => {
-            if root.onboarding-open {
+            if OnboardingBridge.open {
                 accept
-            } else if root.hidden-pin-open {
+            } else if HiddenPinBridge.open {
                 accept
-            } else if root.mode == 3 && event.text == Key.Return {
+            } else if root.mode == AppMode.shots && event.text == Key.Return {
                 root.close-panel();
                 accept
-            } else if root.mode != 0 {
+            } else if root.mode != AppMode.shelf {
                 reject
             } else if search-field.has-focus {
                 reject
@@ -1576,637 +530,100 @@ export component MainWindow inherits Window {
             }
         }
 
-    if root.prev-has-hero && root.hero-fade < 0.999: Rectangle {
-        x: 0px;
-        y: 0px;
-        width: 100%;
-        height: 100%;
-        background: #0f0f10;
-        opacity: root.current-has-hero ? 1.0 : (1.0 - root.hero-fade);
-        clip: true;
-
-        Rectangle {
-            x: -parent.width * 0.02 * root.launch-t;
-            y: -parent.height * 0.02 * root.launch-t;
-            width: parent.width * (1.0 + 0.04 * root.launch-t);
-            height: parent.height * (1.0 + 0.04 * root.launch-t);
-
-            Image {
-                source: root.prev-hero;
-                width: 100%;
-                height: 100%;
-                image-fit: cover;
-                image-rendering: smooth;
-            }
-        }
-
-        Rectangle {
-            width: 100%;
-            height: 100%;
-            background: @radial-gradient(ellipse self.width * 0.80 self.height * 0.80 at self.width * 0.56 self.height * 0.46, #0b0c0f00 48%, #0b0c0f33 74%, #0b0c0f94 100%);
-        }
+    HeroBackdrop {
+        prev-hero: root.prev-hero;
+        prev-has-hero: root.prev-has-hero;
+        current-hero: root.current-hero;
+        current-has-hero: root.current-has-hero;
+        hero-fade: root.hero-fade;
+        launch-t: root.launch-t;
+        top-drift: root.top-drift;
+        bottom-drift: root.bottom-drift;
+        show-library-ui: root.show-library-ui;
+        ui-alpha: root.ui-alpha;
     }
 
-    if root.current-has-hero: Rectangle {
-        x: 0px;
-        y: 0px;
-        width: 100%;
-        height: 100%;
-        background: #0f0f10;
-        opacity: root.hero-fade;
-        clip: true;
-
-        Rectangle {
-            x: -parent.width * 0.02 * root.launch-t;
-            y: -parent.height * 0.02 * root.launch-t;
-            width: parent.width * (1.0 + 0.04 * root.launch-t);
-            height: parent.height * (1.0 + 0.04 * root.launch-t);
-
-            Image {
-                source: root.current-hero;
-                width: 100%;
-                height: 100%;
-                image-fit: cover;
-                image-rendering: smooth;
-            }
-        }
-
-        Rectangle {
-            width: 100%;
-            height: 100%;
-            background: @radial-gradient(ellipse self.width * 0.80 self.height * 0.80 at self.width * 0.56 self.height * 0.46, #0b0c0f00 48%, #0b0c0f33 74%, #0b0c0f94 100%);
-        }
+    shelf-layer := ShelfLayer {
+        mode: root.mode;
+        cards: root.cards;
+        shelf: root.shelf;
+        selected: root.selected;
+        prev-selected: root.prev-selected;
+        shown-card: root.shown-card;
+        prev-active-card: root.prev-active-card;
+        has-prev-active: root.has-prev-active;
+        active-fade: root.active-fade;
+        hero-live: root.hero-live;
+        draft-stage: root.draft-stage;
+        draft-card: root.draft-card;
+        current-title: root.current-title;
+        search-active: root.search-active;
+        library-empty: root.library-empty;
+        filter-index: root.filter-index;
+        show-library-ui: root.show-library-ui;
+        ui-alpha: root.ui-alpha;
+        top-drift: root.top-drift;
+        row-slide: root.row-slide;
+        slide-armed: root.slide-armed;
+        cull-armed: root.cull-armed;
+        rail-fade-on: root.rail-fade-on;
+        probe-id: root.probe-id;
+        scroll-target <=> root.scroll-target;
+        probe-presence <=> root.probe-presence;
+        probe-x <=> root.probe-x;
+        tile: root.tile;
+        sel-outer: root.sel-outer;
+        ring-inset: root.ring-inset;
+        shelf-y: root.shelf-y;
+        row-pad: root.row-pad;
+        shelf-h: root.shelf-h;
+        tile-top: root.tile-top;
+        focus-x: root.focus-x;
+        rail-x: root.rail-x;
+        stride: root.stride;
+        rail-span: root.rail-span;
+        rail-shift: root.rail-shift;
+        show-rail-left: root.show-rail-left;
+        show-rail-right: root.show-rail-right;
+        rail-pad-left: root.rail-pad-left;
+        rail-pad-right: root.rail-pad-right;
+        ink: root.ink;
+        secondary: root.secondary;
+        request-add => { root.request-add(); }
+        select(i) => { root.select(i); }
+        step-rail(d) => { root.step-rail(d); }
+        row-scrolled(e) => { return root.handle-row-scroll(e); }
     }
 
-    Rectangle {
-        x: 0px;
-        y: root.top-drift;
-        width: 100%;
-        height: 248px;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
-        background: @linear-gradient(180deg, #0b0c0fd9 0%, #0b0c0f94 48%, #0b0c0f4d 78%, #0b0c0f00 100%);
-    }
-
-    Rectangle {
-        x: 0px;
-        y: root.bottom-drift;
-        width: 100%;
-        height: 100%;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
-        background: @radial-gradient(ellipse self.width * 0.56 self.height * 0.40 at self.width * 0.14 self.height * 0.88, #0b0c0fa8 0%, #0b0c0f59 52%, #0b0c0f00 100%);
-    }
-
-    Rectangle {
-        x: 0px;
-        y: parent.height - self.height + root.bottom-drift;
-        width: 100%;
-        height: parent.height * 0.38;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
-        background: @linear-gradient(180deg, #0b0c0f00 0%, #0b0c0f4d 44%, #0b0c0fa6 78%, #0b0c0fd9 100%);
-    }
-
-    add-tile := Rectangle {
-        property <bool> hovered: root.mode == 0 && add-touch.has-hover;
-        property <length> grow: self.hovered ? 4px : 0px;
-        animate grow { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-        x: 32px;
-        y: root.tile-top + root.top-drift;
-        width: root.tile;
-        height: root.tile;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
-        background: #00000000;
-
-        Rectangle {
-            x: -parent.grow;
-            y: -parent.grow;
-            width: parent.width + 2 * parent.grow;
-            height: parent.height + 2 * parent.grow;
-            border-radius: parent.hovered ? 16px : 14px;
-            background: parent.hovered ? #2a2824d9 : #161619b8;
-            border-width: parent.hovered ? 2px : 1px;
-            border-color: parent.hovered ? #efe9ded9 : #efe9de22;
-            animate background, border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-            Text {
-                text: "+";
-                color: root.ink;
-                font-size: 32px;
-                font-weight: 400;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-        }
-        add-touch := TouchArea {
-            enabled: root.mode == 0;
-            clicked => { root.request-add(); }
-        }
-    }
-
-    if root.cards.length == 0 && !root.draft-stage: VerticalLayout {
-        y: (parent.height - self.height) / 2;
-        width: 100%;
-        height: self.preferred-height;
-        spacing: 8px;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
-        Text {
-            text: root.search-active && !root.library-empty ? @tr("No games match")
-                : (!root.library-empty && root.filter-index == 2) ? @tr("Nothing played in the last 30 days")
-                : (!root.library-empty && root.filter-index == 1) ? @tr("No favorites yet")
-                : @tr("No games yet");
-            color: root.ink;
-            font-size: 32px;
-            font-weight: 500;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-        }
-        Text {
-            visible: !(root.search-active && !root.library-empty);
-            text: root.search-active && !root.library-empty ? ""
-                : (!root.library-empty && root.filter-index == 2) ? @tr("Launch a game to see it here")
-                : (!root.library-empty && root.filter-index == 1) ? @tr("Mark a game with the heart")
-                : @tr("Add a Windows executable to start the row");
-            color: root.secondary;
-            font-size: 14px;
-            horizontal-alignment: center;
-        }
-    }
-
-    if root.mode == 0 && root.cards.length > 0 && !root.draft-stage: TouchArea {
-        x: root.focus-x;
-        y: root.shelf-y;
-        width: parent.width - self.x;
-        height: root.shelf-h;
-        scroll-event(event) => { return root.handle-row-scroll(event); }
-    }
-
-    if root.draft-stage || root.cards.length > 0 || root.hero-live > 0.02: active-card := Rectangle {
-        property <GameCard> item: root.draft-stage
-            ? root.draft-card
-            : (root.cards.length > 0
-                ? root.cards[clamp(root.selected, 0, root.cards.length - 1)]
-                : root.shown-card);
-        property <length> arrive-inset: (1.0 - root.active-fade) * 3.5px;
-        x: root.focus-x;
-        y: root.tile-top + root.top-drift;
-        width: root.sel-outer;
-        height: root.sel-outer;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha * root.hero-live;
-        border-radius: 20px;
-        border-width: 2.5px;
-        border-color: #ffffff;
-        background: #00000000;
-
-        Rectangle {
-            x: root.ring-inset;
-            y: root.ring-inset;
-            width: parent.width - 2 * root.ring-inset;
-            height: parent.height - 2 * root.ring-inset;
-            border-radius: 14px;
-            background: #19191b;
-            drop-shadow-blur: 18px;
-            drop-shadow-color: #00000066;
-            drop-shadow-offset-y: 4px;
-
-            if root.has-prev-active && root.active-fade < 0.999: CardFace {
-                width: 100%;
-                height: 100%;
-                radius: 14px;
-                card: root.prev-active-card;
-            }
-
-            CardFace {
-                x: active-card.arrive-inset;
-                y: active-card.arrive-inset;
-                width: parent.width - 2 * active-card.arrive-inset;
-                height: parent.height - 2 * active-card.arrive-inset;
-                radius: 14px;
-                opacity: root.active-fade;
-                card: active-card.item;
-            }
-        }
-        TouchArea {
-            clicked => {
-                root.scroll-target = 0px;
-            }
-            scroll-event(event) => { return root.handle-row-scroll(event); }
-        }
-    }
-
-    if root.cards.length > 1 || root.row-slide: rail := Rectangle {
-        x: root.rail-x - root.rail-pad-left;
-        y: root.shelf-y + root.top-drift;
-        width: max(0px, parent.width - 32px + root.rail-pad-right - self.x);
-        height: root.shelf-h;
-        visible: root.show-library-ui;
-        opacity: (root.draft-stage ? 0.22 : 1.0) * root.ui-alpha;
-        clip: true;
-        if !root.row-slide: Rectangle {
-            width: 100%;
-            height: 100%;
-            for card[index] in root.cards: card-slot := Rectangle {
-            property <bool> picked: index == root.selected;
-            property <bool> in-rail: !self.picked && (index > root.selected || root.scroll-target > 0px);
-            property <float> presence: self.in-rail ? 1.0 : 0.0;
-            property <int> slot: !self.in-rail
-                ? (index < root.prev-selected ? index : max(0, index - 1))
-                : (index < root.selected ? index : (index - 1));
-            property <length> rel-x: slot * root.stride + root.rail-shift;
-            property <length> vis-left: max(0px, self.rel-x);
-            property <length> vis-right: min(root.rail-span, self.rel-x + root.tile);
-            property <length> vis-w: clamp(self.vis-right - self.vis-left, 0px, root.tile);
-            property <float> edge-alpha: self.vis-w >= root.tile - 0.5px
-                ? 1.0
-                : clamp(0.15 + 0.75 * (self.vis-w / root.tile), 0.0, 0.9);
-            property <bool> hovered: self.in-rail && root.mode == 0 && card-touch.has-hover;
-            property <length> grow: (self.hovered && self.vis-w >= root.tile * 0.75) ? 5px : 0px;
-            property <length> fade-shrink: (1.0 - self.presence) * 5px;
-            property <length> delta: self.grow - self.fade-shrink;
-            animate grow { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-            animate presence {
-                duration: self.in-rail ? 220ms : 180ms;
-                easing: cubic-bezier(0.22, 1, 0.36, 1);
-                enabled: root.rail-fade-on;
-            }
-            x: root.rail-pad-left + self.rel-x;
-            y: root.row-pad;
-            z: self.hovered ? 5 : 0;
-            width: root.tile;
-            height: root.tile;
-            opacity: self.presence * self.edge-alpha;
-            visible: self.presence > 0.01
-                && self.x + self.width >= -24px
-                && self.x <= rail.width + 24px;
-            background: #00000000;
-
-            Rectangle {
-                x: -card-slot.delta;
-                y: -card-slot.delta;
-                width: card-slot.width + 2 * card-slot.delta;
-                height: card-slot.height + 2 * card-slot.delta;
-                border-radius: 14px;
-                background: #19191b;
-                drop-shadow-blur: card-slot.hovered ? 20px : 12px;
-                drop-shadow-color: card-slot.vis-w < root.tile - 0.5px
-                    ? #00000026
-                    : (card-slot.hovered ? #000000a6 : #00000066);
-                drop-shadow-offset-y: card-slot.hovered ? 6px : 4px;
-
-                CardFace {
-                    width: 100%;
-                    height: 100%;
-                    radius: 14px;
-                    card: card;
-                }
-
-                Rectangle {
-                    width: 100%;
-                    height: 100%;
-                    border-radius: parent.border-radius;
-                    background: #00000000;
-                    border-width: card-slot.hovered ? 2px : 1px;
-                    border-color: card-slot.hovered ? #efe9dee6 : #efe9de14;
-                    animate border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-                }
-            }
-            card-touch := TouchArea {
-                enabled: root.mode == 0 && card-slot.in-rail;
-                clicked => {
-                    root.select(index);
-                }
-                scroll-event(event) => { return root.handle-row-scroll(event); }
-                changed has-hover => {
-                    if self.has-hover {
-                        root.hovered-index = index;
-                        root.hovered-title = card.title;
-                    } else if root.hovered-index == index {
-                        root.hovered-index = -1;
-                        root.hovered-title = "";
-                    }
-                }
-            }
-        }
-        }
-        if root.row-slide: Rectangle {
-            width: 100%;
-            height: 100%;
-            for tile in root.shelf: SlideTile {
-                card: tile.card;
-                logical: tile.logical;
-                leaving: tile.leaving;
-                fresh: tile.fresh;
-                was-shown: tile.was-shown;
-                origin-x: tile.origin-x;
-                selected: root.selected;
-                prev-selected: root.prev-selected;
-                scroll-target: root.scroll-target;
-                rail-shift: root.rail-shift;
-                stride: root.stride;
-                tile-size: root.tile;
-                rail-span: root.rail-span;
-                pad: root.rail-pad-left;
-                clip-width: rail.width;
-                row-pad: root.row-pad;
-                mode: root.mode;
-                slide-armed: root.slide-armed;
-                cull-armed: root.cull-armed;
-                probe-id: root.probe-id;
-                chosen(idx) => { root.select(idx); }
-                hover-on(idx, title) => {
-                    root.hovered-index = idx;
-                    root.hovered-title = title;
-                }
-                hover-off(idx) => {
-                    if (root.hovered-index == idx) {
-                        root.hovered-index = -1;
-                        root.hovered-title = "";
-                    }
-                }
-                scrolled(event) => { return root.handle-row-scroll(event); }
-                tracked(presence, at-x) => {
-                    root.probe-presence = presence;
-                    root.probe-x = at-x;
-                }
-            }
-        }
-    }
-
-    if root.cards.length > 1: RailArrow {
-        x: root.rail-x + 4px;
-        y: root.tile-top + (root.tile - self.height) / 2 + root.top-drift;
-        left-dir: true;
-        shown: root.show-rail-left && root.show-library-ui;
-        interactive: root.mode == 0 && !root.draft-stage;
-        fade-on: root.rail-fade-on;
-        stage-scale: (root.draft-stage ? 0.22 : 1.0) * root.ui-alpha;
-        clicked => { root.step-rail(-1); }
-        scrolled(event) => { return root.handle-row-scroll(event); }
-    }
-
-    if root.cards.length > 1: RailArrow {
-        x: parent.width - 32px - self.width;
-        y: root.tile-top + (root.tile - self.height) / 2 + root.top-drift;
-        left-dir: false;
-        shown: root.show-rail-right && root.show-library-ui;
-        interactive: root.mode == 0 && !root.draft-stage;
-        fade-on: root.rail-fade-on;
-        stage-scale: (root.draft-stage ? 0.22 : 1.0) * root.ui-alpha;
-        clicked => { root.step-rail(1); }
-        scrolled(event) => { return root.handle-row-scroll(event); }
-    }
-
-    if root.cards.length > 0 || root.draft-stage: Text {
-        x: root.rail-x;
-        y: root.tile-top + root.tile + 12px + root.top-drift;
-        width: parent.width - self.x - 32px;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
-        text: (!root.draft-stage && root.previewing-hover) ? root.hovered-title : root.current-title;
-        color: (!root.draft-stage && root.previewing-hover) ? root.secondary : root.ink;
-        font-size: 15px;
-        font-weight: 500;
-        overflow: elide;
-    }
-
-    filter-lane := Rectangle {
+    filter-lane := FilterBar {
         x: root.side-slot;
         y: 16px + root.top-drift;
         width: max(0px, parent.width - root.side-slot - root.side-slot);
         height: 28px;
         visible: root.show-library-ui;
         opacity: root.ui-alpha;
-
-        q-key := Keycap {
-            x: root.filter-fits
-                ? max(0px, (parent.width - self.width - e-key.width - chip-row.preferred-width - 16px) / 2)
-                : 0px;
-            y: 4px;
-            label: "Q";
-            interactive: root.mode == 0;
-            clicked => { root.step-filter(-1); }
-        }
-
-        chip-clip := Rectangle {
-            x: q-key.x + q-key.width + 8px;
-            y: 0px;
-            width: root.filter-fits
-                ? chip-row.preferred-width
-                : max(0px, e-key.x - 8px - self.x);
-            height: 28px;
-            clip: true;
-
-            TouchArea {
-                enabled: root.mode == 0;
-                moved => {
-                    if (self.pressed) {
-                        root.update-filter-drag(self.mouse-x);
-                    }
-                }
-                pointer-event(event) => {
-                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
-                        root.begin-filter-drag(self.mouse-x);
-                    } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                        root.end-filter-drag();
-                    }
-                }
-                scroll-event(event) => { return root.handle-filter-scroll(event); }
-            }
-
-            chip-row := HorizontalLayout {
-                x: root.filter-overflow > 0px
-                    ? -root.clamped-filter-scroll
-                    : (chip-clip.width - self.preferred-width) / 2;
-                y: 0px;
-                width: self.preferred-width;
-                height: 28px;
-                spacing: 8px;
-                alignment: start;
-                FilterChip {
-                    label: @tr("All");
-                    active: root.filter-index == 0;
-                    interactive: root.mode == 0;
-                    view-origin: root.clamped-filter-scroll;
-                    view-width: chip-clip.width;
-                    nudge-seq: root.filter-nudge-seq;
-                    picked(cx, cw) => { root.click-filter(0, cx, cw); }
-                    scrolled(event) => { return root.handle-filter-scroll(event); }
-                    drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
-                    drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
-                    drag-ended => { root.end-filter-drag(); }
-                    ensure-shown(cx, cw) => { root.reveal-filter-chip(cx, cw); }
-                    nudge-offer(seq, cx, cw) => { root.propose-filter-nudge(seq, cx, cw); }
-                }
-                FilterChip {
-                    label: @tr("Favorites");
-                    active: root.filter-index == 1;
-                    interactive: root.mode == 0;
-                    view-origin: root.clamped-filter-scroll;
-                    view-width: chip-clip.width;
-                    nudge-seq: root.filter-nudge-seq;
-                    picked(cx, cw) => { root.click-filter(1, cx, cw); }
-                    scrolled(event) => { return root.handle-filter-scroll(event); }
-                    drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
-                    drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
-                    drag-ended => { root.end-filter-drag(); }
-                    ensure-shown(cx, cw) => { root.reveal-filter-chip(cx, cw); }
-                    nudge-offer(seq, cx, cw) => { root.propose-filter-nudge(seq, cx, cw); }
-                }
-                FilterChip {
-                    label: @tr("Recently played");
-                    active: root.filter-index == 2;
-                    interactive: root.mode == 0;
-                    view-origin: root.clamped-filter-scroll;
-                    view-width: chip-clip.width;
-                    nudge-seq: root.filter-nudge-seq;
-                    picked(cx, cw) => { root.click-filter(2, cx, cw); }
-                    scrolled(event) => { return root.handle-filter-scroll(event); }
-                    drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
-                    drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
-                    drag-ended => { root.end-filter-drag(); }
-                    ensure-shown(cx, cw) => { root.reveal-filter-chip(cx, cw); }
-                    nudge-offer(seq, cx, cw) => { root.propose-filter-nudge(seq, cx, cw); }
-                }
-                FilterChip {
-                    label: @tr("Hidden");
-                    active: root.filter-index == 3;
-                    interactive: root.mode == 0;
-                    view-origin: root.clamped-filter-scroll;
-                    view-width: chip-clip.width;
-                    nudge-seq: root.filter-nudge-seq;
-                    picked(cx, cw) => { root.click-filter(3, cx, cw); }
-                    scrolled(event) => { return root.handle-filter-scroll(event); }
-                    drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
-                    drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
-                    drag-ended => { root.end-filter-drag(); }
-                    ensure-shown(cx, cw) => { root.reveal-filter-chip(cx, cw); }
-                    nudge-offer(seq, cx, cw) => { root.propose-filter-nudge(seq, cx, cw); }
-                }
-                FilterChip {
-                    label: @tr("Uncategorized");
-                    active: root.filter-index == 4;
-                    interactive: root.mode == 0;
-                    view-origin: root.clamped-filter-scroll;
-                    view-width: chip-clip.width;
-                    nudge-seq: root.filter-nudge-seq;
-                    picked(cx, cw) => { root.click-filter(4, cx, cw); }
-                    scrolled(event) => { return root.handle-filter-scroll(event); }
-                    drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
-                    drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
-                    drag-ended => { root.end-filter-drag(); }
-                    ensure-shown(cx, cw) => { root.reveal-filter-chip(cx, cw); }
-                    nudge-offer(seq, cx, cw) => { root.propose-filter-nudge(seq, cx, cw); }
-                }
-                for name[index] in root.extra-filters: FilterChip {
-                    label: name;
-                    active: root.filter-index == index + 5;
-                    interactive: root.mode == 0;
-                    view-origin: root.clamped-filter-scroll;
-                    view-width: chip-clip.width;
-                    nudge-seq: root.filter-nudge-seq;
-                    picked(cx, cw) => { root.click-filter(index + 5, cx, cw); }
-                    scrolled(event) => { return root.handle-filter-scroll(event); }
-                    drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
-                    drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
-                    drag-ended => { root.end-filter-drag(); }
-                    ensure-shown(cx, cw) => { root.reveal-filter-chip(cx, cw); }
-                    nudge-offer(seq, cx, cw) => { root.propose-filter-nudge(seq, cx, cw); }
-                }
-            }
-
-            if root.show-filter-left: FilterChevron {
-                x: 0px;
-                y: (parent.height - self.height) / 2;
-                z: 2;
-                left-dir: true;
-                clicked => { root.nudge-filter(-1); }
-                scrolled(event) => { return root.handle-filter-scroll(event); }
-            }
-
-            if root.show-filter-right: FilterChevron {
-                x: parent.width - self.width;
-                y: (parent.height - self.height) / 2;
-                z: 2;
-                clicked => { root.nudge-filter(1); }
-                scrolled(event) => { return root.handle-filter-scroll(event); }
-            }
-        }
-
-        e-key := Keycap {
-            x: root.filter-fits
-                ? q-key.x + q-key.width + chip-row.preferred-width + 16px
-                : parent.width - self.width;
-            y: 4px;
-            label: "E";
-            interactive: root.mode == 0;
-            clicked => { root.step-filter(1); }
-        }
+        mode: root.mode;
+        filter-index: root.filter-index;
+        extra-filters: root.extra-filters;
+        filter-scroll <=> root.filter-scroll;
+        pick-filter(idx) => { root.pick-filter(idx); }
+        step-filter(dir) => { root.step-filter(dir); }
     }
 
-    settings-btn := Rectangle {
-        x: 32px;
-        y: 14px + root.top-drift;
-        width: 32px;
-        height: 32px;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
-        border-radius: 16px;
-        background: settings-touch.has-hover ? #efe9de1f : #00000000;
-        animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-        Path {
-            x: 7px;
-            y: 7px;
-            width: 18px;
-            height: 18px;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            fill: #00000000;
-            stroke: settings-touch.has-hover ? root.ink : #efe9ded9;
-            stroke-width: 1.85px;
-            commands: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z";
-        }
-        settings-touch := TouchArea {
-            enabled: root.mode == 0;
-            mouse-cursor: pointer;
-            clicked => { root.request-settings(); }
-        }
-    }
-
-    search-btn := Rectangle {
-        x: 72px;
-        y: 14px + root.top-drift;
-        width: 32px;
-        height: 32px;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
-        border-radius: 16px;
-        background: search-touch.has-hover ? #efe9de1f : #00000000;
-        animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-        Path {
-            x: 7px;
-            y: 7px;
-            width: 18px;
-            height: 18px;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            fill: #00000000;
-            stroke: search-touch.has-hover ? root.ink : #efe9ded9;
-            stroke-width: 1.85px;
-            commands: "M10.5 18 a7.5 7.5 0 1 1 0 -15 a7.5 7.5 0 1 1 0 15 M16 16 L21 21";
-        }
-        search-touch := TouchArea {
-            enabled: root.mode == 0;
-            mouse-cursor: pointer;
-            clicked => {
-                if (root.search-open) {
-                    root.close-search();
-                } else {
-                    root.search-open = true;
-                    search-field.focus();
-                }
+    TopBarChrome {
+        mode: root.mode;
+        show-library-ui: root.show-library-ui;
+        ui-alpha: root.ui-alpha;
+        top-drift: root.top-drift;
+        current-clock: root.current-clock;
+        ink: root.ink;
+        request-settings => { root.request-settings(); }
+        toggle-search => {
+            if (root.search-open) {
+                root.close-search();
+            } else {
+                root.search-open = true;
+                search-field.focus();
             }
         }
     }
@@ -2224,246 +641,42 @@ export component MainWindow inherits Window {
         accepted => { root.play(); }
     }
 
-    clock := Text {
-        x: parent.width - self.width - 32px;
-        y: 16px + root.top-drift;
-        visible: root.show-library-ui && root.current-clock != "";
-        opacity: root.ui-alpha;
-        text: root.current-clock;
-        color: root.ink;
-        font-size: 22px;
-        font-weight: 500;
-    }
-
-    stage-controls := VerticalLayout {
-        x: 32px;
-        y: root.stage-bottom - self.height + root.bottom-drift;
-        width: 620px;
-        height: self.preferred-height;
-        spacing: 16px;
-        visible: root.show-library-ui && !root.draft-stage && root.cards.length > 0;
-        opacity: root.ui-alpha;
-
-        HorizontalLayout {
-            spacing: 12px;
-            alignment: start;
-            play-btn := PrimaryStageButton {
-                label: root.current-running
-                    ? (root.confirm-stop ? @tr("Confirm?") : @tr("Stop"))
-                    : @tr("Play");
-                enabled: root.current-running || !root.current-locked;
-                running: root.current-running;
-                confirming: root.confirm-stop;
-                bg: root.play-bg;
-                hover-bg: root.play-hover-bg;
-                fg: root.play-fg;
-                clicked => { if (root.mode == 0) { root.play(); } }
-            }
-            options-btn := StageButton {
-                label: @tr("Options");
-                clicked => { if (root.mode == 0) { root.request-options(); } }
-            }
-            stage-heart := HeartButton {
-                filled: root.cards.length > 0
-                    ? root.cards[clamp(root.selected, 0, root.cards.length - 1)].favorite
-                    : false;
-                game-id: root.cards.length > 0
-                    ? root.cards[clamp(root.selected, 0, root.cards.length - 1)].id
-                    : "";
-                clicked => { if (root.mode == 0) { root.toggle-favorite(); } }
-            }
-            if root.current-locked && !root.current-running: Rectangle {
-                width: 20px;
-                height: 40px;
-                WarnMark {
-                    y: (parent.height - self.height) / 2;
-                    width: 20px;
-                    height: 20px;
-                }
-                TouchArea {
-                    changed has-hover => { root.warn-hover = self.has-hover; }
-                }
-            }
-        }
-
-        HorizontalLayout {
-            spacing: 20px;
-            alignment: start;
-            VerticalLayout {
-                min-width: 64px;
-                spacing: 4px;
-                Text { text: @tr("Playtime"); color: root.muted; font-size: 12px; }
-                Text { text: root.current-total; color: root.ink; font-size: 15px; font-weight: 500; }
-            }
-            Rectangle {
-                width: 1px;
-                Rectangle {
-                    y: 4px;
-                    width: 1px;
-                    height: max(0px, parent.height - 8px);
-                    background: #efe9de40;
-                }
-            }
-            VerticalLayout {
-                spacing: 4px;
-                Text { text: @tr("Last played"); color: root.muted; font-size: 12px; }
-                Text { text: root.current-last-played; color: root.ink; font-size: 15px; font-weight: 500; }
-            }
-            Rectangle {
-                width: 1px;
-                Rectangle {
-                    y: 4px;
-                    width: 1px;
-                    height: max(0px, parent.height - 8px);
-                    background: #efe9de40;
-                }
-            }
-            VerticalLayout {
-                min-width: 64px;
-                spacing: 4px;
-                Text {
-                    text: root.current-running ? @tr("Session") : @tr("Last session");
-                    color: root.muted;
-                    font-size: 12px;
-                }
-                Text { text: root.current-session; color: root.ink; font-size: 15px; font-weight: 500; }
-            }
-            if root.current-release-year != "": Rectangle {
-                width: 1px;
-                Rectangle {
-                    y: 4px;
-                    width: 1px;
-                    height: max(0px, parent.height - 8px);
-                    background: #efe9de40;
-                }
-            }
-            if root.current-release-year != "": VerticalLayout {
-                spacing: 4px;
-                Text { text: @tr("Released"); color: root.muted; font-size: 12px; }
-                Text { text: root.current-release-year; color: root.ink; font-size: 15px; font-weight: 500; }
-            }
-        }
-
-        if root.current-genres.length > 0: HorizontalLayout {
-            height: 24px;
-            spacing: 8px;
-            alignment: start;
-            for genre in root.current-genres: Rectangle {
-                width: genre-text.preferred-width + 20px;
-                height: 24px;
-                border-radius: 12px;
-                background: #161619c4;
-                border-width: 1px;
-                border-color: #efe9de22;
-                genre-text := Text {
-                    width: 100%;
-                    height: 100%;
-                    text: genre;
-                    color: root.secondary;
-                    font-size: 12px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-            }
-        }
-    }
-
-    if root.has-shots: Rectangle {
-        x: 32px;
-        y: root.shots-y + root.bottom-drift;
-        width: parent.width - 64px;
-        height: root.shot-h;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
-        background: #00000000;
-        for shot[index] in root.current-shots: Rectangle {
-            x: index * (root.shot-w + root.shot-gap);
-            y: 0px;
-            width: root.shot-w;
-            height: root.shot-h;
-            background: #00000000;
-            opacity: shot-touch.has-hover ? 1.0 : 0.94;
-            animate opacity { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-            Image {
-                width: 100%;
-                height: 100%;
-                source: shot;
-                image-fit: cover;
-                image-rendering: smooth;
-            }
-            if index < root.shot-is-video.length && root.shot-is-video[index]: Rectangle {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                width: 36px;
-                height: 36px;
-                border-radius: 18px;
-                background: #0f0f10bf;
-                Path {
-                    x: (parent.width - self.width) / 2 + 1px;
-                    y: (parent.height - self.height) / 2;
-                    width: 14px;
-                    height: 14px;
-                    viewbox-width: 24;
-                    viewbox-height: 24;
-                    fill: #efe9de;
-                    commands: "M7.5 5 L19 12 L7.5 19 Z";
-                }
-            }
-            shot-touch := TouchArea {
-                enabled: root.mode == 0;
-                mouse-cursor: pointer;
-                clicked => { root.open-shot(index); }
-            }
-        }
-    }
-
-    HorizontalLayout {
-        x: 32px;
-        y: parent.height - 32px + root.bottom-drift;
-        width: self.preferred-width;
-        height: 20px;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
-        spacing: 8px;
-        alignment: start;
-        Keycap { label: "←"; }
-        Keycap { label: "→"; }
-        Text { text: @tr("Move"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
-        Rectangle { width: 12px; }
-        Keycap { label: "F11"; }
-        Text { text: @tr("Fullscreen"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
-    }
-
-    HorizontalLayout {
-        x: parent.width - self.width - 32px;
-        y: parent.height - 32px + root.bottom-drift;
-        width: self.preferred-width;
-        height: 20px;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
-        spacing: 8px;
-        alignment: end;
-        Keycap { label: "V"; }
-        Text { text: @tr("Artwork"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
-        Rectangle { width: 12px; }
-        Keycap { label: "O"; }
-        Text { text: @tr("Options"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
-        Rectangle { width: 12px; }
-        Keycap { label: "S"; }
-        Text { text: @tr("Library search"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
-        Rectangle { width: 12px; }
-        Keycap { label: "F"; }
-        Text { text: @tr("Favorite"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
-        Rectangle { width: 12px; }
-        Keycap { label: "↵"; }
-        Text {
-            text: root.current-running
-                ? (root.confirm-stop ? @tr("Confirm?") : @tr("Stop"))
-                : @tr("Play");
-            color: root.secondary;
-            font-size: 12px;
-            vertical-alignment: center;
-        }
+    stage-details := StageDetails {
+        mode: root.mode;
+        show-library-ui: root.show-library-ui;
+        ui-alpha: root.ui-alpha;
+        draft-stage: root.draft-stage;
+        cards: root.cards;
+        selected: root.selected;
+        stage-bottom: root.stage-bottom;
+        bottom-drift: root.bottom-drift;
+        current-running: root.current-running;
+        confirm-stop: root.confirm-stop;
+        current-locked: root.current-locked;
+        play-bg: root.play-bg;
+        play-hover-bg: root.play-hover-bg;
+        play-fg: root.play-fg;
+        current-total: root.current-total;
+        current-last-played: root.current-last-played;
+        current-session: root.current-session;
+        current-release-year: root.current-release-year;
+        current-genres: root.current-genres;
+        has-shots: root.has-shots;
+        current-shots: root.current-shots;
+        shot-is-video: root.shot-is-video;
+        shots-y: root.shots-y;
+        shot-w: root.shot-w;
+        shot-h: root.shot-h;
+        shot-gap: root.shot-gap;
+        warn-tip: root.warn-tip;
+        warn-hover <=> root.warn-hover;
+        ink: root.ink;
+        secondary: root.secondary;
+        muted: root.muted;
+        play => { root.play(); }
+        request-options => { root.request-options(); }
+        toggle-favorite => { root.toggle-favorite(); }
+        open-shot(i) => { root.open-shot(i); }
     }
 
     launch-loader := LaunchScreen {
@@ -2471,764 +684,98 @@ export component MainWindow inherits Window {
         current-blurred-hero: root.current-blurred-hero;
         current-has-hero: root.current-has-hero;
         current-has-logo: root.current-has-logo;
-        launch-amount: root.launch-amount;
-        launch-fetch: root.launch-fetch;
-        launch-install: root.launch-install;
-        launch-known: root.launch-known;
-        launch-note: root.launch-note;
-        launch-phase: root.launch-phase;
-        launch-progress: root.launch-progress;
         launch-t: root.launch-t;
-        launching-title: root.launching-title;
         loader-alpha: root.loader-alpha;
         loader-rise: root.loader-rise;
         mode: root.mode;
         play-bg: root.play-bg;
         secondary: root.secondary;
-        cancel-launch => { root.cancel-launch(); }
     }
 
-    if root.cards.length > 0 || root.draft-stage: floating-brand := Rectangle {
-        property <length> controls-gap: root.draft-stage ? 0px : (stage-controls.preferred-height + 16px);
-        animate controls-gap {
-            duration: 220ms;
-            easing: cubic-bezier(0.25, 1, 0.5, 1);
-            enabled: root.stage-motion-on && root.rail-fade-on;
-        }
-        property <length> rest-bottom: root.stage-bottom - self.controls-gap;
-        property <length> brand-center-h: root.current-has-logo ? root.center-logo-h : 40px;
-        property <length> center-top: (parent.height - (self.brand-center-h + 24px + launch-loader.loader-height)) / 2;
-
-        x: 0px;
-        y: 0px;
-        width: 100%;
-        height: 100%;
-        background: #00000000;
-
-        if root.current-has-logo: Image {
-            property <length> rx: 32px;
-            property <length> ry: floating-brand.rest-bottom - root.rest-logo-h;
-            property <length> cx: (parent.width - root.center-logo-w) / 2;
-            property <length> cy: floating-brand.center-top;
-            x: self.rx + (self.cx - self.rx) * root.launch-t;
-            y: self.ry + (self.cy - self.ry) * root.launch-t;
-            width: root.rest-logo-w + (root.center-logo-w - root.rest-logo-w) * root.launch-t;
-            height: root.rest-logo-h + (root.center-logo-h - root.rest-logo-h) * root.launch-t;
-            source: root.current-logo;
-            image-fit: contain;
-            image-rendering: smooth;
-        }
-
-        if !root.current-has-logo && (!root.current-logo-pending || root.mode == 6): Text {
-            property <length> max-w: 620px + (parent.width - 64px - 620px) * root.launch-t;
-            property <length> nat-w: min(self.max-w, self.preferred-width);
-            property <length> rx: 32px;
-            property <length> ry: floating-brand.rest-bottom - self.preferred-height;
-            property <length> cx: (parent.width - self.nat-w) / 2;
-            property <length> cy: floating-brand.center-top;
-            x: self.rx + (self.cx - self.rx) * root.launch-t;
-            y: self.ry + (self.cy - self.ry) * root.launch-t;
-            width: self.nat-w;
-            height: self.preferred-height;
-            text: root.mode == 6 && root.launching-title != "" ? root.launching-title : root.current-title;
-            color: root.ink;
-            font-size: 28px + 4px * root.launch-t;
-            font-weight: 500;
-            overflow: elide;
-        }
+    if root.cards.length > 0 || root.draft-stage: FloatingBrand {
+        mode: root.mode;
+        draft-stage: root.draft-stage;
+        controls-height: stage-details.controls-height;
+        stage-motion-on: root.stage-motion-on;
+        rail-fade-on: root.rail-fade-on;
+        stage-bottom: root.stage-bottom;
+        loader-height: launch-loader.loader-height;
+        launch-t: root.launch-t;
+        current-has-logo: root.current-has-logo;
+        current-logo-pending: root.current-logo-pending;
+        current-logo: root.current-logo;
+        current-title: root.current-title;
+        rest-logo-w: root.rest-logo-w;
+        rest-logo-h: root.rest-logo-h;
+        center-logo-w: root.center-logo-w;
+        center-logo-h: root.center-logo-h;
+        ink: root.ink;
     }
 
-    if root.warn-tip > 0.01: Rectangle {
-        x: stage-controls.x + play-btn.width + options-btn.width + stage-heart.width + 36px;
-        y: stage-controls.y - 8px - self.height;
-        width: 280px;
-        height: tip-copy.preferred-height + 16px;
-        opacity: root.warn-tip;
-        background: #19191b;
-        border-radius: 8px;
-        border-width: 1px;
-        border-color: #ffffff14;
-        tip-copy := Text {
-            x: 10px;
-            y: 8px;
-            width: 260px;
-            wrap: word-wrap;
-            text: @tr("The file cannot be found. The game will not launch.");
-            color: #efe9de;
-            font-size: 13px;
-        }
-    }
-
-
-    shot-preview := Rectangle {
-        property <bool> shot-ready: root.preview-shot.width > 0 && root.preview-shot.height > 0;
-        property <length> frame-w: self.shot-ready
-            ? min(self.width - 96px, (self.height - 96px) * root.preview-shot.width / root.preview-shot.height)
-            : self.width - 96px;
-        property <length> frame-h: self.shot-ready
-            ? min(self.height - 96px, (self.width - 96px) * root.preview-shot.height / root.preview-shot.width)
-            : self.height - 96px;
-        property <float> zoom: 0.82 + 0.18 * root.shot-t;
-        property <length> shown-w: self.frame-w * self.zoom;
-        property <length> shown-h: self.frame-h * self.zoom;
-
-        x: 0px;
-        y: 0px;
-        width: 100%;
-        height: 100%;
-        visible: root.shot-t > 0.001;
-        background: #00000000;
-
-        Rectangle {
-            width: 100%;
-            height: 100%;
-            opacity: root.shot-t;
-            background: #0b0c0fe0;
-        }
-        TouchArea {
-            enabled: root.mode == 3;
-            clicked => { root.close-panel(); }
-        }
-
-        Rectangle {
-            x: (parent.width - shot-preview.shown-w) / 2;
-            y: (parent.height - shot-preview.shown-h) / 2;
-            width: shot-preview.shown-w;
-            height: shot-preview.shown-h;
-            opacity: clamp(root.shot-t * 2.2, 0.0, 1.0);
-            border-radius: 16px;
-            clip: true;
-            background: #0f0f10;
-            Image {
-                width: 100%;
-                height: 100%;
-                source: root.preview-shot;
-                image-fit: cover;
-                image-rendering: smooth;
-            }
-            frame-touch := TouchArea {
-                enabled: root.mode == 3;
-                clicked => {
-                    if (root.preview-quality-open) {
-                        root.preview-quality-open = false;
-                    } else if (root.preview-video) {
-                        root.toggle-preview-pause();
-                    } else {
-                        root.close-panel();
-                    }
-                }
-            }
-            if root.preview-video && root.preview-buffering: Rectangle {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                width: 48px;
-                height: 48px;
-                border-radius: 24px;
-                background: #0f0f10bf;
-                Text {
-                    width: 100%;
-                    y: 16px;
-                    horizontal-alignment: center;
-                    text: root.preview-buffer-label;
-                    font-size: 12px;
-                    font-weight: 500;
-                    color: #efe9de;
-                }
-            }
-            if root.preview-video: Rectangle {
-                x: 12px;
-                y: parent.height - 52px;
-                width: parent.width - 24px;
-                height: 40px;
-                volume := Rectangle {
-                    x: parent.width - self.width;
-                    y: 0px;
-                    width: root.preview-muted ? 40px : 148px;
-                    height: 40px;
-                    border-radius: 20px;
-                    background: #0f0f10bf;
-                    IconDisplay {
-                        x: 11px;
-                        y: 11px;
-                        icon: root.preview-muted ? IconSet.VolumeX : IconSet.Volume2;
-                        stroke: #efe9de;
-                        size: 18px;
-                    }
-                    TouchArea {
-                        x: 0px;
-                        width: 40px;
-                        height: 40px;
-                        mouse-cursor: pointer;
-                        clicked => { root.toggle-preview-mute(); }
-                    }
-                    if !root.preview-muted: Rectangle {
-                        x: 44px;
-                        y: 18px;
-                        width: 92px;
-                        height: 4px;
-                        border-radius: 2px;
-                        background: #ffffff24;
-                        Rectangle {
-                            x: 0px;
-                            width: parent.width * root.preview-volume;
-                            height: 100%;
-                            border-radius: 2px;
-                            background: #efe9de;
-                        }
-                    }
-                    if !root.preview-muted: TouchArea {
-                        x: 40px;
-                        width: parent.width - 44px;
-                        height: 100%;
-                        mouse-cursor: pointer;
-                        moved => {
-                            if (self.pressed) {
-                                root.set-preview-volume(clamp(self.mouse-x / self.width, 0, 1));
-                            }
-                        }
-                        pointer-event(event) => {
-                            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
-                                root.set-preview-volume(clamp(self.mouse-x / self.width, 0, 1));
-                            }
-                        }
-                    }
-                }
-                quality := Rectangle {
-                    x: volume.x - 8px - self.width;
-                    y: 0px;
-                    width: 64px;
-                    height: 40px;
-                    border-radius: 20px;
-                    background: #0f0f10bf;
-                    visible: root.preview-qualities.length > 0;
-                    Text {
-                        width: 100%;
-                        y: 12px;
-                        horizontal-alignment: center;
-                        text: root.preview-quality-label;
-                        font-size: 12px;
-                        font-weight: 500;
-                        color: #efe9de;
-                    }
-                    TouchArea {
-                        width: 100%;
-                        height: 100%;
-                        mouse-cursor: pointer;
-                        clicked => {
-                            root.preview-quality-open = !root.preview-quality-open;
-                        }
-                    }
-                }
-                time := Text {
-                    x: (root.preview-qualities.length > 0 ? quality.x : volume.x) - 12px - self.width;
-                    y: 12px;
-                    text: root.preview-time;
-                    font-size: 12px;
-                    font-weight: 500;
-                    color: #efe9de;
-                    visible: root.preview-has-duration;
-                }
-                if root.preview-video && !root.preview-buffering: Rectangle {
-                    x: 0px;
-                    y: 0px;
-                    width: 40px;
-                    height: 40px;
-                    border-radius: 20px;
-                    background: #0f0f10bf;
-                    if root.preview-paused || root.preview-ended: Path {
-                        x: 14px;
-                        y: 13px;
-                        width: 14px;
-                        height: 14px;
-                        viewbox-width: 24;
-                        viewbox-height: 24;
-                        fill: #efe9de;
-                        commands: "M7.5 5 L19 12 L7.5 19 Z";
-                    }
-                    if !root.preview-paused && !root.preview-ended: Rectangle {
-                        x: 14px;
-                        y: 12px;
-                        width: 4px;
-                        height: 16px;
-                        border-radius: 1px;
-                        background: #efe9de;
-                    }
-                    if !root.preview-paused && !root.preview-ended: Rectangle {
-                        x: 22px;
-                        y: 12px;
-                        width: 4px;
-                        height: 16px;
-                        border-radius: 1px;
-                        background: #efe9de;
-                    }
-                    TouchArea {
-                        x: 0px;
-                        y: 0px;
-                        width: 100%;
-                        height: 100%;
-                        mouse-cursor: pointer;
-                        clicked => { root.toggle-preview-pause(); }
-                    }
-                }
-                if root.preview-has-duration: Rectangle {
-                    x: 52px;
-                    y: 0px;
-                    width: max(0px, time.x - 64px);
-                    height: 40px;
-                    Rectangle {
-                        x: 0px;
-                        y: 18px;
-                        width: 100%;
-                        height: 4px;
-                        border-radius: 2px;
-                        background: #ffffff24;
-                        Rectangle {
-                            x: 0px;
-                            width: parent.width * root.preview-progress;
-                            height: 100%;
-                            border-radius: 2px;
-                            background: #efe9de;
-                        }
-                    }
-                    TouchArea {
-                        x: 0px;
-                        y: 0px;
-                        width: 100%;
-                        height: 100%;
-                        mouse-cursor: pointer;
-                        moved => {
-                            if (self.pressed) {
-                                root.seek-preview(clamp(self.mouse-x / self.width, 0, 1));
-                            }
-                        }
-                        pointer-event(event) => {
-                            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
-                                root.seek-preview(clamp(self.mouse-x / self.width, 0, 1));
-                            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                                root.finish-preview-scrub();
-                            }
-                        }
-                    }
-                }
-                if root.preview-quality-open && root.preview-qualities.length > 0: Rectangle {
-                    x: quality.x;
-                    y: -4px - self.height;
-                    width: quality.width;
-                    height: root.preview-qualities.length * 32px;
-                    border-radius: 12px;
-                    background: #0f0f10ee;
-                    for entry[index] in root.preview-qualities: Rectangle {
-                        y: index * 32px;
-                        width: 100%;
-                        height: 32px;
-                        Text {
-                            width: 100%;
-                            y: 8px;
-                            horizontal-alignment: center;
-                            text: entry;
-                            font-size: 12px;
-                            font-weight: 500;
-                            color: entry == root.preview-quality-label ? #efe9de : #bcb5a8;
-                        }
-                        TouchArea {
-                            width: 100%;
-                            height: 100%;
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.preview-quality-open = false;
-                                root.set-preview-quality(entry);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        SheetClose {
-            x: (parent.width + shot-preview.shown-w) / 2 - 32px;
-            y: (parent.height - shot-preview.shown-h) / 2 + 2px;
-            opacity: clamp(root.shot-t * 2.2, 0.0, 1.0);
-            clicked => { root.close-panel(); }
-        }
+    ShotPreview {
+        shot-t: root.shot-t;
+        active: root.mode == AppMode.shots;
+        preview-shot: root.preview-shot;
+        preview-video: root.preview-video;
+        preview-muted: root.preview-muted;
+        preview-volume: root.preview-volume;
+        preview-paused: root.preview-paused;
+        preview-buffering: root.preview-buffering;
+        preview-ended: root.preview-ended;
+        preview-has-duration: root.preview-has-duration;
+        preview-progress: root.preview-progress;
+        preview-time: root.preview-time;
+        preview-buffer-label: root.preview-buffer-label;
+        preview-quality-label: root.preview-quality-label;
+        preview-qualities: root.preview-qualities;
+        preview-quality-open <=> root.preview-quality-open;
+        close-panel => { root.close-panel(); }
+        toggle-preview-pause => { root.toggle-preview-pause(); }
+        toggle-preview-mute => { root.toggle-preview-mute(); }
+        set-preview-volume(v) => { root.set-preview-volume(v); }
+        seek-preview(v) => { root.seek-preview(v); }
+        finish-preview-scrub => { root.finish-preview-scrub(); }
+        set-preview-quality(q) => { root.set-preview-quality(q); }
     }
 
 
     SheetScreen {
-        add-busy: root.add-busy;
-        add-runtime-index <=> root.add-runtime-index;
-        add-source <=> root.add-source;
-        add-sources: root.add-sources;
-        add-status: root.add-status;
-        art-choice-mode: root.art-choice-mode;
         art-from-options <=> root.art-from-options;
-        art-items: root.art-items;
-        art-loading: root.art-loading;
-        art-picked-key: root.art-picked-key;
-        art-query <=> root.art-query;
-        art-source-filter: root.art-source-filter;
-        art-tab: root.art-tab;
         current-native: root.current-native;
         current-steam: root.current-steam;
         current-title: root.current-title;
-        delete-ask <=> root.delete-ask;
-        delete-has-prefix: root.delete-has-prefix;
-        delete-prefix <=> root.delete-prefix;
-        delete-prefix-path: root.delete-prefix-path;
-        delete-prefix-shared: root.delete-prefix-shared;
-        edit-arguments <=> root.edit-arguments;
-        edit-category <=> root.edit-category;
-        edit-gamemode <=> root.edit-gamemode;
-        edit-gamescope <=> root.edit-gamescope;
-        edit-hidden <=> root.edit-hidden;
-        edit-mangohud <=> root.edit-mangohud;
-        edit-path <=> root.edit-path;
-        edit-title <=> root.edit-title;
-        edit-path-missing: root.edit-path-missing;
-        edit-prefix <=> root.edit-prefix;
-        edit-prelaunch <=> root.edit-prelaunch;
-        edit-proton-custom <=> root.edit-proton-custom;
-        edit-proton-index <=> root.edit-proton-index;
-        edit-runtime-index <=> root.edit-runtime-index;
-        has-sgdb-key: root.has-sgdb-key;
         ink: root.ink;
         mode: root.mode;
         muted: root.muted;
-        new-path: root.new-path;
-        new-title <=> root.new-title;
         panel-is-add: root.panel-is-add;
         panel-t: root.panel-t;
         protons: root.protons;
-        runtime-names: root.runtime-names;
         secondary: root.secondary;
         sheet-page: root.sheet-page;
-        steam-chosen-has-icon: root.steam-chosen-has-icon;
-        steam-chosen-icon: root.steam-chosen-icon;
-        steam-chosen-mark: root.steam-chosen-mark;
-        steam-chosen-name: root.steam-chosen-name;
-        steam-empty: root.steam-empty;
-        steam-filter: root.steam-filter;
-        steam-highlight <=> root.steam-highlight;
-        steam-options: root.steam-options;
-        back-to-options => { root.back-to-options(); }
-        cancel-add => { root.cancel-add(); }
         close-panel => { root.close-panel(); }
-        confirm-add => { root.confirm-add(); }
-        confirm-remove(value) => { root.confirm-remove(value); }
-        create-shortcut => { root.create-shortcut(); }
-        blur-new-title => { root.blur-new-title(); }
-        edit-art-query(value) => { root.edit-art-query(value); }
-        edit-new-title(value) => { root.edit-new-title(value); }
-        open-steam-menu => { root.open-steam-menu(); }
-        pick-art-item(value) => { root.pick-art-item(value); }
-        pick-art-mode(value) => { root.pick-art-mode(value); }
-        pick-art-source(value) => { root.pick-art-source(value); }
-        pick-art-tab(value) => { root.pick-art-tab(value); }
-        pick-exe => { root.pick-exe(); }
-        pick-game-exe => { root.pick-game-exe(); }
-        pick-game-prefix => { root.pick-game-prefix(); }
-        pick-local-art => { root.pick-local-art(); }
-        pick-steam(value) => { root.pick-steam(value); }
-        refresh-exe-warning => { root.refresh-exe-warning(); }
-        request-remove => { root.request-remove(); }
         request-visuals => { root.request-visuals(); }
-        save-options => { root.save-options(); }
-        save-visuals => { root.save-visuals(); }
-        search-art => { root.search-art(); }
-        type-steam(value) => { root.type-steam(value); }
-        winecfg => { root.winecfg(); }
-        winetricks => { root.winetricks(); }
     }
 
     SettingsScreen {
-        edit-sgdb-key <=> root.edit-sgdb-key;
-        edit-sgdb-nsfw <=> root.edit-sgdb-nsfw;
         ink: root.ink;
-        language-names: root.language-names;
         mode: root.mode;
         muted: root.muted;
-        proton-amount: root.proton-amount;
-        proton-busy: root.proton-busy;
-        proton-known: root.proton-known;
-        proton-names: root.proton-names;
-        proton-open: root.proton-open;
-        proton-phase: root.proton-phase;
-        proton-progress: root.proton-progress;
-        proton-status: root.proton-status;
-        proton-variant: root.proton-variant;
         protons: root.protons;
         secondary: root.secondary;
-        set-autostart <=> root.set-autostart;
-        set-close-launch <=> root.set-close-launch;
-        set-quit-steam <=> root.set-quit-steam;
-        set-env <=> root.set-env;
-        set-gamemode <=> root.set-gamemode;
-        set-gamepad <=> root.set-gamepad;
-        set-gamescope <=> root.set-gamescope;
-        set-gpu-index <=> root.set-gpu-index;
-        set-gpus: root.set-gpus;
-        set-language <=> root.set-language;
-        set-logs-size: root.set-logs-size;
-        set-mangohud <=> root.set-mangohud;
-        set-minimized <=> root.set-minimized;
-        set-start-fullscreen <=> root.set-start-fullscreen;
-        startup-category-names: root.startup-category-names;
-        set-startup-game <=> root.set-startup-game;
-        set-startup-category <=> root.set-startup-category;
-        set-prefix <=> root.set-prefix;
-        set-prefix-hint: root.set-prefix-hint;
-        set-proton-index <=> root.set-proton-index;
-        set-shortcuts <=> root.set-shortcuts;
-        set-tray <=> root.set-tray;
-        set-umu-update <=> root.set-umu-update;
-        set-verbose <=> root.set-verbose;
-        set-wayland <=> root.set-wayland;
-        set-wow64 <=> root.set-wow64;
-        set-hidden-lock <=> root.set-hidden-lock;
-        hidden-pin-set: root.hidden-pin-set;
-        set-hidden-relock <=> root.set-hidden-relock;
-        hidden-relock-names: root.hidden-relock-names;
         settings-t: root.settings-t;
-        backup-library => { root.backup-library(); }
-        clear-logs => { root.clear-logs(); }
         close-panel => { root.close-panel(); }
-        close-proton-manager => { root.close-proton-manager(); }
-        default-run => { root.default-run(); }
-        default-winecfg => { root.default-winecfg(); }
-        default-winetricks => { root.default-winetricks(); }
-        install-proton(value) => { root.install-proton(value); }
-        open-proton-manager => { root.open-proton-manager(); }
-        pick-prefix => { root.pick-prefix(); }
-        pick-proton-variant(value) => { root.pick-proton-variant(value); }
-        remove-proton(value) => { root.remove-proton(value); }
-        restore-library => { root.restore-library(); }
-        save-settings => { root.save-settings(); }
-        change-hidden-pin => { root.change-hidden-pin(); }
     }
 
-    if root.hidden-pin-open: Rectangle {
-        width: 100%;
-        height: 100%;
-        background: #000000b3;
-
-        TouchArea {
-            width: 100%;
-            height: 100%;
-            clicked => { root.hidden-pin-cancel(); }
-        }
-
-        Rectangle {
-            x: round((parent.width - self.width) / 2px) * 1px;
-            y: round((parent.height - self.height) / 2px) * 1px;
-            width: min(360px, parent.width - 48px);
-            height: pin-box.preferred-height;
-            background: #19191b;
-            border-radius: 16px;
-            border-width: 1px;
-            border-color: #ffffff1f;
-            drop-shadow-blur: 28px;
-            drop-shadow-color: #00000088;
-            drop-shadow-offset-y: 8px;
-
-            TouchArea {
-                width: 100%;
-                height: 100%;
-            }
-
-            pin-box := VerticalLayout {
-                padding: 26px;
-                spacing: 18px;
-
-                HorizontalLayout {
-                    alignment: center;
-                    Rectangle {
-                        width: 36px;
-                        height: 24px;
-                        IconDisplay {
-                            x: 6px + (root.hidden-pin-shake ? 6px * sin(360deg * animation-tick() / 140ms) : 0px);
-                            icon: IconSet.Lock;
-                            stroke: #efe9de;
-                            size: 24px;
-                        }
-                    }
-                }
-
-                Text {
-                    text: @tr("Hidden");
-                    color: #efe9de;
-                    font-size: 20px;
-                    font-weight: 500;
-                    horizontal-alignment: center;
-                }
-
-                VerticalLayout {
-                    spacing: 8px;
-
-                    if root.hidden-pin-prompt > 0: Text {
-                        height: 16px;
-                        text: root.hidden-pin-prompt == 1 ? @tr("Current PIN")
-                            : (root.hidden-pin-prompt == 2 ? @tr("Choose PIN") : @tr("Confirm PIN"));
-                        color: #cfc8bc;
-                        font-size: 13px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-
-                    HorizontalLayout {
-                        alignment: center;
-                        PinBoxes {
-                            digits: root.hidden-pin-digits;
-                            active: root.hidden-pin-wait-min == 0 && !root.hidden-pin-busy;
-                            wrong: root.hidden-pin-wrong;
-                        }
-                    }
-
-                    if root.hidden-pin-wait-min > 0: Text {
-                        text: @tr("Too many tries. Wait {} min.", root.hidden-pin-wait-min);
-                        color: #cfc8bc;
-                        font-size: 14px;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
-                    }
-
-                    if root.hidden-pin-wait-min == 0: Text {
-                        height: 20px;
-                        opacity: root.hidden-pin-wrong ? 1 : 0;
-                        text: root.hidden-pin-mismatch ? @tr("PINs don't match") : @tr("Incorrect PIN");
-                        color: #c43838;
-                        font-size: 14px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        animate opacity { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-                    }
-                }
-
-                if root.hidden-pin-wait-min == 0: VerticalLayout {
-                    spacing: 8px;
-                    alignment: center;
-
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: center;
-                        PadKey { label: "1"; selected: root.hidden-pin-pad == 0; clicked => { root.hidden-pin-digit("1"); } }
-                        PadKey { label: "2"; selected: root.hidden-pin-pad == 1; clicked => { root.hidden-pin-digit("2"); } }
-                        PadKey { label: "3"; selected: root.hidden-pin-pad == 2; clicked => { root.hidden-pin-digit("3"); } }
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: center;
-                        PadKey { label: "4"; selected: root.hidden-pin-pad == 3; clicked => { root.hidden-pin-digit("4"); } }
-                        PadKey { label: "5"; selected: root.hidden-pin-pad == 4; clicked => { root.hidden-pin-digit("5"); } }
-                        PadKey { label: "6"; selected: root.hidden-pin-pad == 5; clicked => { root.hidden-pin-digit("6"); } }
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: center;
-                        PadKey { label: "7"; selected: root.hidden-pin-pad == 6; clicked => { root.hidden-pin-digit("7"); } }
-                        PadKey { label: "8"; selected: root.hidden-pin-pad == 7; clicked => { root.hidden-pin-digit("8"); } }
-                        PadKey { label: "9"; selected: root.hidden-pin-pad == 8; clicked => { root.hidden-pin-digit("9"); } }
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: center;
-                        PadKey { label: "0"; selected: root.hidden-pin-pad == 9; clicked => { root.hidden-pin-digit("0"); } }
-                    }
-                }
-            }
-
-            SheetClose {
-                x: parent.width - 36px;
-                y: 8px;
-                clicked => { root.hidden-pin-cancel(); }
-            }
-        }
-    }
+    HiddenPinModal {}
 
     OnboardingScreen {
-        open: root.onboarding-open;
-        finishing: root.onboarding-finishing;
-        step: root.onboarding-step;
-        dot-index: root.onboarding-dot-index;
-        dot-count: root.onboarding-dot-count;
-        can-go-back: root.onboarding-can-go-back;
-        lang-index: root.onboarding-lang-index;
-        skip-confirm: root.onboarding-skip-confirm;
-        intro-stage: root.onboarding-intro-stage;
-        slide-dir: root.onboarding-slide-dir;
-        slide-t: root.onboarding-slide-t;
-        slide-anim: root.onboarding-slide-anim;
-        faugus-count: root.onboarding-faugus-count;
-        faugus-selected-count: root.onboarding-faugus-selected-count;
-        faugus-mode: root.onboarding-faugus-mode;
-        faugus-query <=> root.onboarding-faugus-query;
-        faugus-filtering: root.onboarding-faugus-filtering;
-        faugus-shown-all: root.onboarding-faugus-shown-all;
-        faugus-items: root.onboarding-faugus-items;
-        steam-count: root.onboarding-steam-count;
-        steam-selected-count: root.onboarding-steam-selected-count;
-        steam-query <=> root.onboarding-steam-query;
-        steam-filtering: root.onboarding-steam-filtering;
-        steam-shown-all: root.onboarding-steam-shown-all;
-        steam-items: root.onboarding-steam-items;
-        search-focused <=> root.onboarding-search-focused;
-        env-steam-ok: root.onboarding-env-steam-ok;
-        env-umu-ok: root.onboarding-env-umu-ok;
-        env-proton-count: root.onboarding-env-proton-count;
-        proton-busy: root.onboarding-proton-busy;
-        proton-phase: root.onboarding-proton-phase;
-        proton-known: root.onboarding-proton-known;
-        proton-progress: root.onboarding-proton-progress;
-        proton-amount: root.onboarding-proton-amount;
-        proton-status: root.onboarding-proton-status;
-        pick-lang(v) => { keys.focus(); root.onboarding-pick-lang(v); }
-        next-step => { keys.focus(); root.onboarding-next-step(); }
-        prev-step => { keys.focus(); root.onboarding-prev-step(); }
-        request-skip => { keys.focus(); root.onboarding-request-skip(); }
-        cancel-skip => { keys.focus(); root.onboarding-cancel-skip(); }
-        confirm-skip => { keys.focus(); root.onboarding-confirm-skip(); }
-        pick-faugus-mode(v) => { keys.focus(); root.onboarding-pick-faugus-mode(v); }
-        toggle-faugus-item(v) => { keys.focus(); root.onboarding-toggle-faugus-item(v); }
-        toggle-faugus-all => { keys.focus(); root.onboarding-toggle-faugus-all(); }
-        edit-faugus-query(v) => { root.onboarding-edit-faugus-query(v); }
-        toggle-steam-item(v) => { keys.focus(); root.onboarding-toggle-steam-item(v); }
-        toggle-steam-all => { keys.focus(); root.onboarding-toggle-steam-all(); }
-        edit-steam-query(v) => { root.onboarding-edit-steam-query(v); }
-        search-escape => { root.handle-onboarding-escape(); }
+        search-escape => { OnboardingBridge.handle-escape(); }
         release-keys => { keys.focus(); }
-        install-default-proton => { keys.focus(); root.onboarding-install-proton(); }
-        finish => { keys.focus(); root.onboarding-finish(); }
     }
 
-    if root.notice != 0: Rectangle {
-        y: 52px;
-        height: 32px;
+    NoticeBanner {
         x: (parent.width - self.width) / 2;
-        width: notice-label.preferred-width + 32px;
-        background: #efe9de;
-        border-radius: 8px;
-        notice-label := Text {
-            x: 16px;
-            text: root.notice == 1 ? @tr("This Proton was not found.")
-                : root.notice == 2 ? @tr("umu-run is not installed.")
-                : root.notice == 3 ? @tr("Could not start the game.")
-                : root.notice == 4 ? @tr("Shortcut created.")
-                : root.notice == 5 ? @tr("The game file is not available.")
-                : root.notice == 6 ? @tr("Could not write the shortcut.")
-                : root.notice == 7 ? @tr("Choose the game file first.")
-                : root.notice == 8 ? @tr("Could not create the prefix.")
-                : root.notice == 9 ? @tr("This game is already in the library.")
-                : root.notice == 10 ? @tr("Choose a Steam game.")
-                : root.notice == 11 ? @tr("The client was not installed.")
-                : root.notice == 12 ? @tr("Could not download the installer.")
-                : root.notice == 13 ? @tr("Stop the game before removing it.")
-                : root.notice == 14 ? @tr("Could not remove the prefix.")
-                : root.notice == 15 ? @tr("Could not write the backup.")
-                : root.notice == 16 ? @tr("Could not restore the backup.")
-                : root.notice == 17 ? @tr("This Proton is still in use.")
-                : root.notice == 18 ? @tr("Stop the game before changing its file or prefix.")
-                : "";
-            color: #19191b;
-            font-size: 13px;
-            vertical-alignment: center;
-        }
+        notice: root.notice;
     }
     }
 

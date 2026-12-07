@@ -4,8 +4,17 @@ use std::sync::{Arc, Mutex};
 
 use arcana::runtime::{self, FetchEvent, PrepareStop};
 
-use crate::app_state::MODE_LAUNCHING;
-use crate::MainWindow;
+use slint::ComponentHandle;
+
+use crate::{AppMode, LaunchBridge, MainWindow, NoticeKind};
+
+pub(crate) fn show_fetch_fail(window: &MainWindow, fail: FetchFail) {
+    match fail {
+        FetchFail::Proton => window.set_notice(NoticeKind::Proton),
+        FetchFail::Umu => window.set_notice(NoticeKind::Umu),
+        FetchFail::Cancelled => {}
+    }
+}
 
 pub(crate) struct FetchReady {
     pub proton: PathBuf,
@@ -20,13 +29,13 @@ pub(crate) enum FetchFail {
 
 pub(crate) struct FetchOutcome {
     pub result: Result<FetchReady, FetchFail>,
-    pub previous_mode: i32,
+    pub previous_mode: AppMode,
 }
 
 struct Slot {
     gen: u64,
     cancel: Arc<AtomicBool>,
-    previous_mode: i32,
+    previous_mode: AppMode,
 }
 
 static GEN: AtomicU64 = AtomicU64::new(0);
@@ -36,7 +45,7 @@ fn slot() -> &'static Mutex<Option<Slot>> {
     SLOT.get_or_init(|| Mutex::new(None))
 }
 
-pub(crate) fn cancel_fetch() -> Option<i32> {
+pub(crate) fn cancel_fetch() -> Option<AppMode> {
     let guard = slot().lock().expect("fetch");
     let slot = guard.as_ref()?;
     slot.cancel.store(true, Ordering::Relaxed);
@@ -130,10 +139,11 @@ fn begin(
                 let Some(window) = ui_progress.upgrade() else {
                     return;
                 };
-                window.set_launching_title(title_progress.into());
-                window.set_launch_install(false);
-                window.set_launch_note(slint::SharedString::new());
-                window.set_mode(MODE_LAUNCHING);
+                let launch = window.global::<LaunchBridge>();
+                launch.set_launching_title(title_progress.into());
+                launch.set_launch_install(false);
+                launch.set_launch_note(slint::SharedString::new());
+                window.set_mode(AppMode::Launching);
                 paint_transfer(&window, &event);
             });
         });
@@ -157,7 +167,7 @@ fn begin(
                 }
             }
             if let Some(window) = ui.upgrade() {
-                window.set_launch_fetch(false);
+                window.global::<LaunchBridge>().set_launch_fetch(false);
             }
             done(outcome);
         });
@@ -165,61 +175,73 @@ fn begin(
 }
 
 pub(crate) fn paint_transfer(window: &MainWindow, event: &FetchEvent) {
-    let view = fetch_view(event);
-    window.set_launch_fetch(true);
-    window.set_launch_phase(view.phase);
-    window.set_launch_known(view.known);
-    window.set_launch_progress(view.progress);
-    window.set_launch_amount(view.amount.into());
+    let view = TransferView::from_fetch_event(event);
+    let launch = window.global::<LaunchBridge>();
+    launch.set_launch_fetch(true);
+    launch.set_launch_phase(view.phase);
+    launch.set_launch_known(view.known);
+    launch.set_launch_progress(view.progress);
+    launch.set_launch_amount(view.amount.into());
 }
 
-struct FetchView {
-    phase: i32,
-    known: bool,
-    progress: f32,
-    amount: String,
+pub(crate) struct TransferView {
+    pub phase: i32,
+    pub known: bool,
+    pub progress: f32,
+    pub amount: String,
 }
 
-fn fetch_view(event: &FetchEvent) -> FetchView {
-    match event {
-        FetchEvent::Extract { label } => FetchView {
-            phase: 2,
-            known: true,
-            progress: 1.0,
-            amount: label.clone(),
-        },
-        FetchEvent::Download {
-            label,
-            received,
-            total,
-        } => {
-            let received = *received;
-            if let Some(total) = (*total).filter(|total| *total > 0) {
-                let fraction = (received as f32 / total as f32).clamp(0.0, 1.0);
-                FetchView {
-                    phase: 1,
-                    known: true,
-                    progress: fraction,
-                    amount: format!("{label} {}%", (fraction * 100.0) as u32),
-                }
-            } else {
-                FetchView {
-                    phase: 1,
-                    known: false,
-                    progress: 0.0,
-                    amount: format!("{label} {}", format_bytes(received)),
-                }
+impl TransferView {
+    pub(crate) fn from_fetch_event(event: &FetchEvent) -> Self {
+        match event {
+            FetchEvent::Extract { label } => Self {
+                phase: 2,
+                known: true,
+                progress: 1.0,
+                amount: label.clone(),
+            },
+            FetchEvent::Download {
+                label,
+                received,
+                total,
+            } => Self::download(Some(label.as_str()), *received, *total),
+        }
+    }
+
+    pub(crate) fn from_install_event(event: arcana::proton_manager::InstallEvent) -> Self {
+        match event {
+            arcana::proton_manager::InstallEvent::Extract => Self {
+                phase: 2,
+                known: true,
+                progress: 1.0,
+                amount: String::new(),
+            },
+            arcana::proton_manager::InstallEvent::Download { received, total } => {
+                Self::download(None, received, total)
             }
         }
     }
-}
 
-fn format_bytes(bytes: u64) -> String {
-    if bytes < 1024 {
-        format!("{bytes} B")
-    } else if bytes < 1024 * 1024 {
-        format!("{:.1} KB", bytes as f64 / 1024.0)
-    } else {
-        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    fn download(label: Option<&str>, received: u64, total: Option<u64>) -> Self {
+        let prefix = |value: String| match label {
+            Some(label) => format!("{label} {value}"),
+            None => value,
+        };
+        if let Some(total) = total.filter(|total| *total > 0) {
+            let fraction = (received as f32 / total as f32).clamp(0.0, 1.0);
+            Self {
+                phase: 1,
+                known: true,
+                progress: fraction,
+                amount: prefix(format!("{}%", (fraction * 100.0) as u32)),
+            }
+        } else {
+            Self {
+                phase: 1,
+                known: false,
+                progress: 0.0,
+                amount: prefix(arcana::model::format_bytes(received)),
+            }
+        }
     }
 }

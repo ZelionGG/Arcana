@@ -1,41 +1,19 @@
-use std::collections::{HashMap, HashSet};
+use std::cell::{Ref, RefCell, RefMut};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use slint::{ModelRc, SharedString, VecModel};
 
 use arcana::launch::ToolPaths;
 use arcana::model::{AppSettings, ArtMode, Game, GameKind, LibraryFilter};
-use arcana::wallpaper::{ArtCandidate, CurrentArtPaths, PreparedArt, RawPixels};
+use arcana::wallpaper::{ArtCandidate, CurrentArtPaths, IconAccent, PreparedArt, RawPixels};
 
-pub(crate) const NOTICE_PROTON: i32 = 1;
-pub(crate) const NOTICE_UMU: i32 = 2;
-pub(crate) const NOTICE_START: i32 = 3;
-pub(crate) const NOTICE_SHORTCUT: i32 = 4;
-pub(crate) const NOTICE_MISSING: i32 = 5;
-pub(crate) const NOTICE_SHORTCUT_FAIL: i32 = 6;
-pub(crate) const NOTICE_NEED_FILE: i32 = 7;
-pub(crate) const NOTICE_PREFIX: i32 = 8;
-pub(crate) const NOTICE_DUPLICATE: i32 = 9;
-pub(crate) const NOTICE_NEED_STEAM: i32 = 10;
-pub(crate) const NOTICE_INSTALL: i32 = 11;
-pub(crate) const NOTICE_DOWNLOAD: i32 = 12;
-pub(crate) const NOTICE_RUNNING: i32 = 13;
-pub(crate) const NOTICE_PREFIX_LEFT: i32 = 14;
-pub(crate) const NOTICE_BACKUP: i32 = 15;
-pub(crate) const NOTICE_RESTORE: i32 = 16;
-pub(crate) const NOTICE_PROTON_KEPT: i32 = 17;
-pub(crate) const NOTICE_PATHS: i32 = 18;
+use crate::{AppMode, ShelfTile};
 
-pub(crate) const MODE_SHELF: i32 = 0;
-pub(crate) const MODE_OPTIONS: i32 = 1;
-pub(crate) const MODE_ADD: i32 = 2;
-pub(crate) const MODE_SHOTS: i32 = 3;
-pub(crate) const MODE_SETTINGS: i32 = 4;
-pub(crate) const MODE_VISUALS: i32 = 5;
-pub(crate) const MODE_LAUNCHING: i32 = 6;
 pub(crate) const STOP_CONFIRM_WINDOW: Duration = Duration::from_secs(3);
 
 pub(crate) const DETAIL_CACHE_LIMIT: usize = 12;
@@ -262,7 +240,7 @@ pub(crate) struct InstallSlot {
     pub(crate) cancel: Arc<AtomicBool>,
     pub(crate) pgid: Arc<Mutex<Option<i32>>>,
     pub(crate) source: i32,
-    pub(crate) previous_mode: i32,
+    pub(crate) previous_mode: AppMode,
 }
 
 #[derive(Default)]
@@ -281,24 +259,48 @@ pub(crate) struct OnboardingState {
     pub(crate) proton_cancel: Option<Arc<AtomicBool>>,
 }
 
-pub(crate) struct AppState {
+pub(crate) type CachedCoverEntry = (slint::Image, bool, Option<IconAccent>);
+
+/// Minimal state shared between the UI thread and background worker threads.
+pub(crate) struct SharedState {
     pub(crate) library_path: PathBuf,
     pub(crate) settings_path: PathBuf,
     pub(crate) settings: AppSettings,
     pub(crate) attempted_auto: HashSet<(String, String, bool)>,
     pub(crate) loading_art: HashSet<String>,
     pub(crate) library: arcana::model::Library,
+    pub(crate) live: HashMap<String, LiveSession>,
+    pub(crate) steam_client: Option<u32>,
+    pub(crate) launching: Option<LaunchOverlay>,
+    pub(crate) protons: Vec<String>,
+    pub(crate) tools: ToolPaths,
+    pub(crate) lang: &'static str,
+    pub(crate) loader: Arc<DetailLoader>,
+    pub(crate) vis_async: Arc<VisualsAsync>,
+    pub(crate) install: Option<InstallSlot>,
+    pub(crate) proton_cancel: Option<Arc<AtomicBool>>,
+}
+
+/// UI-thread image and model caches (formerly scattered across 5 thread_local! blocks).
+#[derive(Default)]
+pub(crate) struct UiCaches {
+    pub(crate) shelf_model: Option<Rc<VecModel<ShelfTile>>>,
+    pub(crate) shelf_gen: u32,
+    pub(crate) shown_hero_key: Option<String>,
+    pub(crate) cover_cache: HashMap<String, CachedCoverEntry>,
+    pub(crate) detail_lru: VecDeque<CachedDetail>,
+    pub(crate) visuals_thumbs: [Vec<LoadedCandUi>; 3],
+    pub(crate) steam_icons: Vec<(String, slint::Image)>,
+}
+
+/// Single-threaded UI state living exclusively on the Slint UI thread.
+pub(crate) struct UiState {
     pub(crate) filter: LibraryFilter,
     pub(crate) search: String,
     pub(crate) categories: Vec<String>,
     pub(crate) selected: usize,
     pub(crate) visible_ids: Vec<String>,
-    pub(crate) live: HashMap<String, LiveSession>,
-    pub(crate) steam_client: Option<u32>,
-    pub(crate) launching: Option<LaunchOverlay>,
     pub(crate) confirm_stop_for: Option<(String, Instant)>,
-    pub(crate) protons: Vec<String>,
-    pub(crate) tools: ToolPaths,
     pub(crate) fullscreen: bool,
     /// The startup fullscreen setting still has to be applied the first time
     /// the window is shown. F11 owns the session after that.
@@ -306,20 +308,111 @@ pub(crate) struct AppState {
     /// Hidden for `auto_close_on_launch`. Show during the session clears it so
     /// the window does not come back, and so a no-tray quit does not fire.
     pub(crate) hide_on_launch: bool,
-    pub(crate) lang: &'static str,
-    pub(crate) loader: Arc<DetailLoader>,
-    pub(crate) vis_async: Arc<VisualsAsync>,
     pub(crate) visuals: Option<VisualsSession>,
     pub(crate) steam_picks: SteamPicks,
-    pub(crate) install: Option<InstallSlot>,
     pub(crate) gpu_slots: Vec<String>,
     pub(crate) proton_rows: Vec<arcana::proton_manager::ReleaseRow>,
-    pub(crate) proton_cancel: Option<Arc<AtomicBool>>,
     pub(crate) onboarding: OnboardingState,
     pub(crate) hidden_unlocked: bool,
     pub(crate) hidden_unlocked_at: Option<Instant>,
     pub(crate) hidden_pin_pending: HiddenPinPending,
     pub(crate) hidden_pin_tries: arcana::hidden_pin::PinTries,
+}
+
+impl Default for UiState {
+    fn default() -> Self {
+        Self {
+            filter: LibraryFilter::All,
+            search: String::new(),
+            categories: Vec::new(),
+            selected: 0,
+            visible_ids: Vec::new(),
+            confirm_stop_for: None,
+            fullscreen: false,
+            fullscreen_pending: false,
+            hide_on_launch: false,
+            visuals: None,
+            steam_picks: SteamPicks::default(),
+            gpu_slots: Vec::new(),
+            proton_rows: Vec::new(),
+            onboarding: OnboardingState::default(),
+            hidden_unlocked: false,
+            hidden_unlocked_at: None,
+            hidden_pin_pending: HiddenPinPending::None,
+            hidden_pin_tries: arcana::hidden_pin::PinTries::default(),
+        }
+    }
+}
+
+/// UI-thread handle pairing single-threaded `UiState` with thread-safe `SharedState`.
+#[derive(Clone)]
+pub(crate) struct AppState {
+    pub(crate) ui: Rc<RefCell<UiState>>,
+    pub(crate) shared: Arc<Mutex<SharedState>>,
+}
+
+impl AppState {
+    pub(crate) fn new(ui: UiState, shared: SharedState) -> Self {
+        let ui = Rc::new(RefCell::new(ui));
+        let caches = Rc::new(RefCell::new(UiCaches::default()));
+        install_ui_thread_state(ui.clone(), caches);
+        Self {
+            ui,
+            shared: Arc::new(Mutex::new(shared)),
+        }
+    }
+
+    pub(crate) fn ui(&self) -> Ref<'_, UiState> {
+        self.ui.borrow()
+    }
+
+    pub(crate) fn ui_mut(&self) -> RefMut<'_, UiState> {
+        self.ui.borrow_mut()
+    }
+
+    pub(crate) fn shared(&self) -> MutexGuard<'_, SharedState> {
+        self.shared.lock().expect("shared state")
+    }
+}
+
+thread_local! {
+    static ACTIVE_UI: RefCell<Option<(Rc<RefCell<UiState>>, Rc<RefCell<UiCaches>>)>> =
+        const { RefCell::new(None) };
+}
+
+pub(crate) fn install_ui_thread_state(ui: Rc<RefCell<UiState>>, caches: Rc<RefCell<UiCaches>>) {
+    ACTIVE_UI.with(|slot| {
+        *slot.borrow_mut() = Some((ui, caches));
+    });
+}
+
+fn active_ui_pair() -> (Rc<RefCell<UiState>>, Rc<RefCell<UiCaches>>) {
+    ACTIVE_UI.with(|slot| {
+        if let Some(pair) = slot.borrow().clone() {
+            return pair;
+        }
+        let pair = (
+            Rc::new(RefCell::new(UiState::default())),
+            Rc::new(RefCell::new(UiCaches::default())),
+        );
+        *slot.borrow_mut() = Some(pair.clone());
+        pair
+    })
+}
+
+pub(crate) fn with_ui_caches<R>(f: impl FnOnce(&mut UiCaches) -> R) -> R {
+    let (_, caches) = active_ui_pair();
+    let mut guard = caches.borrow_mut();
+    f(&mut guard)
+}
+
+pub(crate) fn with_app_state(shared: &Arc<Mutex<SharedState>>, f: impl FnOnce(&AppState)) {
+    let (ui, _) = active_ui_pair();
+    let state = AppState {
+        ui,
+        shared: shared.clone(),
+    };
+    f(&state);
 }
 
 #[derive(Clone, Default)]
@@ -377,7 +470,7 @@ pub(crate) fn local_clock() -> String {
     format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
 }
 
-pub(crate) fn selected_id(state: &AppState) -> Option<String> {
+pub(crate) fn selected_id(state: &UiState) -> Option<String> {
     state.visible_ids.get(state.selected).cloned()
 }
 

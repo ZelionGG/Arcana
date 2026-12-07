@@ -1,7 +1,5 @@
-use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -12,13 +10,13 @@ use arcana::model::{category_names, game_monogram, row_games, Game, HiddenRelock
 
 use crate::app_state::*;
 use crate::stage::{cached_cover, preload_covers, sync_selection, window_viewport_bucket};
-use crate::{GameCard, MainWindow, ShelfTile};
+use crate::{AppMode, GameCard, HiddenPinBridge, MainWindow, ShelfTile};
 
-pub(crate) fn shift_filter(ui: &MainWindow, state: &Arc<Mutex<AppState>>, delta: i32) {
-    if ui.get_mode() != MODE_SHELF || ui.get_hidden_pin_open() {
+pub(crate) fn shift_filter(ui: &MainWindow, state: &AppState, delta: i32) {
+    if ui.get_mode() != AppMode::Shelf || ui.global::<HiddenPinBridge>().get_open() {
         return;
     }
-    let count = 5 + state.lock().expect("library").categories.len() as i32;
+    let count = arcana::model::FIXED_FILTER_COUNT + state.ui().categories.len() as i32;
     if count == 0 {
         return;
     }
@@ -33,82 +31,69 @@ pub(crate) fn shift_filter(ui: &MainWindow, state: &Arc<Mutex<AppState>>, delta:
 }
 
 fn filter_from_index(index: i32, categories: &[String]) -> LibraryFilter {
-    match index {
-        1 => LibraryFilter::Favorites,
-        2 => LibraryFilter::RecentlyPlayed,
-        3 => LibraryFilter::Hidden,
-        4 => LibraryFilter::Uncategorized,
-        n if n >= 5 => categories
-            .get((n - 5) as usize)
-            .cloned()
-            .map(LibraryFilter::Category)
-            .unwrap_or(LibraryFilter::All),
-        _ => LibraryFilter::All,
-    }
+    arcana::model::filter_from_chip_index(index, categories)
 }
 
-fn apply_search(ui: &MainWindow, state: &Arc<Mutex<AppState>>, text: &str) {
-    state.lock().expect("library").search = text.to_string();
+fn apply_search(ui: &MainWindow, state: &AppState, text: &str) {
+    state.ui_mut().search = text.to_string();
     publish_gap(ui, state, SelectGap::First);
 }
 
-pub(crate) fn request_filter(ui: &MainWindow, state: &Arc<Mutex<AppState>>, index: i32) {
-    if ui.get_hidden_pin_open() {
+pub(crate) fn request_filter(ui: &MainWindow, state: &AppState, index: i32) {
+    if ui.global::<HiddenPinBridge>().get_open() {
         return;
     }
-    let categories = state.lock().expect("library").categories.clone();
-    let target = filter_from_index(index, &categories);
+    let target = filter_from_index(index, &state.ui().categories);
     let (locked, leaving_hidden) = {
-        let app = state.lock().expect("library");
+        let ui_st = state.ui();
+        let shared = state.shared();
         let locked = matches!(target, LibraryFilter::Hidden)
             && hidden_pin::view_locked(
-                &app.settings.hidden_pin,
-                app.settings.hidden_relock,
-                app.hidden_unlocked,
-                app.hidden_unlocked_at,
+                &shared.settings.hidden_pin,
+                shared.settings.hidden_relock,
+                ui_st.hidden_unlocked,
+                ui_st.hidden_unlocked_at,
                 Instant::now(),
             );
-        let leaving_hidden =
-            matches!(app.filter, LibraryFilter::Hidden) && !matches!(target, LibraryFilter::Hidden);
+        let leaving_hidden = matches!(ui_st.filter, LibraryFilter::Hidden)
+            && !matches!(target, LibraryFilter::Hidden);
         (locked, leaving_hidden)
     };
     if locked {
-        state.lock().expect("library").hidden_pin_pending = HiddenPinPending::EnterFilter(index);
+        state.ui_mut().hidden_pin_pending = HiddenPinPending::EnterFilter(index);
         crate::hidden_lock::open_modal(ui, state);
         return;
     }
     apply_filter(ui, state, index);
-    if leaving_hidden {
-        let mut app = state.lock().expect("library");
-        if app.settings.hidden_relock == HiddenRelock::LeaveHidden {
-            app.hidden_unlocked = false;
-            app.hidden_unlocked_at = None;
-        }
+    if leaving_hidden && state.shared().settings.hidden_relock == HiddenRelock::LeaveHidden {
+        let mut ui_st = state.ui_mut();
+        ui_st.hidden_unlocked = false;
+        ui_st.hidden_unlocked_at = None;
     }
 }
 
-pub(crate) fn relock_hidden(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn relock_hidden(ui: &MainWindow, state: &AppState) {
+    if state.shared().settings.hidden_pin.is_empty() {
+        return;
+    }
     let on_hidden = {
-        let mut app = state.lock().expect("library");
-        if app.settings.hidden_pin.is_empty() {
-            return;
-        }
-        app.hidden_unlocked = false;
-        app.hidden_unlocked_at = None;
-        matches!(app.filter, LibraryFilter::Hidden)
+        let mut ui_st = state.ui_mut();
+        ui_st.hidden_unlocked = false;
+        ui_st.hidden_unlocked_at = None;
+        matches!(ui_st.filter, LibraryFilter::Hidden)
     };
     if on_hidden {
         apply_filter(ui, state, 0);
     }
 }
 
-pub(crate) fn apply_filter(ui: &MainWindow, state: &Arc<Mutex<AppState>>, index: i32) {
-    let categories = state.lock().expect("library").categories.clone();
+pub(crate) fn apply_filter(ui: &MainWindow, state: &AppState, index: i32) {
     {
-        let mut app = state.lock().expect("library");
-        app.filter = filter_from_index(index, &categories);
-        app.search.clear();
-        app.confirm_stop_for = None;
+        let mut ui_st = state.ui_mut();
+        let next = filter_from_index(index, &ui_st.categories);
+        ui_st.filter = next;
+        ui_st.search.clear();
+        ui_st.confirm_stop_for = None;
     }
     ui.set_confirm_stop(false);
     ui.set_search_open(false);
@@ -118,7 +103,7 @@ pub(crate) fn apply_filter(ui: &MainWindow, state: &Arc<Mutex<AppState>>, index:
     publish_gap(ui, state, SelectGap::First);
 }
 
-fn close_search(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+fn close_search(ui: &MainWindow, state: &AppState) {
     ui.set_search_open(false);
     ui.set_search_text(SharedString::new());
     apply_search(ui, state, "");
@@ -133,7 +118,7 @@ pub(crate) enum SelectGap {
     Neighbor,
 }
 
-pub(crate) fn remember_selected_id(app: &mut AppState, id: &str) {
+pub(crate) fn remember_selected_id(app: &mut SharedState, id: &str) {
     if id.is_empty() || app.settings.last_selected_id == id {
         return;
     }
@@ -141,13 +126,8 @@ pub(crate) fn remember_selected_id(app: &mut AppState, id: &str) {
     let _ = save_settings(&app.settings_path, &app.settings);
 }
 
-pub(crate) fn publish(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn publish(ui: &MainWindow, state: &AppState) {
     publish_gap(ui, state, SelectGap::Neighbor);
-}
-
-thread_local! {
-    static SHELF_MODEL: RefCell<Option<Rc<VecModel<ShelfTile>>>> = const { RefCell::new(None) };
-    static SHELF_GEN: Cell<u32> = const { Cell::new(0) };
 }
 
 fn shelf_rel(index: i32, selected: i32, rail_shift: f32, stride: f32) -> f32 {
@@ -251,12 +231,12 @@ fn install_shelf(
         ));
     }
     let model = Rc::new(VecModel::from(tiles));
-    SHELF_MODEL.with(|slot| *slot.borrow_mut() = Some(model.clone()));
+    with_ui_caches(|c| c.shelf_model = Some(model.clone()));
     ui.set_shelf(ModelRc::new(model));
 }
 
 fn retarget_shelf(new_cards: &[GameCard], new_selected: i32, stride: f32) {
-    let Some(model) = SHELF_MODEL.with(|slot| slot.borrow().clone()) else {
+    let Some(model) = with_ui_caches(|c| c.shelf_model.clone()) else {
         return;
     };
     let new_shift = -new_selected as f32 * stride;
@@ -300,7 +280,7 @@ fn retarget_shelf(new_cards: &[GameCard], new_selected: i32, stride: f32) {
 }
 
 fn refresh_shelf_faces(cards: &[GameCard]) {
-    let Some(model) = SHELF_MODEL.with(|slot| slot.borrow().clone()) else {
+    let Some(model) = with_ui_caches(|c| c.shelf_model.clone()) else {
         return;
     };
     let faces: HashMap<String, GameCard> = cards
@@ -319,7 +299,7 @@ fn refresh_shelf_faces(cards: &[GameCard]) {
 }
 
 fn clear_shelf_fresh() {
-    let Some(model) = SHELF_MODEL.with(|slot| slot.borrow().clone()) else {
+    let Some(model) = with_ui_caches(|c| c.shelf_model.clone()) else {
         return;
     };
     for row in 0..model.row_count() {
@@ -351,14 +331,13 @@ fn queue_row_arm(ui: &MainWindow, entering: bool) {
 }
 
 fn schedule_row_rest(ui: &MainWindow) {
-    let generation = SHELF_GEN.with(|gen| {
-        let next = gen.get().wrapping_add(1);
-        gen.set(next);
-        next
+    let generation = with_ui_caches(|c| {
+        c.shelf_gen = c.shelf_gen.wrapping_add(1);
+        c.shelf_gen
     });
     let weak = ui.as_weak();
     slint::Timer::single_shot(Duration::from_millis(240), move || {
-        if SHELF_GEN.with(|gen| gen.get()) != generation {
+        if with_ui_caches(|c| c.shelf_gen) != generation {
             return;
         }
         let Some(window) = weak.upgrade() else {
@@ -371,7 +350,7 @@ fn schedule_row_rest(ui: &MainWindow) {
         window.set_cull_armed(false);
         window.set_row_slide(false);
         let empty = Rc::new(VecModel::from(Vec::<ShelfTile>::new()));
-        SHELF_MODEL.with(|slot| *slot.borrow_mut() = Some(empty.clone()));
+        with_ui_caches(|c| c.shelf_model = Some(empty.clone()));
         window.set_shelf(ModelRc::new(empty));
     });
 }
@@ -397,7 +376,7 @@ fn place_selection(
     selected.min(visible.len() - 1)
 }
 
-fn publish_gap(ui: &MainWindow, state: &Arc<Mutex<AppState>>, gap: SelectGap) {
+fn publish_gap(ui: &MainWindow, state: &AppState, gap: SelectGap) {
     let scale = ui.window().scale_factor();
     let (bw, bh, pct) = window_viewport_bucket(ui);
     let (
@@ -411,31 +390,36 @@ fn publish_gap(ui: &MainWindow, state: &Arc<Mutex<AppState>>, gap: SelectGap) {
         old_ids,
         new_ids,
     ) = {
-        let mut app = state.lock().expect("library");
-        app.loader.set_viewport(bw, bh, pct);
-        app.categories = category_names(&app.library.games);
-        let old_ids = app.visible_ids.clone();
-        let previous_id = app.visible_ids.get(app.selected).cloned();
-        let visible: Vec<Game> =
-            row_games(&app.library.games, &app.filter, &app.search, now_unix())
-                .into_iter()
-                .cloned()
-                .collect();
-        app.selected = place_selection(app.selected, &visible, previous_id.as_deref(), gap);
+        let mut ui_st = state.ui_mut();
+        let shared = state.shared();
+        shared.loader.set_viewport(bw, bh, pct);
+        ui_st.categories = category_names(&shared.library.games);
+        let old_ids = ui_st.visible_ids.clone();
+        let previous_id = ui_st.visible_ids.get(ui_st.selected).cloned();
+        let visible: Vec<Game> = row_games(
+            &shared.library.games,
+            &ui_st.filter,
+            &ui_st.search,
+            now_unix(),
+        )
+        .into_iter()
+        .cloned()
+        .collect();
+        ui_st.selected = place_selection(ui_st.selected, &visible, previous_id.as_deref(), gap);
         let new_ids: Vec<String> = visible.iter().map(|game| game.id.clone()).collect();
-        app.visible_ids = new_ids.clone();
-        let live_ids: HashSet<String> = app.live.keys().cloned().collect();
-        let loading_ids = app.loading_art.clone();
-        let filters: Vec<SharedString> = app
+        ui_st.visible_ids = new_ids.clone();
+        let live_ids: HashSet<String> = shared.live.keys().cloned().collect();
+        let loading_ids = shared.loading_art.clone();
+        let filters: Vec<SharedString> = ui_st
             .categories
             .iter()
             .map(|name| name.as_str().into())
             .collect();
         (
             visible,
-            app.selected as i32,
-            !app.search.trim().is_empty(),
-            app.library.games.is_empty(),
+            ui_st.selected as i32,
+            !ui_st.search.trim().is_empty(),
+            shared.library.games.is_empty(),
             filters,
             live_ids,
             loading_ids,
@@ -462,7 +446,7 @@ fn publish_gap(ui: &MainWindow, state: &Arc<Mutex<AppState>>, gap: SelectGap) {
     let filters = ModelRc::new(VecModel::from(filters));
     let animate = ui.get_row_seen() && old_ids != new_ids;
     if animate {
-        let sliding = ui.get_row_slide() && SHELF_MODEL.with(|slot| slot.borrow().is_some());
+        let sliding = ui.get_row_slide() && with_ui_caches(|c| c.shelf_model.is_some());
         if sliding {
             retarget_shelf(&cards, selected, stride);
             queue_row_arm(ui, false);
@@ -531,27 +515,29 @@ pub(crate) fn card_from(game: &Game, running: bool, loading: bool, scale: f32) -
     }
 }
 
-pub(crate) fn toggle_favorite(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
-    if ui.get_mode() != MODE_SHELF || ui.get_draft_stage() {
+pub(crate) fn toggle_favorite(ui: &MainWindow, state: &AppState) {
+    if ui.get_mode() != AppMode::Shelf || ui.get_draft_stage() {
         return;
     }
     let leave = {
-        let mut app = state.lock().expect("library");
-        let Some(id) = app.visible_ids.get(app.selected).cloned() else {
+        let Some(id) = selected_id(&state.ui()) else {
             return;
         };
         let still_favorite = {
-            let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) else {
+            let mut shared = state.shared();
+            let Some(game) = shared.library.games.iter_mut().find(|game| game.id == id) else {
                 return;
             };
             game.favorite = !game.favorite;
-            game.favorite
+            let fav = game.favorite;
+            let _ = save_library(&shared.library_path, &shared.library);
+            fav
         };
-        let leave = matches!(app.filter, LibraryFilter::Favorites) && !still_favorite;
+        let mut ui_st = state.ui_mut();
+        let leave = matches!(ui_st.filter, LibraryFilter::Favorites) && !still_favorite;
         if leave {
-            app.confirm_stop_for = None;
+            ui_st.confirm_stop_for = None;
         }
-        let _ = save_library(&app.library_path, &app.library);
         leave
     };
     publish(ui, state);
@@ -560,52 +546,75 @@ pub(crate) fn toggle_favorite(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     }
 }
 
-pub(crate) fn refresh_card_running(ui: &MainWindow, state: &AppState, game_id: &str) {
-    let Some(row) = state.visible_ids.iter().position(|vid| vid == game_id) else {
+pub(crate) fn update_card_row(
+    ui: &MainWindow,
+    state: &AppState,
+    game_id: &str,
+    mutate: impl FnOnce(&mut GameCard),
+) {
+    let (row, selected) = {
+        let ui_st = state.ui();
+        let Some(row) = ui_st.visible_ids.iter().position(|vid| vid == game_id) else {
+            return;
+        };
+        (row, ui_st.selected)
+    };
+    let card_opt = {
+        let shared = state.shared();
+        shared.library.games.iter().find(|g| g.id == game_id).map(|game| {
+            let running = shared.live.contains_key(game_id);
+            let loading = shared.loading_art.contains(game_id);
+            (game.clone(), running, loading)
+        })
+    };
+    let Some((game, running, loading)) = card_opt else {
         return;
     };
-    let Some(game) = state.library.games.iter().find(|g| g.id == game_id) else {
-        return;
-    };
-    let running = state.live.contains_key(game_id);
-    let loading = state.loading_art.contains(game_id);
     let scale = ui.window().scale_factor();
+    let mut card = card_from(&game, running, loading, scale);
+    mutate(&mut card);
     let cards_model = ui.get_cards();
     if row < cards_model.row_count() {
-        cards_model.set_row_data(row, card_from(game, running, loading, scale));
-        if row == state.selected {
+        cards_model.set_row_data(row, card);
+        if row == selected {
             ui.invoke_sync_shown_card();
         }
     }
 }
 
-pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn refresh_card_running(ui: &MainWindow, state: &AppState, game_id: &str) {
+    update_card_row(ui, state, game_id, |_| {});
+}
+
+pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_select(move |index| {
-        let mut state = ui_state.lock().expect("library");
-        let len = state.visible_ids.len() as i32;
-        if len == 0 {
-            return;
-        }
-        let next = index.clamp(0, len - 1) as usize;
-        if next == state.selected {
-            drop(state);
-            if let Some(ui) = ui_weak.upgrade() {
-                ui.set_scroll_target(0.0);
+        let (next, id) = {
+            let mut ui_st = ui_state.ui_mut();
+            let len = ui_st.visible_ids.len() as i32;
+            if len == 0 {
+                return;
             }
-            return;
+            let next = index.clamp(0, len - 1) as usize;
+            if next == ui_st.selected {
+                drop(ui_st);
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_scroll_target(0.0);
+                }
+                return;
+            }
+            ui_st.selected = next;
+            ui_st.confirm_stop_for = None;
+            (next, ui_st.visible_ids.get(next).cloned())
+        };
+        if let Some(id) = id {
+            let mut shared = ui_state.shared();
+            remember_selected_id(&mut shared, &id);
         }
-        state.selected = next;
-        state.confirm_stop_for = None;
-        if let Some(id) = state.visible_ids.get(next).cloned() {
-            remember_selected_id(&mut state, &id);
-        }
-        let selected = state.selected as i32;
-        drop(state);
         if let Some(ui) = ui_weak.upgrade() {
             ui.set_confirm_stop(false);
-            ui.set_selected(selected);
+            ui.set_selected(next as i32);
             sync_selection(&ui, &ui_state, true);
         }
     });

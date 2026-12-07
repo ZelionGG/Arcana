@@ -1,5 +1,3 @@
-use std::sync::{Arc, Mutex};
-
 use slint::ComponentHandle;
 
 use arcana::import::{self, save_library};
@@ -9,13 +7,13 @@ use arcana::paths;
 
 use crate::app_state::*;
 use crate::shelf::publish;
-use crate::MainWindow;
+use crate::{AppMode, MainWindow, NoticeKind, SheetBridge};
 
-fn open_options(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
-    let app = state.lock().expect("library");
-    let Some(id) = selected_id(&app) else {
+fn open_options(ui: &MainWindow, state: &AppState) {
+    let Some(id) = selected_id(&state.ui()) else {
         return;
     };
+    let app = state.shared();
     let Some(game) = app.library.games.iter().find(|game| game.id == id) else {
         return;
     };
@@ -30,46 +28,42 @@ fn open_options(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         .iter()
         .position(|name| name == shown)
         .unwrap_or(0) as i32;
-    ui.set_edit_proton_custom(custom);
-    ui.set_edit_proton_index(index);
-    ui.set_runtime_names(string_model(&crate::add_game::runtime_labels(&app.lang)));
-    ui.set_edit_runtime_index(crate::add_game::runtime_index(&game.runtime));
-    ui.set_edit_gamemode(game.gamemode);
-    ui.set_edit_mangohud(game.mangohud);
-    ui.set_edit_gamescope(game.gamescope);
-    ui.set_edit_title(game.title.clone().into());
-    ui.set_edit_path(game.path.clone().into());
-    ui.set_edit_prefix(game.prefix.clone().into());
-    ui.set_edit_path_missing(exe_missing(&game.path));
-    ui.set_edit_arguments(game.launch_arguments.clone().into());
-    ui.set_edit_prelaunch(game.pre_launch.clone().into());
-    ui.set_edit_category(game.categories.join(", ").into());
-    ui.set_edit_hidden(game.hidden);
-    ui.set_delete_ask(false);
-    ui.set_delete_prefix(false);
-    ui.set_mode(MODE_OPTIONS);
-    ui.set_notice(0);
+    ui.global::<SheetBridge>().set_edit_proton_custom(custom);
+    ui.global::<SheetBridge>().set_edit_proton_index(index);
+    ui.global::<SheetBridge>().set_runtime_names(string_model(&crate::add_game::runtime_labels(&app.lang)));
+    ui.global::<SheetBridge>().set_edit_runtime_index(crate::add_game::runtime_index(&game.runtime));
+    ui.global::<SheetBridge>().set_edit_gamemode(game.gamemode);
+    ui.global::<SheetBridge>().set_edit_mangohud(game.mangohud);
+    ui.global::<SheetBridge>().set_edit_gamescope(game.gamescope);
+    ui.global::<SheetBridge>().set_edit_title(game.title.clone().into());
+    ui.global::<SheetBridge>().set_edit_path(game.path.clone().into());
+    ui.global::<SheetBridge>().set_edit_prefix(game.prefix.clone().into());
+    ui.global::<SheetBridge>().set_edit_path_missing(exe_missing(&game.path));
+    ui.global::<SheetBridge>().set_edit_arguments(game.launch_arguments.clone().into());
+    ui.global::<SheetBridge>().set_edit_prelaunch(game.pre_launch.clone().into());
+    ui.global::<SheetBridge>().set_edit_category(game.categories.join(", ").into());
+    ui.global::<SheetBridge>().set_edit_hidden(game.hidden);
+    ui.global::<SheetBridge>().set_delete_ask(false);
+    ui.global::<SheetBridge>().set_delete_prefix(false);
+    ui.set_mode(AppMode::Options);
+    ui.set_notice(NoticeKind::None);
 }
 
-fn save_options(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+fn save_options(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let id = {
-        let app = state.lock().expect("library");
-        let Some(id) = selected_id(&app) else {
-            return;
-        };
-        id
+    let Some(id) = selected_id(&state.ui()) else {
+        return;
     };
-    let proton_index = window.get_edit_proton_index().max(0) as usize;
+    let proton_index = window.global::<SheetBridge>().get_edit_proton_index().max(0) as usize;
     let steam = window.get_current_steam();
-    let edited_path = window.get_edit_path().to_string();
-    let edited_prefix = window.get_edit_prefix().to_string();
-    let edited_title = window.get_edit_title().to_string();
-    window.set_edit_path_missing(exe_missing(&edited_path));
+    let edited_path = window.global::<SheetBridge>().get_edit_path().to_string();
+    let edited_prefix = window.global::<SheetBridge>().get_edit_prefix().to_string();
+    let edited_title = window.global::<SheetBridge>().get_edit_title().to_string();
+    window.global::<SheetBridge>().set_edit_path_missing(exe_missing(&edited_path));
     let decision = {
-        let mut app = state.lock().expect("library");
+        let mut app = state.shared();
         let proton = if steam {
             None
         } else {
@@ -88,29 +82,30 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
             &edited_prefix,
         );
         if !steam && game.kind != GameKind::Native {
-            game.proton = if window.get_edit_proton_custom() {
+            game.proton = if window.global::<SheetBridge>().get_edit_proton_custom() {
                 proton.unwrap_or_default()
             } else {
                 String::new()
             };
         }
         if game.kind == GameKind::Native {
-            game.runtime = crate::add_game::runtime_at(window.get_edit_runtime_index()).to_string();
+            game.runtime = crate::add_game::runtime_at(window.global::<SheetBridge>().get_edit_runtime_index()).to_string();
         }
         if !steam {
-            game.gamemode = window.get_edit_gamemode();
-            game.mangohud = window.get_edit_mangohud();
-            game.gamescope = window.get_edit_gamescope();
-            game.launch_arguments = window.get_edit_arguments().to_string();
-            game.pre_launch = window.get_edit_prelaunch().to_string();
+            game.gamemode = window.global::<SheetBridge>().get_edit_gamemode();
+            game.mangohud = window.global::<SheetBridge>().get_edit_mangohud();
+            game.gamescope = window.global::<SheetBridge>().get_edit_gamescope();
+            game.launch_arguments = window.global::<SheetBridge>().get_edit_arguments().to_string();
+            game.pre_launch = window.global::<SheetBridge>().get_edit_prelaunch().to_string();
         }
         game.categories = window
+            .global::<SheetBridge>()
             .get_edit_category()
             .split(',')
             .map(|part| part.trim().to_string())
             .filter(|part| !part.is_empty())
             .collect();
-        game.hidden = window.get_edit_hidden();
+        game.hidden = window.global::<SheetBridge>().get_edit_hidden();
         if game.kind == GameKind::Umu {
             game.path = decision.path;
             game.prefix = decision.prefix;
@@ -118,7 +113,7 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
         let title_changed = apply_renamed_title(game, &edited_title);
         let shown = game.title.clone();
         if edited_title != shown {
-            window.set_edit_title(shown.into());
+            window.global::<SheetBridge>().set_edit_title(shown.into());
         }
         let shortcut_failed = title_changed && shortcut_refresh_failed(game);
         let keep_open = decision.keep_open;
@@ -128,16 +123,16 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     };
     let (keep_open, running_notice, shortcut_failed) = decision;
     if shortcut_failed {
-        window.set_notice(NOTICE_SHORTCUT_FAIL);
+        window.set_notice(NoticeKind::ShortcutFail);
     }
     if keep_open {
         publish(&window, state);
         return;
     }
     if running_notice && !shortcut_failed {
-        window.set_notice(NOTICE_PATHS);
+        window.set_notice(NoticeKind::Paths);
     }
-    window.set_mode(MODE_SHELF);
+    window.set_mode(AppMode::Shelf);
     publish(&window, state);
 }
 
@@ -230,16 +225,16 @@ fn exe_missing(path: &str) -> bool {
     path.is_empty() || !std::path::Path::new(path).is_file()
 }
 
-fn request_remove(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+fn request_remove(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let app = state.lock().expect("library");
-    let Some(id) = selected_id(&app) else {
+    let Some(id) = selected_id(&state.ui()) else {
         return;
     };
+    let app = state.shared();
     if app.live.contains_key(&id) {
-        window.set_notice(NOTICE_RUNNING);
+        window.set_notice(NoticeKind::Running);
         return;
     }
     let Some(game) = app.library.games.iter().find(|game| game.id == id) else {
@@ -249,25 +244,25 @@ fn request_remove(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     let shared = has_prefix && import::prefix_shared(&app.library.games, &game.prefix, &game.id);
     let path = game.prefix.clone();
     drop(app);
-    window.set_notice(0);
-    window.set_delete_prefix(false);
-    window.set_delete_has_prefix(has_prefix);
-    window.set_delete_prefix_shared(shared);
-    window.set_delete_prefix_path(path.into());
-    window.set_delete_ask(true);
+    window.set_notice(NoticeKind::None);
+    window.global::<SheetBridge>().set_delete_prefix(false);
+    window.global::<SheetBridge>().set_delete_has_prefix(has_prefix);
+    window.global::<SheetBridge>().set_delete_prefix_shared(shared);
+    window.global::<SheetBridge>().set_delete_prefix_path(path.into());
+    window.global::<SheetBridge>().set_delete_ask(true);
 }
 
-fn confirm_remove(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, drop_prefix: bool) {
+fn confirm_remove(ui: &slint::Weak<MainWindow>, state: &AppState, drop_prefix: bool) {
     let Some(window) = ui.upgrade() else {
         return;
     };
+    let Some(id) = selected_id(&state.ui()) else {
+        return;
+    };
     let removed = {
-        let mut app = state.lock().expect("library");
-        let Some(id) = selected_id(&app) else {
-            return;
-        };
+        let mut app = state.shared();
         if app.live.contains_key(&id) {
-            window.set_notice(NOTICE_RUNNING);
+            window.set_notice(NoticeKind::Running);
             return;
         }
         let Some(index) = app.library.games.iter().position(|game| game.id == id) else {
@@ -287,58 +282,50 @@ fn confirm_remove(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, dr
         &paths::applications_dir(),
         asked.then_some(prefix_path.as_path()),
     );
-    window.set_delete_ask(false);
-    window.set_mode(MODE_SHELF);
+    window.global::<SheetBridge>().set_delete_ask(false);
+    window.set_mode(AppMode::Shelf);
     publish(&window, state);
     if !cleared {
-        window.set_notice(NOTICE_PREFIX_LEFT);
+        window.set_notice(NoticeKind::PrefixLeft);
     }
 }
 
-fn create_shortcut(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+fn create_shortcut(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let id = {
-        let app = state.lock().expect("library");
-        let Some(id) = selected_id(&app) else {
-            return;
-        };
-        id
+    let Some(id) = selected_id(&state.ui()) else {
+        return;
     };
     let game = {
-        let app = state.lock().expect("library");
+        let app = state.shared();
         let Some(game) = app.library.games.iter().find(|game| game.id == id).cloned() else {
             return;
         };
         game
     };
     let Ok(executable) = std::env::current_exe() else {
-        window.set_notice(NOTICE_SHORTCUT_FAIL);
+        window.set_notice(NoticeKind::ShortcutFail);
         return;
     };
     match import::write_shortcut(&game, &paths::applications_dir(), &executable) {
-        Ok(_) => window.set_notice(NOTICE_SHORTCUT),
+        Ok(_) => window.set_notice(NoticeKind::Shortcut),
         Err(error) => {
             eprintln!("{error}");
-            window.set_notice(NOTICE_SHORTCUT_FAIL);
+            window.set_notice(NoticeKind::ShortcutFail);
         }
     }
 }
 
-fn run_tool(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, tool: PrefixTool) {
+fn run_tool(ui: &slint::Weak<MainWindow>, state: &AppState, tool: PrefixTool) {
     if ui.upgrade().is_none() {
         return;
     }
-    let id = {
-        let app = state.lock().expect("library");
-        let Some(id) = selected_id(&app) else {
-            return;
-        };
-        id
+    let Some(id) = selected_id(&state.ui()) else {
+        return;
     };
     let game = {
-        let app = state.lock().expect("library");
+        let app = state.shared();
         let Some(game) = app.library.games.iter().find(|game| game.id == id).cloned() else {
             return;
         };
@@ -348,14 +335,14 @@ fn run_tool(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, tool: Pr
         return;
     }
     let (name, refresh) = {
-        let app = state.lock().expect("library");
+        let app = state.shared();
         (
             arcana::proton::proton_name(&game.proton, &app.settings.default_proton),
             app.settings.umu_auto_update,
         )
     };
     let ui_done = ui.clone();
-    let state_done = state.clone();
+    let shared_done = state.shared.clone();
     crate::fetch::start(
         ui.clone(),
         game.title.clone(),
@@ -369,35 +356,40 @@ fn run_tool(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>, tool: Pr
                 Ok(ready) => ready,
                 Err(fail) => {
                     window.set_mode(outcome.previous_mode);
-                    crate::settings::show_fetch_fail(&window, fail);
+                    crate::fetch::show_fetch_fail(&window, fail);
                     return;
                 }
             };
             window.set_mode(outcome.previous_mode);
             let (defaults, mut tools) = {
-                let app = state_done.lock().expect("library");
+                let app = shared_done.lock().expect("shared state");
                 (crate::launch_defaults(&app.settings), app.tools.clone())
             };
             tools.umu = ready.umu;
             let plan = plan_tool_with(&game, &ready.proton, &tools, tool, &defaults);
             match spawn(&plan) {
                 Ok(mut spawned) => {
-                    window.set_notice(0);
+                    window.set_notice(NoticeKind::None);
                     std::thread::spawn(move || {
                         let _ = spawned.child.wait();
                     });
                 }
-                Err(_) => window.set_notice(NOTICE_START),
+                Err(_) => window.set_notice(NoticeKind::Start),
             }
         },
     );
 }
 
-fn pick_game_exe(ui: &MainWindow) {
-    let current = ui.get_edit_path().to_string();
+fn pick_game_exe(ui: &MainWindow, lang: &str) {
+    let current = ui.global::<SheetBridge>().get_edit_path().to_string();
+    let all_files = if lang == "fr" {
+        "Tous les fichiers"
+    } else {
+        "All files"
+    };
     let mut dialog = rfd::FileDialog::new()
         .add_filter("Windows", &["exe"])
-        .add_filter("Tous les fichiers", &["*"]);
+        .add_filter(all_files, &["*"]);
     if let Some(parent) = std::path::Path::new(current.trim()).parent() {
         if parent.is_dir() {
             dialog = dialog.set_directory(parent);
@@ -407,23 +399,23 @@ fn pick_game_exe(ui: &MainWindow) {
         return;
     };
     let path = file.to_string_lossy().to_string();
-    ui.set_edit_path_missing(exe_missing(&path));
-    ui.set_edit_path(path.into());
+    ui.global::<SheetBridge>().set_edit_path_missing(exe_missing(&path));
+    ui.global::<SheetBridge>().set_edit_path(path.into());
 }
 
 fn pick_game_prefix(ui: &MainWindow) {
-    let current = ui.get_edit_prefix().to_string();
+    let current = ui.global::<SheetBridge>().get_edit_prefix().to_string();
     let mut dialog = rfd::FileDialog::new();
     let trimmed = current.trim();
     if !trimmed.is_empty() {
         dialog = dialog.set_directory(trimmed);
     }
     if let Some(dir) = dialog.pick_folder() {
-        ui.set_edit_prefix(dir.to_string_lossy().to_string().into());
+        ui.global::<SheetBridge>().set_edit_prefix(dir.to_string_lossy().to_string().into());
     }
 }
 
-pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_request_options(move || {
@@ -431,46 +423,50 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             open_options(&ui, &ui_state);
         }
     });
+    let sheet = ui.global::<SheetBridge>();
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_save_options(move || save_options(&ui_weak, &ui_state));
+    sheet.on_save_options(move || save_options(&ui_weak, &ui_state));
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_create_shortcut(move || create_shortcut(&ui_weak, &ui_state));
+    sheet.on_create_shortcut(move || create_shortcut(&ui_weak, &ui_state));
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_request_remove(move || request_remove(&ui_weak, &ui_state));
+    sheet.on_request_remove(move || request_remove(&ui_weak, &ui_state));
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_confirm_remove(move |drop_prefix| confirm_remove(&ui_weak, &ui_state, drop_prefix));
+    sheet.on_confirm_remove(move |drop_prefix| confirm_remove(&ui_weak, &ui_state, drop_prefix));
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_winecfg(move || run_tool(&ui_weak, &ui_state, PrefixTool::Winecfg));
+    sheet.on_winecfg(move || run_tool(&ui_weak, &ui_state, PrefixTool::Winecfg));
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_winetricks(move || run_tool(&ui_weak, &ui_state, PrefixTool::Winetricks));
+    sheet.on_winetricks(move || run_tool(&ui_weak, &ui_state, PrefixTool::Winetricks));
 
+    let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_pick_game_exe(move || {
+    sheet.on_pick_game_exe(move || {
         if let Some(ui) = ui_weak.upgrade() {
-            pick_game_exe(&ui);
+            let lang = ui_state.shared().lang;
+            pick_game_exe(&ui, lang);
         }
     });
     let ui_weak = ui.as_weak();
-    ui.on_pick_game_prefix(move || {
+    sheet.on_pick_game_prefix(move || {
         if let Some(ui) = ui_weak.upgrade() {
             pick_game_prefix(&ui);
         }
     });
     let ui_weak = ui.as_weak();
-    ui.on_refresh_exe_warning(move || {
+    sheet.on_refresh_exe_warning(move || {
         if let Some(ui) = ui_weak.upgrade() {
-            ui.set_edit_path_missing(exe_missing(&ui.get_edit_path()));
+            let sheet = ui.global::<SheetBridge>();
+            sheet.set_edit_path_missing(exe_missing(&sheet.get_edit_path()));
         }
     });
 }

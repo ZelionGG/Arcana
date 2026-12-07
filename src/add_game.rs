@@ -1,6 +1,3 @@
-use std::cell::RefCell;
-use std::sync::{Arc, Mutex};
-
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use arcana::import::{self, save_library};
@@ -11,11 +8,7 @@ use arcana::wallpaper::CurrentArtPaths;
 use crate::app_state::*;
 use crate::shelf::{publish, remember_selected_id};
 use crate::stage::{apply_play_accent, invalidate_game_caches, set_hero_smooth, spawn_wallpapers};
-use crate::{GameCard, MainWindow, SteamOption};
-
-thread_local! {
-    static STEAM_ICONS: RefCell<Vec<(String, slint::Image)>> = RefCell::new(Vec::new());
-}
+use crate::{AppMode, ArtBridge, GameCard, MainWindow, NoticeKind, SheetBridge, SteamOption};
 
 fn draft_initial(title: &str) -> (SharedString, i32) {
     let trimmed = title.trim();
@@ -28,53 +21,54 @@ fn draft_initial(title: &str) -> (SharedString, i32) {
     }
 }
 
-pub(crate) fn open_add_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn open_add_panel(ui: &MainWindow, state: &AppState) {
     crate::art_panel::purge_visuals_ram(ui, state);
-    let (has_key, placeholder, lang) = {
-        let mut app = state.lock().expect("library");
+    let (has_key, placeholder, lang, busy) = {
+        let app = state.shared();
         let has_key = !app.settings.steamgriddb_api_key.trim().is_empty();
         let lang = app.lang;
-        let placeholder = if app.lang == "fr" {
+        let placeholder = if lang == "fr" {
             "Nouveau jeu"
         } else {
             "New game"
         };
-        app.visuals = Some(VisualsSession {
-            is_add: true,
-            target_game_id: None,
-            app_id_hint: None,
-            original_title: String::new(),
-            current_paths: CurrentArtPaths::default(),
-            tab: 0,
-            source_filter: 0,
-            decisions: [
-                SlotDecision::Auto(Option::None),
-                SlotDecision::Auto(Option::None),
-                SlotDecision::Auto(Option::None),
-            ],
-            manual_locked: [false; 3],
-            settled_hd: [Option::None, Option::None, Option::None],
-            art_query_linked: false,
-            art_query_searched: String::new(),
-            art_query_mirroring: false,
-        });
-        (has_key, placeholder, lang)
+        (has_key, placeholder, lang, app.install.is_some())
     };
+    state.ui_mut().visuals = Some(VisualsSession {
+        is_add: true,
+        target_game_id: None,
+        app_id_hint: None,
+        original_title: String::new(),
+        current_paths: CurrentArtPaths::default(),
+        tab: 0,
+        source_filter: 0,
+        decisions: [
+            SlotDecision::Auto(Option::None),
+            SlotDecision::Auto(Option::None),
+            SlotDecision::Auto(Option::None),
+        ],
+        manual_locked: [false; 3],
+        settled_hd: [Option::None, Option::None, Option::None],
+        art_query_linked: false,
+        art_query_searched: String::new(),
+        art_query_mirroring: false,
+    });
 
-    ui.set_new_title(SharedString::new());
-    ui.set_new_path(SharedString::new());
-    ui.set_add_sources(string_model(&source_labels(lang)));
+    ui.global::<SheetBridge>().set_new_title(SharedString::new());
+    ui.global::<SheetBridge>().set_new_path(SharedString::new());
+    ui.global::<SheetBridge>().set_add_sources(string_model(&source_labels(lang)));
     reset_steam_picker(ui, state);
-    ui.set_add_status(SharedString::new());
-    ui.set_add_busy(state.lock().expect("library").install.is_some());
-    ui.set_add_source(0);
-    ui.set_add_runtime_index(0);
-    ui.set_runtime_names(string_model(&runtime_labels(lang)));
-    ui.set_art_query(SharedString::new());
-    ui.set_art_tab(0);
-    ui.set_art_source_filter(0);
-    ui.set_art_choice_mode(0);
-    ui.set_has_sgdb_key(has_key);
+    ui.global::<SheetBridge>().set_add_status(SharedString::new());
+    ui.global::<SheetBridge>().set_add_busy(busy);
+    ui.global::<SheetBridge>().set_add_source(0);
+    ui.global::<SheetBridge>().set_add_runtime_index(0);
+    ui.global::<SheetBridge>().set_runtime_names(string_model(&runtime_labels(lang)));
+    ui.global::<ArtBridge>().set_query(SharedString::new());
+    let art = ui.global::<ArtBridge>();
+    art.set_tab(0);
+    art.set_source_filter(0);
+    art.set_choice_mode(0);
+    art.set_has_sgdb_key(has_key);
     ui.set_draft_card(GameCard {
         id: "__draft__".into(),
         title: placeholder.into(),
@@ -99,8 +93,8 @@ pub(crate) fn open_add_panel(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         slint::Image::default(),
         false,
     );
-    ui.set_notice(0);
-    ui.set_mode(MODE_ADD);
+    ui.set_notice(NoticeKind::None);
+    ui.set_mode(AppMode::Add);
 }
 
 fn linked_art_query(linked: bool, next_title: &str, query: &str) -> Option<String> {
@@ -117,41 +111,33 @@ fn title_blur_searches(query: &str, last_searched: &str) -> bool {
     !query.is_empty() && query != last_searched.trim()
 }
 
-fn set_art_query_quietly(ui: &MainWindow, state: &Arc<Mutex<AppState>>, query: &str, link: bool) {
-    {
-        let mut app = state.lock().expect("library");
-        if let Some(session) = app.visuals.as_mut() {
-            session.art_query_mirroring = true;
-        }
+fn set_art_query_quietly(ui: &MainWindow, state: &AppState, query: &str, link: bool) {
+    if let Some(session) = state.ui_mut().visuals.as_mut() {
+        session.art_query_mirroring = true;
     }
-    ui.set_art_query(query.into());
-    {
-        let mut app = state.lock().expect("library");
-        if let Some(session) = app.visuals.as_mut() {
-            session.art_query_mirroring = false;
-            if link {
-                session.art_query_linked = true;
-            }
+    ui.global::<ArtBridge>().set_query(query.into());
+    if let Some(session) = state.ui_mut().visuals.as_mut() {
+        session.art_query_mirroring = false;
+        if link {
+            session.art_query_linked = true;
         }
     }
 }
 
-pub(crate) fn handle_edit_new_title(ui: &MainWindow, state: &Arc<Mutex<AppState>>, text: &str) {
-    ui.set_new_title(text.into());
+pub(crate) fn handle_edit_new_title(ui: &MainWindow, state: &AppState, text: &str) {
+    ui.global::<SheetBridge>().set_new_title(text.into());
     let trimmed = text.trim();
-    let (fallback, linked, query) = {
-        let app = state.lock().expect("library");
-        let fallback = if app.lang == "fr" {
-            "Nouveau jeu"
-        } else {
-            "New game"
-        };
-        let linked = app
-            .visuals
-            .as_ref()
-            .is_some_and(|session| session.art_query_linked);
-        (fallback, linked, ui.get_art_query().to_string())
+    let fallback = if state.shared().lang == "fr" {
+        "Nouveau jeu"
+    } else {
+        "New game"
     };
+    let linked = state
+        .ui()
+        .visuals
+        .as_ref()
+        .is_some_and(|session| session.art_query_linked);
+    let query = ui.global::<ArtBridge>().get_query().to_string();
     let shown = if trimmed.is_empty() {
         fallback
     } else {
@@ -169,9 +155,9 @@ pub(crate) fn handle_edit_new_title(ui: &MainWindow, state: &Arc<Mutex<AppState>
     }
 }
 
-pub(crate) fn handle_edit_art_query(state: &Arc<Mutex<AppState>>) {
-    let mut app = state.lock().expect("library");
-    let Some(session) = app.visuals.as_mut() else {
+pub(crate) fn handle_edit_art_query(state: &AppState) {
+    let mut ui_st = state.ui_mut();
+    let Some(session) = ui_st.visuals.as_mut() else {
         return;
     };
     if session.art_query_mirroring {
@@ -180,11 +166,10 @@ pub(crate) fn handle_edit_art_query(state: &Arc<Mutex<AppState>>) {
     session.art_query_linked = false;
 }
 
-pub(crate) fn handle_title_blur(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
-    let query = ui.get_art_query().to_string();
+pub(crate) fn handle_title_blur(ui: &MainWindow, state: &AppState) {
+    let query = ui.global::<ArtBridge>().get_query().to_string();
     let last = state
-        .lock()
-        .expect("library")
+        .ui()
         .visuals
         .as_ref()
         .map(|session| session.art_query_searched.clone())
@@ -235,9 +220,8 @@ fn steam_icon(path: Option<&std::path::Path>) -> (slint::Image, bool) {
         return (slint::Image::default(), false);
     };
     let key = path.to_string_lossy().into_owned();
-    let cached = STEAM_ICONS.with(|icons| {
-        icons
-            .borrow()
+    let cached = with_ui_caches(|c| {
+        c.steam_icons
             .iter()
             .find(|(cached, _)| cached == &key)
             .map(|(_, image)| image.clone())
@@ -248,7 +232,7 @@ fn steam_icon(path: Option<&std::path::Path>) -> (slint::Image, bool) {
     let Ok(image) = slint::Image::load_from_path(path) else {
         return (slint::Image::default(), false);
     };
-    STEAM_ICONS.with(|icons| icons.borrow_mut().push((key, image.clone())));
+    with_ui_caches(|c| c.steam_icons.push((key, image.clone())));
     (image, true)
 }
 
@@ -280,9 +264,10 @@ fn steam_highlight(picks: &SteamPicks) -> i32 {
         .unwrap_or(0) as i32
 }
 
-fn publish_steam(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+fn publish_steam(ui: &MainWindow, state: &AppState) {
     let (options, highlight, filter, empty) = {
-        let picks = &state.lock().expect("library").steam_picks;
+        let ui_st = state.ui();
+        let picks = &ui_st.steam_picks;
         (
             steam_options(picks),
             steam_highlight(picks),
@@ -290,27 +275,27 @@ fn publish_steam(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             picks.games.is_empty(),
         )
     };
-    ui.set_steam_filter(filter.into());
-    ui.set_steam_options(ModelRc::new(VecModel::from(options)));
-    ui.set_steam_highlight(highlight);
-    ui.set_steam_empty(empty);
+    ui.global::<SheetBridge>().set_steam_filter(filter.into());
+    ui.global::<SheetBridge>().set_steam_options(ModelRc::new(VecModel::from(options)));
+    ui.global::<SheetBridge>().set_steam_highlight(highlight);
+    ui.global::<SheetBridge>().set_steam_empty(empty);
 }
 
 fn clear_steam_choice(ui: &MainWindow) {
-    ui.set_steam_chosen_name(SharedString::new());
-    ui.set_steam_chosen_mark(SharedString::new());
-    ui.set_steam_chosen_icon(slint::Image::default());
-    ui.set_steam_chosen_has_icon(false);
+    ui.global::<SheetBridge>().set_steam_chosen_name(SharedString::new());
+    ui.global::<SheetBridge>().set_steam_chosen_mark(SharedString::new());
+    ui.global::<SheetBridge>().set_steam_chosen_icon(slint::Image::default());
+    ui.global::<SheetBridge>().set_steam_chosen_has_icon(false);
 }
 
-fn reset_steam_picker(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
-    state.lock().expect("library").steam_picks = SteamPicks::default();
-    STEAM_ICONS.with(|icons| icons.borrow_mut().clear());
+fn reset_steam_picker(ui: &MainWindow, state: &AppState) {
+    state.ui_mut().steam_picks = SteamPicks::default();
+    with_ui_caches(|c| c.steam_icons.clear());
     publish_steam(ui, state);
     clear_steam_choice(ui);
 }
 
-fn load_steam_games(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+fn load_steam_games(ui: &MainWindow, state: &AppState) {
     let roots = arcana::steam_library::steam_roots();
     let games = arcana::steam_library::installed_games(&roots);
     let rows = games
@@ -323,28 +308,23 @@ fn load_steam_games(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         })
         .collect::<Vec<_>>();
     {
-        let mut app = state.lock().expect("library");
-        let picks = &mut app.steam_picks;
+        let mut ui_st = state.ui_mut();
+        let picks = &mut ui_st.steam_picks;
         picks.shown = (0..rows.len()).collect();
         picks.games = rows;
         picks.chosen = None;
         picks.filter.clear();
     }
-    STEAM_ICONS.with(|icons| icons.borrow_mut().clear());
+    with_ui_caches(|c| c.steam_icons.clear());
     publish_steam(ui, state);
     clear_steam_choice(ui);
 }
 
-pub(crate) fn apply_add_source(ui: &MainWindow, state: &Arc<Mutex<AppState>>, source: i32) {
-    let locked_source = state
-        .lock()
-        .expect("library")
-        .install
-        .as_ref()
-        .map(|slot| slot.source);
+pub(crate) fn apply_add_source(ui: &MainWindow, state: &AppState, source: i32) {
+    let locked_source = state.shared().install.as_ref().map(|slot| slot.source);
     if let Some(locked_source) = locked_source {
         if source != locked_source {
-            ui.set_add_source(locked_source);
+            ui.global::<SheetBridge>().set_add_source(locked_source);
         }
         return;
     }
@@ -356,8 +336,8 @@ pub(crate) fn apply_add_source(ui: &MainWindow, state: &Arc<Mutex<AppState>>, so
         let Some(client) = arcana::stores::client_at((source - 3) as usize) else {
             return;
         };
-        ui.set_new_path(SharedString::new());
-        if ui.get_new_title().trim().is_empty() {
+        ui.global::<SheetBridge>().set_new_path(SharedString::new());
+        if ui.global::<SheetBridge>().get_new_title().trim().is_empty() {
             handle_edit_new_title(ui, state, client.title);
         }
         set_art_query_quietly(ui, state, client.title, true);
@@ -379,10 +359,10 @@ fn refill_steam(picks: &mut SteamPicks) {
         .collect();
 }
 
-pub(crate) fn type_steam_key(ui: &MainWindow, state: &Arc<Mutex<AppState>>, key: &str) {
+pub(crate) fn type_steam_key(ui: &MainWindow, state: &AppState, key: &str) {
     {
-        let mut app = state.lock().expect("library");
-        let picks = &mut app.steam_picks;
+        let mut ui_st = state.ui_mut();
+        let picks = &mut ui_st.steam_picks;
         if key == "\u{8}" {
             pop_char(&mut picks.filter);
         } else if let Some(ch) = typed_char(key) {
@@ -395,23 +375,23 @@ pub(crate) fn type_steam_key(ui: &MainWindow, state: &Arc<Mutex<AppState>>, key:
     publish_steam(ui, state);
 }
 
-pub(crate) fn open_steam_menu(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn open_steam_menu(ui: &MainWindow, state: &AppState) {
     {
-        let mut app = state.lock().expect("library");
-        let picks = &mut app.steam_picks;
+        let mut ui_st = state.ui_mut();
+        let picks = &mut ui_st.steam_picks;
         picks.filter.clear();
         picks.shown = (0..picks.games.len()).collect();
     }
     publish_steam(ui, state);
 }
 
-pub(crate) fn pick_steam_game(ui: &MainWindow, state: &Arc<Mutex<AppState>>, index: i32) {
+pub(crate) fn pick_steam_game(ui: &MainWindow, state: &AppState, index: i32) {
     if index < 0 {
         return;
     }
     let row = {
-        let mut app = state.lock().expect("library");
-        let picks = &mut app.steam_picks;
+        let mut ui_st = state.ui_mut();
+        let picks = &mut ui_st.steam_picks;
         let Some(slot) = picks.shown.get(index as usize).copied() else {
             return;
         };
@@ -419,11 +399,11 @@ pub(crate) fn pick_steam_game(ui: &MainWindow, state: &Arc<Mutex<AppState>>, ind
         picks.games[slot].clone()
     };
     let (icon, has_icon) = steam_icon(row.icon.as_deref());
-    ui.set_steam_chosen_name(row.name.clone().into());
-    ui.set_steam_chosen_mark(row.mark.into());
-    ui.set_steam_chosen_icon(icon);
-    ui.set_steam_chosen_has_icon(has_icon);
-    if ui.get_new_title().trim().is_empty() {
+    ui.global::<SheetBridge>().set_steam_chosen_name(row.name.clone().into());
+    ui.global::<SheetBridge>().set_steam_chosen_mark(row.mark.into());
+    ui.global::<SheetBridge>().set_steam_chosen_icon(icon);
+    ui.global::<SheetBridge>().set_steam_chosen_has_icon(has_icon);
+    if ui.global::<SheetBridge>().get_new_title().trim().is_empty() {
         handle_edit_new_title(ui, state, &row.name);
     }
     set_art_query_quietly(ui, state, &row.name, true);
@@ -431,18 +411,18 @@ pub(crate) fn pick_steam_game(ui: &MainWindow, state: &Arc<Mutex<AppState>>, ind
     crate::art_panel::start_art_search(ui, state, row.name);
 }
 
-pub(crate) fn cancel_add(state: &Arc<Mutex<AppState>>) {
+pub(crate) fn cancel_add(state: &AppState) {
     let _ = crate::install_client::cancel_install(state);
 }
 
-pub(crate) fn confirm_add(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn confirm_add(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    if state.lock().expect("library").install.is_some() {
+    if state.shared().install.is_some() {
         return;
     }
-    let source = window.get_add_source();
+    let source = window.global::<SheetBridge>().get_add_source();
     if source <= 0 {
         confirm_exe(ui, state);
     } else if source == 1 {
@@ -454,19 +434,19 @@ pub(crate) fn confirm_add(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppSta
     }
 }
 
-fn confirm_linux(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+fn confirm_linux(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let path = window.get_new_path().to_string();
+    let path = window.global::<SheetBridge>().get_new_path().to_string();
     if path.is_empty() {
-        window.set_notice(NOTICE_NEED_FILE);
+        window.set_notice(NoticeKind::NeedFile);
         return;
     }
-    let title = window.get_new_title().to_string();
-    let runtime = runtime_at(window.get_add_runtime_index());
+    let title = window.global::<SheetBridge>().get_new_title().to_string();
+    let runtime = runtime_at(window.global::<SheetBridge>().get_add_runtime_index());
     let game = {
-        let app = state.lock().expect("library");
+        let app = state.shared();
         import::new_linux_game(
             &title,
             std::path::Path::new(&path),
@@ -506,18 +486,18 @@ pub(crate) fn runtime_index(value: &str) -> i32 {
         .unwrap_or(0) as i32
 }
 
-fn confirm_exe(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+fn confirm_exe(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let path = window.get_new_path().to_string();
+    let path = window.global::<SheetBridge>().get_new_path().to_string();
     if path.is_empty() {
-        window.set_notice(NOTICE_NEED_FILE);
+        window.set_notice(NoticeKind::NeedFile);
         return;
     }
-    let title = window.get_new_title().to_string();
+    let title = window.global::<SheetBridge>().get_new_title().to_string();
     let game = {
-        let app = state.lock().expect("library");
+        let app = state.shared();
         import::new_game(
             &title,
             std::path::Path::new(&path),
@@ -527,32 +507,33 @@ fn confirm_exe(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     };
     if let Err(error) = std::fs::create_dir_all(&game.prefix) {
         eprintln!("{error}");
-        window.set_notice(NOTICE_PREFIX);
+        window.set_notice(NoticeKind::Prefix);
         return;
     }
     commit_new_game(ui, state, game);
 }
 
-fn confirm_steam(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
+fn confirm_steam(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(window) = ui.upgrade() else {
         return;
     };
     let row = {
-        let picks = &state.lock().expect("library").steam_picks;
+        let ui_st = state.ui();
+        let picks = &ui_st.steam_picks;
         picks.chosen.and_then(|slot| picks.games.get(slot).cloned())
     };
     let Some(row) = row else {
-        window.set_notice(NOTICE_NEED_STEAM);
+        window.set_notice(NoticeKind::NeedSteam);
         return;
     };
     let app_id = row.app_id;
     let name = row.name;
-    let typed = window.get_new_title().to_string();
+    let typed = window.global::<SheetBridge>().get_new_title().to_string();
     let title = if typed.trim().is_empty() { name } else { typed };
     let game = {
-        let app = state.lock().expect("library");
+        let app = state.shared();
         if import::steam_taken(&app.library.games, &app_id) {
-            window.set_notice(NOTICE_DUPLICATE);
+            window.set_notice(NoticeKind::Duplicate);
             return;
         }
         import::new_steam_game(&title, &app_id, &app.library.ids())
@@ -560,15 +541,11 @@ fn confirm_steam(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppState>>) {
     commit_new_game(ui, state, game);
 }
 
-pub(crate) fn commit_new_game(
-    ui: &slint::Weak<MainWindow>,
-    state: &Arc<Mutex<AppState>>,
-    mut game: Game,
-) {
+pub(crate) fn commit_new_game(ui: &slint::Weak<MainWindow>, state: &AppState, mut game: Game) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let session_opt = state.lock().expect("library").visuals.take();
+    let session_opt = state.ui_mut().visuals.take();
     let artwork = paths::artwork_dir();
     let deferred = if let Some(session) = session_opt {
         crate::art_panel::commit_slot_decisions(
@@ -582,8 +559,8 @@ pub(crate) fn commit_new_game(
     };
     let new_id = game.id.clone();
 
-    {
-        let mut app = state.lock().expect("library");
+    let new_selected = {
+        let mut app = state.shared();
         if game.kind == arcana::model::GameKind::Umu || game.kind == arcana::model::GameKind::Native
         {
             game.gamemode = app.settings.default_gamemode;
@@ -599,25 +576,30 @@ pub(crate) fn commit_new_game(
             }
         }
         app.library.games.push(game);
-        app.filter = LibraryFilter::All;
-        app.selected = app.library.games.len().saturating_sub(1);
+        let idx = app.library.games.len().saturating_sub(1);
         remember_selected_id(&mut app, &new_id);
         let _ = save_library(&app.library_path, &app.library);
+        idx
+    };
+    {
+        let mut ui_st = state.ui_mut();
+        ui_st.filter = LibraryFilter::All;
+        ui_st.selected = new_selected;
     }
     invalidate_game_caches(&new_id, &[]);
     crate::art_panel::purge_visuals_ram(&window, state);
     window.set_draft_stage(false);
     window.set_filter_index(0);
-    window.set_mode(MODE_SHELF);
-    window.set_notice(0);
-    window.set_add_busy(false);
-    window.set_add_status(SharedString::new());
+    window.set_mode(AppMode::Shelf);
+    window.set_notice(NoticeKind::None);
+    window.global::<SheetBridge>().set_add_busy(false);
+    window.global::<SheetBridge>().set_add_status(SharedString::new());
     publish(&window, state);
     crate::art_panel::spawn_deferred_saves(ui.clone(), state.clone(), new_id, deferred);
     spawn_wallpapers(ui.clone(), state.clone());
 }
 
-pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_request_add(move || {
@@ -626,13 +608,14 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         }
     });
 
+    let sheet = ui.global::<SheetBridge>();
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_confirm_add(move || confirm_add(&ui_weak, &ui_state));
+    sheet.on_confirm_add(move || confirm_add(&ui_weak, &ui_state));
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_pick_add_source(move |source| {
+    sheet.on_pick_add_source(move |source| {
         if let Some(ui) = ui_weak.upgrade() {
             apply_add_source(&ui, &ui_state, source);
         }
@@ -640,7 +623,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
 
     let ui_weak = ui.as_weak();
     let ui_state = state.clone();
-    ui.on_type_steam(move |key| {
+    sheet.on_type_steam(move |key| {
         if let Some(ui) = ui_weak.upgrade() {
             type_steam_key(&ui, &ui_state, key.as_str());
         }
@@ -648,7 +631,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_open_steam_menu(move || {
+    sheet.on_open_steam_menu(move || {
         if let Some(ui) = ui_weak.upgrade() {
             open_steam_menu(&ui, &ui_state);
         }
@@ -656,7 +639,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_pick_steam(move |index| {
+    sheet.on_pick_steam(move |index| {
         if let Some(ui) = ui_weak.upgrade() {
             pick_steam_game(&ui, &ui_state, index);
         }
@@ -664,29 +647,29 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
 
     let ui_weak = ui.as_weak();
     let ui_state = state.clone();
-    ui.on_cancel_add(move || {
+    sheet.on_cancel_add(move || {
         cancel_add(&ui_state);
         if let Some(ui) = ui_weak.upgrade() {
-            ui.set_add_status(SharedString::new());
+            ui.global::<SheetBridge>().set_add_status(SharedString::new());
         }
     });
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_edit_new_title(move |text| {
+    sheet.on_edit_new_title(move |text| {
         if let Some(ui) = ui_weak.upgrade() {
             handle_edit_new_title(&ui, &ui_state, text.as_str());
         }
     });
 
     let ui_state = state.clone();
-    ui.on_edit_art_query(move |_text| {
+    ui.global::<ArtBridge>().on_edit_query(move |_text| {
         handle_edit_art_query(&ui_state);
     });
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_blur_new_title(move || {
+    sheet.on_blur_new_title(move || {
         if let Some(ui) = ui_weak.upgrade() {
             handle_title_blur(&ui, &ui_state);
         }
@@ -694,13 +677,19 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
-    ui.on_pick_exe(move || {
-        let linux = ui_weak.upgrade().is_some_and(|ui| ui.get_add_source() == 1);
+    sheet.on_pick_exe(move || {
+        let linux = ui_weak.upgrade().is_some_and(|ui| ui.global::<SheetBridge>().get_add_source() == 1);
+        let lang = ui_state.shared().lang;
+        let all_files = if lang == "fr" {
+            "Tous les fichiers"
+        } else {
+            "All files"
+        };
         let mut dialog = rfd::FileDialog::new();
         if !linux {
             dialog = dialog
                 .add_filter("Windows", &["exe"])
-                .add_filter("Tous les fichiers", &["*"]);
+                .add_filter(all_files, &["*"]);
         }
         let file = dialog.pick_file();
         let Some(ui) = ui_weak.upgrade() else {
@@ -714,19 +703,19 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             .and_then(|stem| stem.to_str())
             .unwrap_or("")
             .to_string();
-        ui.set_new_path(file.to_string_lossy().to_string().into());
-        if ui.get_new_title().trim().is_empty() && !stem.is_empty() {
+        ui.global::<SheetBridge>().set_new_path(file.to_string_lossy().to_string().into());
+        if ui.global::<SheetBridge>().get_new_title().trim().is_empty() && !stem.is_empty() {
             handle_edit_new_title(&ui, &ui_state, &stem);
         }
-        let query_was_empty = ui.get_art_query().trim().is_empty();
+        let query_was_empty = ui.global::<ArtBridge>().get_query().trim().is_empty();
         let query = if query_was_empty {
-            if !ui.get_new_title().trim().is_empty() {
-                ui.get_new_title().trim().to_string()
+            if !ui.global::<SheetBridge>().get_new_title().trim().is_empty() {
+                ui.global::<SheetBridge>().get_new_title().trim().to_string()
             } else {
                 stem
             }
         } else {
-            ui.get_art_query().to_string()
+            ui.global::<ArtBridge>().get_query().to_string()
         };
         if query_was_empty && !query.trim().is_empty() {
             set_art_query_quietly(&ui, &ui_state, query.trim(), true);

@@ -4,15 +4,15 @@ use std::sync::{Arc, Mutex};
 
 use slint::ComponentHandle;
 
-use crate::app_state::AppState;
+use crate::app_state::{with_app_state, AppState, SharedState};
 use crate::MainWindow;
 
-pub(crate) fn apply(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
-    let tray = state.lock().expect("library").settings.system_tray;
+pub(crate) fn apply(ui: &MainWindow, state: &AppState) {
+    let tray = state.shared().settings.system_tray;
     let ui_weak = ui.as_weak();
-    let state_close = state.clone();
+    let shared_close = state.shared.clone();
     ui.window().on_close_requested(move || {
-        let keep = state_close
+        let keep = shared_close
             .lock()
             .map(|app| app.settings.system_tray)
             .unwrap_or(false);
@@ -27,11 +27,11 @@ pub(crate) fn apply(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         }
     });
     #[cfg(target_os = "linux")]
-    sync_icon(ui, state, tray);
+    sync_icon(ui, &state.shared, tray);
 }
 
 #[cfg(target_os = "linux")]
-fn sync_icon(ui: &MainWindow, state: &Arc<Mutex<AppState>>, enabled: bool) {
+fn sync_icon(ui: &MainWindow, shared: &Arc<Mutex<SharedState>>, enabled: bool) {
     use std::sync::Mutex as StdMutex;
     static HANDLE: StdMutex<Option<ksni::blocking::Handle<ArcanaTray>>> = StdMutex::new(None);
     let mut slot = HANDLE.lock().expect("tray");
@@ -46,7 +46,7 @@ fn sync_icon(ui: &MainWindow, state: &Arc<Mutex<AppState>>, enabled: bool) {
     }
     if let Ok(service) = (ArcanaTray {
         ui: ui.as_weak(),
-        state: state.clone(),
+        shared: shared.clone(),
     })
     .spawn()
     {
@@ -57,7 +57,7 @@ fn sync_icon(ui: &MainWindow, state: &Arc<Mutex<AppState>>, enabled: bool) {
 #[cfg(target_os = "linux")]
 struct ArcanaTray {
     ui: slint::Weak<MainWindow>,
-    state: Arc<Mutex<AppState>>,
+    shared: Arc<Mutex<SharedState>>,
 }
 
 #[cfg(target_os = "linux")]
@@ -80,15 +80,18 @@ impl ksni::Tray for ArcanaTray {
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
+        let fr = self.shared.lock().map(|app| app.lang == "fr").unwrap_or(false);
         vec![
             ksni::menu::StandardItem {
-                label: "Show".into(),
+                label: if fr { "Afficher" } else { "Show" }.into(),
                 activate: Box::new(|tray: &mut Self| {
                     let ui = tray.ui.clone();
-                    let state = tray.state.clone();
+                    let shared = tray.shared.clone();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = ui.upgrade() {
-                            crate::play::reveal_window(&ui, &state);
+                            with_app_state(&shared, |state| {
+                                crate::play::reveal_window(&ui, state);
+                            });
                         }
                     });
                 }),
@@ -96,7 +99,7 @@ impl ksni::Tray for ArcanaTray {
             }
             .into(),
             ksni::menu::StandardItem {
-                label: "Quit".into(),
+                label: if fr { "Quitter" } else { "Quit" }.into(),
                 activate: Box::new(|_tray: &mut Self| {
                     let _ = slint::invoke_from_event_loop(|| {
                         let _ = slint::quit_event_loop();
