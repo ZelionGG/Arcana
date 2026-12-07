@@ -625,12 +625,10 @@ fn install_default_proton(ui: &slint::Weak<MainWindow>, state: &Arc<Mutex<AppSta
     let ui_done = ui.clone();
     let state = state.clone();
     std::thread::spawn(move || {
-        let result = arcana::proton_manager::ensure_alias(
-            arcana::DEFAULT_PROTON,
-            true,
-            &cancel,
-            |event| show_proton_progress(&ui_progress, event),
-        );
+        let result =
+            arcana::proton_manager::ensure_alias(arcana::DEFAULT_PROTON, true, &cancel, |event| {
+                show_proton_progress(&ui_progress, event)
+            });
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = ui_done.upgrade() else {
                 return;

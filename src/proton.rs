@@ -143,7 +143,10 @@ mod tests {
         }
         assert!(alias_by_name("GE-Proton10-1").is_none());
         assert_eq!(proton_name("", ""), proton_aliases()[0].name);
-        assert_eq!(proton_name("GE-Proton10-1", "Proton-GE Latest"), "GE-Proton10-1");
+        assert_eq!(
+            proton_name("GE-Proton10-1", "Proton-GE Latest"),
+            "GE-Proton10-1"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

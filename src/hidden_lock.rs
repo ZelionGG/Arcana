@@ -120,7 +120,9 @@ pub(crate) fn close_modal(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         std::mem::take(&mut app.hidden_pin_pending)
     };
     match pending {
-        HiddenPinPending::SettingsSetup { replacing: false, .. } => {
+        HiddenPinPending::SettingsSetup {
+            replacing: false, ..
+        } => {
             ui.set_set_hidden_lock(false);
         }
         HiddenPinPending::SettingsClear { leave: false } => {

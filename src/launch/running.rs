@@ -200,7 +200,10 @@ pub fn steam_game_pids(app_id: &str) -> Vec<i32> {
 pub fn stop_steam_game(app_id: &str) {
     #[cfg(unix)]
     {
-        let pids: Vec<i32> = steam_game_pids(app_id).into_iter().filter(|pid| *pid > 1).collect();
+        let pids: Vec<i32> = steam_game_pids(app_id)
+            .into_iter()
+            .filter(|pid| *pid > 1)
+            .collect();
         if pids.is_empty() {
             return;
         }

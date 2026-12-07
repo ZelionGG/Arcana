@@ -45,9 +45,10 @@ pub(super) fn logo_is_ready(path: &str) -> bool {
 
 pub(super) fn trailers_settled(game: &Game) -> bool {
     game.trailers_checked
-        && game.trailers.iter().all(|trailer| {
-            Path::new(&trailer.poster).is_file() && !trailer.url.is_empty()
-        })
+        && game
+            .trailers
+            .iter()
+            .all(|trailer| Path::new(&trailer.poster).is_file() && !trailer.url.is_empty())
 }
 
 pub(super) fn shots_are_ready(paths: &[String]) -> bool {
