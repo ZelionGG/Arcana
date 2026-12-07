@@ -1,6 +1,6 @@
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use arcana::import::{self, save_library};
+use arcana::import;
 use arcana::model::{game_monogram, Game, LibraryFilter};
 use arcana::paths;
 use arcana::wallpaper::CurrentArtPaths;
@@ -54,20 +54,24 @@ pub(crate) fn open_add_panel(ui: &MainWindow, state: &AppState) {
         art_query_mirroring: false,
     });
 
-    ui.global::<SheetBridge>().set_new_title(SharedString::new());
+    ui.global::<SheetBridge>()
+        .set_new_title(SharedString::new());
     ui.global::<SheetBridge>().set_new_path(SharedString::new());
-    ui.global::<SheetBridge>().set_add_sources(string_model(&source_labels(lang)));
+    ui.global::<SheetBridge>()
+        .set_add_sources(string_model(&source_labels(lang)));
     reset_steam_picker(ui, state);
-    ui.global::<SheetBridge>().set_add_status(SharedString::new());
+    ui.global::<SheetBridge>()
+        .set_add_status(SharedString::new());
     ui.global::<SheetBridge>().set_add_busy(busy);
     ui.global::<SheetBridge>().set_add_source(0);
     ui.global::<SheetBridge>().set_add_runtime_index(0);
-    ui.global::<SheetBridge>().set_runtime_names(string_model(&runtime_labels(lang)));
+    ui.global::<SheetBridge>()
+        .set_runtime_names(string_model(&runtime_labels(lang)));
     ui.global::<ArtBridge>().set_query(SharedString::new());
     let art = ui.global::<ArtBridge>();
-    art.set_tab(0);
+    art.set_tab(crate::ArtTab::Tile);
     art.set_source_filter(0);
-    art.set_choice_mode(0);
+    art.set_choice_mode(crate::ArtChoiceMode::Auto);
     art.set_has_sgdb_key(has_key);
     ui.set_draft_card(GameCard {
         id: "__draft__".into(),
@@ -276,15 +280,19 @@ fn publish_steam(ui: &MainWindow, state: &AppState) {
         )
     };
     ui.global::<SheetBridge>().set_steam_filter(filter.into());
-    ui.global::<SheetBridge>().set_steam_options(ModelRc::new(VecModel::from(options)));
+    ui.global::<SheetBridge>()
+        .set_steam_options(ModelRc::new(VecModel::from(options)));
     ui.global::<SheetBridge>().set_steam_highlight(highlight);
     ui.global::<SheetBridge>().set_steam_empty(empty);
 }
 
 fn clear_steam_choice(ui: &MainWindow) {
-    ui.global::<SheetBridge>().set_steam_chosen_name(SharedString::new());
-    ui.global::<SheetBridge>().set_steam_chosen_mark(SharedString::new());
-    ui.global::<SheetBridge>().set_steam_chosen_icon(slint::Image::default());
+    ui.global::<SheetBridge>()
+        .set_steam_chosen_name(SharedString::new());
+    ui.global::<SheetBridge>()
+        .set_steam_chosen_mark(SharedString::new());
+    ui.global::<SheetBridge>()
+        .set_steam_chosen_icon(slint::Image::default());
     ui.global::<SheetBridge>().set_steam_chosen_has_icon(false);
 }
 
@@ -399,10 +407,13 @@ pub(crate) fn pick_steam_game(ui: &MainWindow, state: &AppState, index: i32) {
         picks.games[slot].clone()
     };
     let (icon, has_icon) = steam_icon(row.icon.as_deref());
-    ui.global::<SheetBridge>().set_steam_chosen_name(row.name.clone().into());
-    ui.global::<SheetBridge>().set_steam_chosen_mark(row.mark.into());
+    ui.global::<SheetBridge>()
+        .set_steam_chosen_name(row.name.clone().into());
+    ui.global::<SheetBridge>()
+        .set_steam_chosen_mark(row.mark.into());
     ui.global::<SheetBridge>().set_steam_chosen_icon(icon);
-    ui.global::<SheetBridge>().set_steam_chosen_has_icon(has_icon);
+    ui.global::<SheetBridge>()
+        .set_steam_chosen_has_icon(has_icon);
     if ui.global::<SheetBridge>().get_new_title().trim().is_empty() {
         handle_edit_new_title(ui, state, &row.name);
     }
@@ -577,8 +588,8 @@ pub(crate) fn commit_new_game(ui: &slint::Weak<MainWindow>, state: &AppState, mu
         }
         app.library.games.push(game);
         let idx = app.library.games.len().saturating_sub(1);
-        remember_selected_id(&mut app, &new_id);
-        let _ = save_library(&app.library_path, &app.library);
+        remember_selected_id(&window, &mut app, &new_id);
+        save_library_noticing(&window, &app.library_path, &app.library);
         idx
     };
     {
@@ -593,7 +604,9 @@ pub(crate) fn commit_new_game(ui: &slint::Weak<MainWindow>, state: &AppState, mu
     window.set_mode(AppMode::Shelf);
     window.set_notice(NoticeKind::None);
     window.global::<SheetBridge>().set_add_busy(false);
-    window.global::<SheetBridge>().set_add_status(SharedString::new());
+    window
+        .global::<SheetBridge>()
+        .set_add_status(SharedString::new());
     publish(&window, state);
     crate::art_panel::spawn_deferred_saves(ui.clone(), state.clone(), new_id, deferred);
     spawn_wallpapers(ui.clone(), state.clone());
@@ -650,7 +663,8 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     sheet.on_cancel_add(move || {
         cancel_add(&ui_state);
         if let Some(ui) = ui_weak.upgrade() {
-            ui.global::<SheetBridge>().set_add_status(SharedString::new());
+            ui.global::<SheetBridge>()
+                .set_add_status(SharedString::new());
         }
     });
 
@@ -678,13 +692,11 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     sheet.on_pick_exe(move || {
-        let linux = ui_weak.upgrade().is_some_and(|ui| ui.global::<SheetBridge>().get_add_source() == 1);
+        let linux = ui_weak
+            .upgrade()
+            .is_some_and(|ui| ui.global::<SheetBridge>().get_add_source() == 1);
         let lang = ui_state.shared().lang;
-        let all_files = if lang == "fr" {
-            "Tous les fichiers"
-        } else {
-            "All files"
-        };
+        let all_files = arcana::i18n::label(lang, "All files", "Tous les fichiers");
         let mut dialog = rfd::FileDialog::new();
         if !linux {
             dialog = dialog
@@ -703,14 +715,18 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
             .and_then(|stem| stem.to_str())
             .unwrap_or("")
             .to_string();
-        ui.global::<SheetBridge>().set_new_path(file.to_string_lossy().to_string().into());
+        ui.global::<SheetBridge>()
+            .set_new_path(file.to_string_lossy().to_string().into());
         if ui.global::<SheetBridge>().get_new_title().trim().is_empty() && !stem.is_empty() {
             handle_edit_new_title(&ui, &ui_state, &stem);
         }
         let query_was_empty = ui.global::<ArtBridge>().get_query().trim().is_empty();
         let query = if query_was_empty {
             if !ui.global::<SheetBridge>().get_new_title().trim().is_empty() {
-                ui.global::<SheetBridge>().get_new_title().trim().to_string()
+                ui.global::<SheetBridge>()
+                    .get_new_title()
+                    .trim()
+                    .to_string()
             } else {
                 stem
             }

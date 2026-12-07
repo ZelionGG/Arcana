@@ -4,7 +4,7 @@ import {
     DialogButton, FieldBlock, SettingsCard, SheetClose, ToggleRow,
 } from "chrome.slint";
 import { SettingsBridge } from "bridges.slint";
-import { AppMode } from "types.slint";
+import { AppMode, TransferPhase } from "types.slint";
 
 export component SettingsScreen inherits Rectangle {
     width: 100%;
@@ -360,9 +360,9 @@ export component SettingsScreen inherits Rectangle {
                             }
                         }
                         Text {
-                            min-width: SettingsBridge.proton-phase == 2 ? 96px : 40px;
+                            min-width: SettingsBridge.proton-phase == TransferPhase.extract ? 96px : 40px;
                             horizontal-alignment: right;
-                            text: SettingsBridge.proton-phase == 2 ? @tr("Extracting…") : SettingsBridge.proton-amount;
+                            text: SettingsBridge.proton-phase == TransferPhase.extract ? @tr("Extracting…") : SettingsBridge.proton-amount;
                             color: root.secondary;
                             font-size: 12px;
                         }

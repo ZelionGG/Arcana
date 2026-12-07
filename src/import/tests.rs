@@ -150,7 +150,7 @@ fn settings_default_when_missing_and_roundtrip_cleanly() {
     let root = std::env::temp_dir().join(format!("arcana-settings-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let path = root.join("settings.json");
-    assert_eq!(load_settings(&path), AppSettings::default());
+    assert_eq!(load_settings(&path).unwrap(), AppSettings::default());
 
     let saved = AppSettings {
         steamgriddb_api_key: "token-123".into(),
@@ -160,9 +160,9 @@ fn settings_default_when_missing_and_roundtrip_cleanly() {
         ..AppSettings::default()
     };
     save_settings(&path, &saved).unwrap();
-    assert_eq!(load_settings(&path), saved);
+    assert_eq!(load_settings(&path).unwrap(), saved);
     fs::write(&path, r#"{"steamgriddb_api_key":"old"}"#).unwrap();
-    let legacy = load_settings(&path);
+    let legacy = load_settings(&path).unwrap();
     assert!(legacy.umu_auto_update);
     assert!(legacy.gamepad_navigation);
     assert!(legacy.quit_steam_on_close);
@@ -180,6 +180,17 @@ fn settings_default_when_missing_and_roundtrip_cleanly() {
     assert_eq!(legacy.startup_game, crate::model::StartupGame::First);
     assert_eq!(legacy.startup_category, crate::model::StartupCategory::All);
     assert!(legacy.last_selected_id.is_empty());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn settings_reject_unreadable_json() {
+    let root = std::env::temp_dir().join(format!("arcana-settings-bad-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join("settings.json");
+    fs::write(&path, "{").unwrap();
+    assert!(load_settings(&path).is_err());
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -395,8 +406,7 @@ fn onboarding_filters_and_merges_faugus_subset_and_steam_without_duplicates() {
     assert_eq!(candidates[0].app_id, "553850");
 
     let selected_ids: HashSet<String> = ["portal-2".to_string()].into_iter().collect();
-    let faugus_selected =
-        import_faugus_selected(&faugus_json, &artwork, &selected_ids).unwrap();
+    let faugus_selected = import_faugus_selected(&faugus_json, &artwork, &selected_ids).unwrap();
     assert_eq!(faugus_selected.len(), 1);
     assert_eq!(faugus_selected[0].id, "portal-2");
 

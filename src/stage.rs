@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use arcana::import::{save_library, save_settings};
+use arcana::import::save_library;
 use arcana::model::{format_last_played, format_session, format_total, shot_row, Game, GameKind};
 use arcana::paths;
 use arcana::wallpaper::{
@@ -19,7 +19,7 @@ use crate::stage_cache::{
     detail_lru_contains, detail_lru_get, detail_lru_put, fingerprint_of, forget_details_for,
     keep_detail_bucket, load_image,
 };
-use crate::{AppMode, MainWindow};
+use crate::{AppMode, MainWindow, NoticeKind};
 
 pub(crate) use crate::stage_cache::{
     cached_cover, invalidate_game_caches, preload_covers, raw_to_slint_image, remember_cover,
@@ -118,7 +118,7 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: AppState) {
                         (s.to_string(), SendPixelBuf::from_raw(px), acc)
                     })
                 });
-            let (did_change, was_loading) = {
+            let (did_change, was_loading, saved_ok) = {
                 let mut app = shared.lock().expect("shared state");
                 if had_art_req {
                     app.attempted_auto.insert((
@@ -129,10 +129,12 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: AppState) {
                 }
                 let was_loading = app.loading_art.remove(&id);
                 let changed = arcana::wallpaper::remember_metadata(&mut app.library, &id, fetched);
-                if changed {
-                    let _ = save_library(&app.library_path, &app.library);
-                }
-                (changed, was_loading)
+                let saved_ok = if changed {
+                    save_library(&app.library_path, &app.library).is_ok()
+                } else {
+                    true
+                };
+                (changed, was_loading, saved_ok)
             };
             if !did_change && !was_loading {
                 continue;
@@ -143,6 +145,9 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: AppState) {
                 let Some(window) = ui.upgrade() else {
                     return;
                 };
+                if !saved_ok {
+                    window.set_notice(NoticeKind::Save);
+                }
                 if did_change {
                     forget_details_for(&id);
                 }
@@ -529,7 +534,7 @@ pub(crate) fn start_clock(ui: slint::Weak<MainWindow>, state: AppState) -> slint
                     let mut shared = timer_state.shared();
                     let changed = steam_playtime.sync(&mut shared.library);
                     if changed {
-                        let _ = save_library(&shared.library_path, &shared.library);
+                        save_library_noticing(&ui, &shared.library_path, &shared.library);
                     }
                     changed
                 };
@@ -544,13 +549,13 @@ pub(crate) fn start_clock(ui: slint::Weak<MainWindow>, state: AppState) -> slint
     timer
 }
 
-fn remember_preview_quality(state: &AppState, quality: i32) {
+fn remember_preview_quality(ui: &MainWindow, state: &AppState, quality: i32) {
     let mut app = state.shared();
     if app.settings.preview_quality == quality {
         return;
     }
     app.settings.preview_quality = quality;
-    let _ = save_settings(&app.settings_path, &app.settings);
+    save_settings_noticing(ui, &app.settings_path, &app.settings);
 }
 
 fn clear_preview_quality(ui: &MainWindow) {
@@ -559,14 +564,14 @@ fn clear_preview_quality(ui: &MainWindow) {
     ui.set_preview_quality_label("".into());
 }
 
-fn remember_preview_sound(state: &AppState, volume: f32, muted: bool) {
+fn remember_preview_sound(ui: &MainWindow, state: &AppState, volume: f32, muted: bool) {
     let mut app = state.shared();
     if (app.settings.preview_volume - volume).abs() < 0.001 && app.settings.preview_muted == muted {
         return;
     }
     app.settings.preview_volume = volume;
     app.settings.preview_muted = muted;
-    let _ = save_settings(&app.settings_path, &app.settings);
+    save_settings_noticing(ui, &app.settings_path, &app.settings);
 }
 
 fn preview_player() -> &'static PreviewPlayer {
@@ -696,7 +701,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState, loader: Arc<DetailLoader
         }
         ui.set_preview_muted(muted);
         preview_player().set_muted(muted);
-        remember_preview_sound(&sound_state, ui.get_preview_volume(), muted);
+        remember_preview_sound(&ui, &sound_state, ui.get_preview_volume(), muted);
     });
     let ui_weak = ui.as_weak();
     let sound_state = state.clone();
@@ -711,6 +716,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState, loader: Arc<DetailLoader
         preview_player().set_volume(if muted { 0.0 } else { volume as f64 });
         preview_player().set_muted(muted);
         remember_preview_sound(
+            &ui,
             &sound_state,
             ui.get_preview_volume(),
             ui.get_preview_muted(),
@@ -745,7 +751,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState, loader: Arc<DetailLoader
             label.parse().unwrap_or(-1)
         };
         ui.set_preview_quality_choice(choice);
-        remember_preview_quality(&quality_state, choice);
+        remember_preview_quality(&ui, &quality_state, choice);
     });
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();

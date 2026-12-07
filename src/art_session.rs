@@ -4,6 +4,7 @@ use arcana::model::{ArtMode, Game, GameKind};
 use arcana::wallpaper::{save_prepared_art, ArtCandidate, ArtSlot, CurrentArtPaths, PreparedArt};
 
 use crate::app_state::{with_ui_caches, LoadedCandUi, SlotDecision, VisualsSession};
+use crate::{ArtChoiceMode, ArtTab};
 
 pub(crate) fn slot_from_tab(tab: usize) -> ArtSlot {
     match tab {
@@ -13,13 +14,34 @@ pub(crate) fn slot_from_tab(tab: usize) -> ArtSlot {
     }
 }
 
-pub(crate) fn choice_mode_code(dec: &SlotDecision) -> (i32, String) {
+pub(crate) fn art_tab_from_index(tab: usize) -> ArtTab {
+    match tab {
+        1 => ArtTab::Banner,
+        2 => ArtTab::Logo,
+        _ => ArtTab::Tile,
+    }
+}
+
+pub(crate) fn art_tab_index(tab: ArtTab) -> usize {
+    match tab {
+        ArtTab::Tile => 0,
+        ArtTab::Banner => 1,
+        ArtTab::Logo => 2,
+    }
+}
+
+pub(crate) fn choice_mode_code(dec: &SlotDecision) -> (ArtChoiceMode, String) {
     match dec {
-        SlotDecision::KeepOriginal(ArtMode::Auto) => (0, String::new()),
-        SlotDecision::KeepOriginal(ArtMode::Custom) => (1, String::new()),
-        SlotDecision::KeepOriginal(ArtMode::None) | SlotDecision::None => (2, String::new()),
-        SlotDecision::Auto(cand) => (0, cand.as_ref().map(|c| c.key.clone()).unwrap_or_default()),
-        SlotDecision::Custom(cand) => (1, cand.key.clone()),
+        SlotDecision::KeepOriginal(ArtMode::Auto) => (ArtChoiceMode::Auto, String::new()),
+        SlotDecision::KeepOriginal(ArtMode::Custom) => (ArtChoiceMode::Custom, String::new()),
+        SlotDecision::KeepOriginal(ArtMode::None) | SlotDecision::None => {
+            (ArtChoiceMode::None, String::new())
+        }
+        SlotDecision::Auto(cand) => (
+            ArtChoiceMode::Auto,
+            cand.as_ref().map(|c| c.key.clone()).unwrap_or_default(),
+        ),
+        SlotDecision::Custom(cand) => (ArtChoiceMode::Custom, cand.key.clone()),
     }
 }
 

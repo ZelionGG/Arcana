@@ -442,6 +442,7 @@ export component NoticeBanner inherits Rectangle {
             : root.notice == NoticeKind.restore ? @tr("Could not restore the backup.")
             : root.notice == NoticeKind.proton-kept ? @tr("This Proton is still in use.")
             : root.notice == NoticeKind.paths ? @tr("Stop the game before changing its file or prefix.")
+            : root.notice == NoticeKind.save ? @tr("Could not save the library.")
             : "";
         color: #19191b;
         font-size: 13px;

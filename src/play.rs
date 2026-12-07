@@ -3,7 +3,6 @@ use std::time::{Duration, Instant};
 
 use slint::ComponentHandle;
 
-use arcana::import::save_library;
 use arcana::launch::{
     any_steam_game_running, is_umu_exe_running, kill_marked_processes, plan_game_with,
     shutdown_steam, spawn, steam_client_is_running, steam_game_is_showing, stop_process_group,
@@ -120,7 +119,10 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &AppState) {
     }
     let (prep, refresh) = {
         let app = state.shared();
-        (game_prepare(&game, &app.settings), app.settings.umu_auto_update)
+        (
+            game_prepare(&game, &app.settings),
+            app.settings.umu_auto_update,
+        )
     };
     match prep {
         GamePrepare::Direct => {
@@ -225,13 +227,15 @@ fn begin_launch(
                 }
                 app.launching = Some(overlay.clone());
                 let auto_close = app.settings.auto_close_on_launch;
-                let _ = save_library(&app.library_path, &app.library);
+                save_library_noticing(&window, &app.library_path, &app.library);
                 auto_close
             };
             if hide_on_launch {
                 state.ui_mut().hide_on_launch = true;
             }
-            window.global::<LaunchBridge>().set_launching_title(game.title.clone().into());
+            window
+                .global::<LaunchBridge>()
+                .set_launching_title(game.title.clone().into());
             window.set_mode(AppMode::Launching);
             refresh_card_running(&window, state, &id);
             let _ = sync_detail_meta(&window, state);
@@ -267,18 +271,19 @@ fn begin_launch(
 fn cancel_launch(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let fetch_mode = crate::fetch::cancel_fetch();
     let install_mode = crate::install_client::cancel_install(state);
+    let Some(window) = ui.upgrade() else {
+        return;
+    };
     let taken = {
         let mut app = state.shared();
         let Some(overlay) = app.launching.take() else {
             drop(app);
-            if let Some(window) = ui.upgrade() {
-                let launch = window.global::<LaunchBridge>();
-                launch.set_launch_fetch(false);
-                launch.set_launch_install(false);
-                launch.set_launch_note(slint::SharedString::new());
-                if let Some(mode) = fetch_mode.or(install_mode) {
-                    window.set_mode(mode);
-                }
+            let launch = window.global::<LaunchBridge>();
+            launch.set_launch_fetch(false);
+            launch.set_launch_install(false);
+            launch.set_launch_note(slint::SharedString::new());
+            if let Some(mode) = fetch_mode.or(install_mode) {
+                window.set_mode(mode);
             }
             return;
         };
@@ -294,7 +299,7 @@ fn cancel_launch(ui: &slint::Weak<MainWindow>, state: &AppState) {
             if let Some(game) = app.library.games.iter_mut().find(|g| g.id == overlay.id) {
                 game.last_played = prev;
             }
-            let _ = save_library(&app.library_path, &app.library);
+            save_library_noticing(&window, &app.library_path, &app.library);
         }
         Some((overlay.id, steam_app, kill_targets))
     };
@@ -442,6 +447,9 @@ fn watch_steam_game(
 fn finish_session(id: String, ui: slint::Weak<MainWindow>, shared: Arc<Mutex<SharedState>>) {
     let _ = slint::invoke_from_event_loop(move || {
         with_app_state(&shared, |state| {
+            let Some(window) = ui.upgrade() else {
+                return;
+            };
             let mut close_launch_screen = false;
             {
                 let mut ui_st = state.ui_mut();
@@ -473,14 +481,14 @@ fn finish_session(id: String, ui: slint::Weak<MainWindow>, shared: Arc<Mutex<Sha
                     if let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) {
                         note_session(game, elapsed);
                     }
-                    let _ = save_library(&app.library_path, &app.library);
+                    save_library_noticing(&window, &app.library_path, &app.library);
                 }
                 owned_steam_shutdown(&mut app)
             };
             if let Some(steam) = steam_shutdown {
                 shutdown_steam(&steam);
             }
-            if let Some(window) = ui.upgrade() {
+            {
                 window.set_confirm_stop(false);
                 if close_launch_screen && window.get_mode() == AppMode::Launching {
                     window.set_mode(AppMode::Shelf);

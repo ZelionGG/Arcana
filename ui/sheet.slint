@@ -4,7 +4,7 @@ import {
     ArtThumbCard, Chip, DialogButton, FieldBlock, SheetClose, SteamSelect, ToggleRow,
 } from "chrome.slint";
 import { ArtBridge, SheetBridge } from "bridges.slint";
-import { AppMode } from "types.slint";
+import { AppMode, ArtChoiceMode, ArtTab } from "types.slint";
 
 export component SheetScreen inherits Rectangle {
     width: 100%;
@@ -37,10 +37,10 @@ export component SheetScreen inherits Rectangle {
         height: 100%;
     }
     if root.panel-t > 0.001: side-panel := Rectangle {
-        property <int> cols: ArtBridge.tab == 0 ? 3 : 2;
+        property <int> cols: ArtBridge.tab == ArtTab.tile ? 3 : 2;
         property <length> cell-gap: 10px;
-        property <length> cell-w: ArtBridge.tab == 0 ? 132px : 203px;
-        property <length> cell-h: ArtBridge.tab == 0 ? 152px : (ArtBridge.tab == 1 ? 140px : 120px);
+        property <length> cell-w: ArtBridge.tab == ArtTab.tile ? 132px : 203px;
+        property <length> cell-h: ArtBridge.tab == ArtTab.tile ? 152px : (ArtBridge.tab == ArtTab.banner ? 140px : 120px);
         property <int> row-count: floor((ArtBridge.items.length + self.cols - 1) / self.cols);
 
         x: parent.width - self.width * root.panel-t;
@@ -483,18 +483,18 @@ export component SheetScreen inherits Rectangle {
                         alignment: start;
                         Chip {
                             label: @tr("Icon");
-                            active: ArtBridge.tab == 0;
-                            clicked => { ArtBridge.pick-tab(0); }
+                            active: ArtBridge.tab == ArtTab.tile;
+                            clicked => { ArtBridge.pick-tab(ArtTab.tile); }
                         }
                         Chip {
                             label: @tr("Background");
-                            active: ArtBridge.tab == 1;
-                            clicked => { ArtBridge.pick-tab(1); }
+                            active: ArtBridge.tab == ArtTab.banner;
+                            clicked => { ArtBridge.pick-tab(ArtTab.banner); }
                         }
                         Chip {
                             label: @tr("Logo");
-                            active: ArtBridge.tab == 2;
-                            clicked => { ArtBridge.pick-tab(2); }
+                            active: ArtBridge.tab == ArtTab.logo;
+                            clicked => { ArtBridge.pick-tab(ArtTab.logo); }
                         }
                     }
                 }
@@ -536,13 +536,13 @@ export component SheetScreen inherits Rectangle {
                         alignment: start;
                         Chip {
                             label: @tr("Automatic");
-                            active: ArtBridge.choice-mode == 0;
-                            clicked => { ArtBridge.pick-mode(0); }
+                            active: ArtBridge.choice-mode == ArtChoiceMode.auto;
+                            clicked => { ArtBridge.pick-mode(ArtChoiceMode.auto); }
                         }
                         Chip {
                             label: @tr("None");
-                            active: ArtBridge.choice-mode == 2;
-                            clicked => { ArtBridge.pick-mode(2); }
+                            active: ArtBridge.choice-mode == ArtChoiceMode.none;
+                            clicked => { ArtBridge.pick-mode(ArtChoiceMode.none); }
                         }
                         Rectangle { horizontal-stretch: 1; }
                         Chip {

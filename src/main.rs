@@ -121,7 +121,9 @@ pub(crate) fn open_library() -> Result<(PathBuf, arcana::model::Library), String
     let tiles = arcana::wallpaper::upgrade_local_tiles(&mut library, &artwork);
     let steam_time = arcana::steam_library::apply_steam_playtime(&mut library);
     if tiles || steam_time {
-        let _ = save_library(&library_path, &library);
+        if let Err(error) = save_library(&library_path, &library) {
+            eprintln!("arcana: {error}");
+        }
     }
     Ok((library_path, library))
 }
@@ -140,7 +142,7 @@ fn headless_launch(id: &str) -> Result<i32, String> {
     if game.is_locked() {
         return Err("le fichier du jeu est introuvable".into());
     }
-    let settings = import::load_settings(&paths::settings_path());
+    let settings = import::load_settings(&paths::settings_path())?;
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let (prepared, _) = runtime::prepare_for_game(&game, &settings, &cancel, report_fetch)
         .map_err(|(stop, name)| prepare_error(stop, &name))?;
@@ -242,7 +244,7 @@ fn ui_language(settings: &AppSettings) -> &'static str {
 fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     install_launcher();
     let settings_path = paths::settings_path();
-    let settings = import::load_settings(&settings_path);
+    let settings = import::load_settings(&settings_path)?;
     let lang = ui_language(&settings);
     let _ = slint::select_bundled_translation(lang);
     let library_path = paths::library_path();

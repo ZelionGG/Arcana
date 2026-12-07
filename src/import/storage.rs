@@ -5,11 +5,13 @@ use crate::model::{AppSettings, Library};
 
 use super::faugus::import_faugus;
 
-pub fn load_settings(path: &Path) -> AppSettings {
-    let Ok(text) = fs::read_to_string(path) else {
-        return AppSettings::default();
-    };
-    serde_json::from_str(&text).unwrap_or_default()
+pub fn load_settings(path: &Path) -> Result<AppSettings, String> {
+    if !path.is_file() {
+        return Ok(AppSettings::default());
+    }
+    let text =
+        fs::read_to_string(path).map_err(|error| format!("settings.json illisible : {error}"))?;
+    serde_json::from_str(&text).map_err(|error| format!("settings.json illisible : {error}"))
 }
 
 fn write_json_atomic<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), String> {

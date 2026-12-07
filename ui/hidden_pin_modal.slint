@@ -1,6 +1,7 @@
 import { IconDisplay, IconSet } from "@lucide";
 import { SheetClose } from "chrome.slint";
 import { HiddenPinBridge } from "bridges.slint";
+import { PinPrompt } from "types.slint";
 import { PinBoxes } from "pin.slint";
 
 component PadKey inherits Rectangle {
@@ -94,10 +95,10 @@ export component HiddenPinModal inherits Rectangle {
                 VerticalLayout {
                     spacing: 8px;
 
-                    if HiddenPinBridge.prompt > 0: Text {
+                    if HiddenPinBridge.prompt != PinPrompt.enter: Text {
                         height: 16px;
-                        text: HiddenPinBridge.prompt == 1 ? @tr("Current PIN")
-                            : (HiddenPinBridge.prompt == 2 ? @tr("Choose PIN") : @tr("Confirm PIN"));
+                        text: HiddenPinBridge.prompt == PinPrompt.current ? @tr("Current PIN")
+                            : (HiddenPinBridge.prompt == PinPrompt.choose ? @tr("Choose PIN") : @tr("Confirm PIN"));
                         color: #cfc8bc;
                         font-size: 13px;
                         horizontal-alignment: center;

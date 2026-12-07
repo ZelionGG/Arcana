@@ -1,5 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { CheckBoxMark } from "fields.slint";
+import { ArtTab } from "types.slint";
 
 export struct ArtItem {
     key: string,
@@ -216,7 +217,7 @@ export component DialogButton inherits Rectangle {
 
 export component ArtThumbCard inherits Rectangle {
     in property <ArtItem> item;
-    in property <int> tab: 0;
+    in property <ArtTab> tab: ArtTab.tile;
     in property <bool> picked: false;
     callback clicked();
 
@@ -234,16 +235,16 @@ export component ArtThumbCard inherits Rectangle {
             vertical-stretch: 1;
             border-radius: 8px;
             clip: true;
-            background: root.tab == 2 ? #232328 : #141416;
+            background: root.tab == ArtTab.logo ? #232328 : #141416;
 
-            if root.item.has-thumb && root.tab != 2: Image {
+            if root.item.has-thumb && root.tab != ArtTab.logo: Image {
                 width: 100%;
                 height: 100%;
                 source: root.item.thumb;
                 image-fit: cover;
                 image-rendering: smooth;
             }
-            if root.item.has-thumb && root.tab == 2: Image {
+            if root.item.has-thumb && root.tab == ArtTab.logo: Image {
                 x: 8px;
                 y: 24px;
                 width: parent.width - 16px;

@@ -1,6 +1,6 @@
 use std::cell::{Ref, RefCell, RefMut};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -8,11 +8,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use slint::{ModelRc, SharedString, VecModel};
 
+use arcana::import;
 use arcana::launch::ToolPaths;
-use arcana::model::{AppSettings, ArtMode, Game, GameKind, LibraryFilter};
+use arcana::model::{AppSettings, ArtMode, Game, GameKind, Library, LibraryFilter};
 use arcana::wallpaper::{ArtCandidate, CurrentArtPaths, IconAccent, PreparedArt, RawPixels};
 
-use crate::{AppMode, ShelfTile};
+use crate::{AppMode, MainWindow, NoticeKind, ShelfTile};
 
 pub(crate) const STOP_CONFIRM_WINDOW: Duration = Duration::from_secs(3);
 
@@ -388,15 +389,9 @@ pub(crate) fn install_ui_thread_state(ui: Rc<RefCell<UiState>>, caches: Rc<RefCe
 
 fn active_ui_pair() -> (Rc<RefCell<UiState>>, Rc<RefCell<UiCaches>>) {
     ACTIVE_UI.with(|slot| {
-        if let Some(pair) = slot.borrow().clone() {
-            return pair;
-        }
-        let pair = (
-            Rc::new(RefCell::new(UiState::default())),
-            Rc::new(RefCell::new(UiCaches::default())),
-        );
-        *slot.borrow_mut() = Some(pair.clone());
-        pair
+        slot.borrow()
+            .clone()
+            .expect("ui thread state is not installed")
     })
 }
 
@@ -481,4 +476,16 @@ pub(crate) fn string_model(values: &[String]) -> ModelRc<SharedString> {
             .map(|value| SharedString::from(value.as_str()))
             .collect::<Vec<_>>(),
     ))
+}
+
+pub(crate) fn save_library_noticing(ui: &MainWindow, path: &Path, library: &Library) {
+    if import::save_library(path, library).is_err() {
+        ui.set_notice(NoticeKind::Save);
+    }
+}
+
+pub(crate) fn save_settings_noticing(ui: &MainWindow, path: &Path, settings: &AppSettings) {
+    if import::save_settings(path, settings).is_err() {
+        ui.set_notice(NoticeKind::Save);
+    }
 }

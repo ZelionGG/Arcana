@@ -4,11 +4,10 @@ use std::time::{Duration, Instant, SystemTime};
 use slint::ComponentHandle;
 
 use arcana::hidden_pin;
-use arcana::import;
 
 use crate::app_state::*;
 use crate::shelf;
-use crate::{HiddenPinBridge, MainWindow, SettingsBridge};
+use crate::{HiddenPinBridge, MainWindow, PinPrompt, SettingsBridge};
 
 const FAIL_SHAKE: Duration = Duration::from_millis(480);
 const FAIL_PAUSE: Duration = Duration::from_millis(480);
@@ -60,12 +59,14 @@ fn start_fail_pause(ui: &MainWindow, mismatch: bool) {
     });
 }
 
-fn prompt_kind(pending: &HiddenPinPending) -> i32 {
+fn prompt_kind(pending: &HiddenPinPending) -> PinPrompt {
     match pending {
-        HiddenPinPending::SettingsChange | HiddenPinPending::SettingsClear { .. } => 1,
-        HiddenPinPending::SettingsSetup { first, .. } if first.is_empty() => 2,
-        HiddenPinPending::SettingsSetup { .. } => 3,
-        _ => 0,
+        HiddenPinPending::SettingsChange | HiddenPinPending::SettingsClear { .. } => {
+            PinPrompt::Current
+        }
+        HiddenPinPending::SettingsSetup { first, .. } if first.is_empty() => PinPrompt::Choose,
+        HiddenPinPending::SettingsSetup { .. } => PinPrompt::Confirm,
+        _ => PinPrompt::Enter,
     }
 }
 
@@ -85,7 +86,7 @@ fn reset_overlay(ui: &MainWindow) {
     pin.set_digits(slint::SharedString::new());
     pin.set_pad(9);
     pin.set_wait_min(0);
-    pin.set_prompt(0);
+    pin.set_prompt(PinPrompt::Enter);
     clear_fail_feedback(ui);
 }
 
@@ -106,7 +107,7 @@ pub(crate) fn open_modal(ui: &MainWindow, state: &AppState) {
     }
 }
 
-fn persist_tries(state: &AppState) {
+fn persist_tries(ui: &MainWindow, state: &AppState) {
     let (fails, window) = state.ui().hidden_pin_tries.saved();
     let (path, settings) = {
         let mut shared = state.shared();
@@ -114,7 +115,7 @@ fn persist_tries(state: &AppState) {
         shared.settings.hidden_pin_window = window;
         (shared.settings_path.clone(), shared.settings.clone())
     };
-    let _ = import::save_settings(&path, &settings);
+    save_settings_noticing(ui, &path, &settings);
 }
 
 fn sync_wait(ui: &MainWindow, state: &AppState) {
@@ -215,8 +216,9 @@ fn submit(ui: &MainWindow, state: &AppState, pin: &str) {
 fn finish_verify(ui: &MainWindow, state: &AppState, pending: HiddenPinPending, verified: bool) {
     if !verified {
         state.ui_mut().hidden_pin_tries.note_fail(SystemTime::now());
-        persist_tries(state);
-        ui.global::<HiddenPinBridge>().set_digits(slint::SharedString::new());
+        persist_tries(ui, state);
+        ui.global::<HiddenPinBridge>()
+            .set_digits(slint::SharedString::new());
         sync_wait(ui, state);
         start_fail_pause(ui, false);
         return;
@@ -230,7 +232,7 @@ fn finish_verify(ui: &MainWindow, state: &AppState, pending: HiddenPinPending, v
                 ui_st.hidden_pin_pending = HiddenPinPending::None;
                 ui_st.hidden_pin_tries.clear();
             }
-            persist_tries(state);
+            persist_tries(ui, state);
             reset_overlay(ui);
             shelf::apply_filter(ui, state, index);
         }
@@ -252,10 +254,10 @@ fn finish_verify(ui: &MainWindow, state: &AppState, pending: HiddenPinPending, v
                 };
                 ui_st.hidden_pin_tries.clear();
             }
-            persist_tries(state);
+            persist_tries(ui, state);
             let bridge = ui.global::<HiddenPinBridge>();
             bridge.set_digits(slint::SharedString::new());
-            bridge.set_prompt(2);
+            bridge.set_prompt(PinPrompt::Choose);
             bridge.set_wait_min(0);
             clear_fail_feedback(ui);
         }
@@ -273,13 +275,14 @@ fn submit_setup(ui: &MainWindow, state: &AppState, pin: &str, first: String, rep
         };
         let bridge = ui.global::<HiddenPinBridge>();
         bridge.set_digits(slint::SharedString::new());
-        bridge.set_prompt(3);
+        bridge.set_prompt(PinPrompt::Confirm);
         bridge.set_wrong(false);
         bridge.set_mismatch(false);
         return;
     }
     if first != pin {
-        ui.global::<HiddenPinBridge>().set_digits(slint::SharedString::new());
+        ui.global::<HiddenPinBridge>()
+            .set_digits(slint::SharedString::new());
         start_fail_pause(ui, true);
         return;
     }

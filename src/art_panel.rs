@@ -15,15 +15,15 @@ use arcana::wallpaper::{
 use crate::app_state::*;
 pub(crate) use crate::art_session::commit_slot_decisions;
 use crate::art_session::{
-    apply_saved_path, choice_mode_code, filtered_thumbs_for, slot_from_tab,
-    visuals_session_for_game,
+    apply_saved_path, art_tab_from_index, art_tab_index, choice_mode_code, filtered_thumbs_for,
+    slot_from_tab, visuals_session_for_game,
 };
 use crate::shelf::{publish, update_card_row};
 use crate::stage::{
     apply_play_accent, cover_edge_for_scale, invalidate_game_caches, logo_bounds_for_scale,
     raw_to_slint_image, set_hero_smooth, spawn_wallpapers,
 };
-use crate::{AppMode, ArtBridge, ArtItem, GameCard, MainWindow, NoticeKind};
+use crate::{AppMode, ArtBridge, ArtChoiceMode, ArtItem, ArtTab, GameCard, MainWindow, NoticeKind};
 
 pub(crate) fn purge_visuals_ram(ui: &MainWindow, state: &AppState) {
     state.shared().vis_async.cancel_all();
@@ -95,7 +95,7 @@ fn open_visuals_panel(ui: &MainWindow, state: &AppState) {
     let art = ui.global::<ArtBridge>();
     art.set_has_sgdb_key(has_key);
     art.set_query(game.title.clone().into());
-    art.set_tab(0);
+    art.set_tab(ArtTab::Tile);
     art.set_source_filter(0);
     ui.set_notice(NoticeKind::None);
     ui.set_mode(AppMode::Visuals);
@@ -114,7 +114,7 @@ fn sync_art_gallery_ui(ui: &MainWindow, state: &AppState) {
     };
 
     let filtered = filtered_thumbs_for(tab, source_filter);
-    if picked_key.is_empty() && mode_code != 2 {
+    if picked_key.is_empty() && mode_code != ArtChoiceMode::None {
         if let Some(current) = filtered
             .iter()
             .find(|e| e.cand.source == ArtSource::Current)
@@ -136,15 +136,15 @@ fn sync_art_gallery_ui(ui: &MainWindow, state: &AppState) {
         .collect();
 
     let art = ui.global::<ArtBridge>();
-    art.set_tab(tab as i32);
+    art.set_tab(art_tab_from_index(tab));
     art.set_source_filter(source_filter);
     art.set_choice_mode(mode_code);
     art.set_picked_key(picked_key.into());
     art.set_items(ModelRc::new(VecModel::from(items)));
 }
 
-fn handle_pick_art_tab(ui: &MainWindow, state: &AppState, tab: i32) {
-    let clamped = tab.clamp(0, 2) as usize;
+fn handle_pick_art_tab(ui: &MainWindow, state: &AppState, tab: ArtTab) {
+    let clamped = art_tab_index(tab);
     if let Some(ref mut session) = state.ui_mut().visuals {
         session.tab = clamped;
     }
@@ -328,12 +328,12 @@ fn trigger_hd_preview(
     });
 }
 
-fn handle_pick_art_mode(ui: &MainWindow, state: &AppState, mode_code: i32) {
+fn handle_pick_art_mode(ui: &MainWindow, state: &AppState, mode: ArtChoiceMode) {
     let Some(tab) = state.ui().visuals.as_ref().map(|s| s.tab) else {
         return;
     };
 
-    if mode_code == 2 {
+    if mode == ArtChoiceMode::None {
         state.shared().vis_async.preview_gen[tab].fetch_add(1, Ordering::SeqCst);
         if let Some(ref mut session) = state.ui_mut().visuals {
             session.decisions[tab] = SlotDecision::None;
@@ -636,9 +636,9 @@ pub(crate) fn spawn_deferred_saves(
                     ArtSlot::Logo => game.logo_mode = mode,
                 }
                 apply_saved_path(game, slot, saved);
-                let _ = save_library(&app.library_path, &app.library);
-                true
+                (true, save_library(&app.library_path, &app.library).is_ok())
             };
+            let (updated, saved_ok) = updated;
             if !updated {
                 continue;
             }
@@ -649,6 +649,9 @@ pub(crate) fn spawn_deferred_saves(
                 let Some(window) = ui_clone.upgrade() else {
                     return;
                 };
+                if !saved_ok {
+                    window.set_notice(NoticeKind::Save);
+                }
                 invalidate_game_caches(&gid, &[]);
                 if let Some((tpath, buf, acc)) = tile_px {
                     crate::stage::remember_cover(tpath, buf.into_image(), acc);
@@ -688,7 +691,7 @@ fn save_visuals(ui: &slint::Weak<MainWindow>, state: &AppState) {
         let old_cover = game.cover.clone();
         let deferred = commit_slot_decisions(game, decisions, settled_hd, &artwork);
         let new_cover = game.cover.clone();
-        let _ = save_library(&app.library_path, &app.library);
+        save_library_noticing(&window, &app.library_path, &app.library);
         (old_cover, new_cover, deferred)
     };
     invalidate_game_caches(&gid, &[&old_cover, &new_cover]);

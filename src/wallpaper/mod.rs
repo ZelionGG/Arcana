@@ -31,13 +31,7 @@ pub enum ArtSource {
 impl ArtSource {
     pub fn badge(self, lang: &str) -> &'static str {
         match self {
-            Self::Current => {
-                if lang == "fr" {
-                    "Actuel"
-                } else {
-                    "Current"
-                }
-            }
+            Self::Current => crate::i18n::label(lang, "Current", "Actuel"),
             Self::Steam => "Steam",
             Self::Xbox => "Xbox",
             Self::SteamGridDb => "SteamGridDB",
@@ -144,6 +138,8 @@ mod decode;
 mod fetch;
 mod pixels;
 mod ready;
+mod save_art;
+mod save_media;
 mod shape;
 mod sources;
 

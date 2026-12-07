@@ -1,6 +1,6 @@
 import { LaunchSpinner, StageButton } from "chrome.slint";
 import { LaunchBridge } from "bridges.slint";
-import { AppMode } from "types.slint";
+import { AppMode, TransferPhase } from "types.slint";
 
 export component LaunchScreen inherits Rectangle {
     out property <length> loader-height: launch-loader.preferred-height;
@@ -109,7 +109,7 @@ export component LaunchScreen inherits Rectangle {
                 }
             }
             Text {
-                text: LaunchBridge.launch-phase == 2 ? @tr("Extracting…") : LaunchBridge.launch-amount;
+                text: LaunchBridge.launch-phase == TransferPhase.extract ? @tr("Extracting…") : LaunchBridge.launch-amount;
                 color: root.secondary;
                 font-size: 12px;
                 horizontal-alignment: center;

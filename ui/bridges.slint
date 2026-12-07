@@ -1,10 +1,11 @@
 import { ArtItem, SteamOption } from "chrome.slint";
 import { OnboardingChoice } from "onboarding/widgets.slint";
+import { ArtChoiceMode, ArtTab, PinPrompt, TransferPhase } from "types.slint";
 
 export global LaunchBridge {
     in-out property <string> launching-title: "";
     in-out property <bool> launch-fetch: false;
-    in-out property <int> launch-phase: 0;
+    in-out property <TransferPhase> launch-phase: TransferPhase.idle;
     in-out property <bool> launch-known: false;
     in-out property <float> launch-progress: 0;
     in-out property <string> launch-amount: "";
@@ -23,7 +24,7 @@ export global HiddenPinBridge {
     in-out property <bool> shake: false;
     in-out property <bool> wrong: false;
     in-out property <bool> mismatch: false;
-    in-out property <int> prompt: 0;
+    in-out property <PinPrompt> prompt: PinPrompt.enter;
 
     callback digit(string);
     callback backspace();
@@ -149,7 +150,7 @@ export global OnboardingBridge {
     in-out property <bool> env-umu-ok: false;
     in-out property <int> env-proton-count: 0;
     in-out property <bool> proton-busy: false;
-    in-out property <int> proton-phase: 0;
+    in-out property <TransferPhase> proton-phase: TransferPhase.idle;
     in-out property <bool> proton-known: false;
     in-out property <float> proton-progress: 0;
     in-out property <string> proton-amount: "";
@@ -248,7 +249,7 @@ export global SettingsBridge {
     in-out property <[string]> proton-names;
     in-out property <string> proton-status: "";
     in-out property <bool> proton-busy: false;
-    in-out property <int> proton-phase: 0;
+    in-out property <TransferPhase> proton-phase: TransferPhase.idle;
     in-out property <bool> proton-known: false;
     in-out property <float> proton-progress: 0;
     in-out property <string> proton-amount: "";
@@ -285,9 +286,9 @@ export global SettingsBridge {
 
 export global ArtBridge {
     in-out property <string> query: "";
-    in-out property <int> tab: 0;
+    in-out property <ArtTab> tab: ArtTab.tile;
     in-out property <int> source-filter: 0;
-    in-out property <int> choice-mode: 0;
+    in-out property <ArtChoiceMode> choice-mode: ArtChoiceMode.auto;
     in-out property <string> picked-key: "";
     in-out property <[ArtItem]> items;
     in-out property <bool> loading: false;
@@ -295,9 +296,9 @@ export global ArtBridge {
 
     callback edit-query(string);
     callback search();
-    callback pick-tab(int);
+    callback pick-tab(ArtTab);
     callback pick-source(int);
-    callback pick-mode(int);
+    callback pick-mode(ArtChoiceMode);
     callback pick-item(int);
     callback pick-local();
     callback save();

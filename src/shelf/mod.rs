@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use arcana::hidden_pin;
-use arcana::import::{save_library, save_settings};
 use arcana::model::{category_names, game_monogram, row_games, Game, HiddenRelock, LibraryFilter};
 
 use crate::app_state::*;
@@ -118,12 +117,12 @@ pub(crate) enum SelectGap {
     Neighbor,
 }
 
-pub(crate) fn remember_selected_id(app: &mut SharedState, id: &str) {
+pub(crate) fn remember_selected_id(ui: &MainWindow, app: &mut SharedState, id: &str) {
     if id.is_empty() || app.settings.last_selected_id == id {
         return;
     }
     app.settings.last_selected_id = id.to_string();
-    let _ = save_settings(&app.settings_path, &app.settings);
+    save_settings_noticing(ui, &app.settings_path, &app.settings);
 }
 
 pub(crate) fn publish(ui: &MainWindow, state: &AppState) {
@@ -530,7 +529,7 @@ pub(crate) fn toggle_favorite(ui: &MainWindow, state: &AppState) {
             };
             game.favorite = !game.favorite;
             let fav = game.favorite;
-            let _ = save_library(&shared.library_path, &shared.library);
+            save_library_noticing(ui, &shared.library_path, &shared.library);
             fav
         };
         let mut ui_st = state.ui_mut();
@@ -561,11 +560,16 @@ pub(crate) fn update_card_row(
     };
     let card_opt = {
         let shared = state.shared();
-        shared.library.games.iter().find(|g| g.id == game_id).map(|game| {
-            let running = shared.live.contains_key(game_id);
-            let loading = shared.loading_art.contains(game_id);
-            (game.clone(), running, loading)
-        })
+        shared
+            .library
+            .games
+            .iter()
+            .find(|g| g.id == game_id)
+            .map(|game| {
+                let running = shared.live.contains_key(game_id);
+                let loading = shared.loading_art.contains(game_id);
+                (game.clone(), running, loading)
+            })
     };
     let Some((game, running, loading)) = card_opt else {
         return;
@@ -608,11 +612,11 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
             ui_st.confirm_stop_for = None;
             (next, ui_st.visible_ids.get(next).cloned())
         };
-        if let Some(id) = id {
-            let mut shared = ui_state.shared();
-            remember_selected_id(&mut shared, &id);
-        }
         if let Some(ui) = ui_weak.upgrade() {
+            if let Some(id) = id {
+                let mut shared = ui_state.shared();
+                remember_selected_id(&ui, &mut shared, &id);
+            }
             ui.set_confirm_stop(false);
             ui.set_selected(next as i32);
             sync_selection(&ui, &ui_state, true);

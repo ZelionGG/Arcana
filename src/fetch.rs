@@ -6,7 +6,7 @@ use arcana::runtime::{self, FetchEvent, PrepareStop};
 
 use slint::ComponentHandle;
 
-use crate::{AppMode, LaunchBridge, MainWindow, NoticeKind};
+use crate::{AppMode, LaunchBridge, MainWindow, NoticeKind, TransferPhase};
 
 pub(crate) fn show_fetch_fail(window: &MainWindow, fail: FetchFail) {
     match fail {
@@ -185,7 +185,7 @@ pub(crate) fn paint_transfer(window: &MainWindow, event: &FetchEvent) {
 }
 
 pub(crate) struct TransferView {
-    pub phase: i32,
+    pub phase: TransferPhase,
     pub known: bool,
     pub progress: f32,
     pub amount: String,
@@ -195,7 +195,7 @@ impl TransferView {
     pub(crate) fn from_fetch_event(event: &FetchEvent) -> Self {
         match event {
             FetchEvent::Extract { label } => Self {
-                phase: 2,
+                phase: TransferPhase::Extract,
                 known: true,
                 progress: 1.0,
                 amount: label.clone(),
@@ -211,7 +211,7 @@ impl TransferView {
     pub(crate) fn from_install_event(event: arcana::proton_manager::InstallEvent) -> Self {
         match event {
             arcana::proton_manager::InstallEvent::Extract => Self {
-                phase: 2,
+                phase: TransferPhase::Extract,
                 known: true,
                 progress: 1.0,
                 amount: String::new(),
@@ -230,14 +230,14 @@ impl TransferView {
         if let Some(total) = total.filter(|total| *total > 0) {
             let fraction = (received as f32 / total as f32).clamp(0.0, 1.0);
             Self {
-                phase: 1,
+                phase: TransferPhase::Download,
                 known: true,
                 progress: fraction,
                 amount: prefix(format!("{}%", (fraction * 100.0) as u32)),
             }
         } else {
             Self {
-                phase: 1,
+                phase: TransferPhase::Download,
                 known: false,
                 progress: 0.0,
                 amount: prefix(arcana::model::format_bytes(received)),

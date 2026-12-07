@@ -1,6 +1,6 @@
 use slint::ComponentHandle;
 
-use arcana::import::{self, save_library};
+use arcana::import;
 use arcana::launch::{plan_tool_with, spawn, PrefixTool};
 use arcana::model::{Game, GameKind};
 use arcana::paths;
@@ -30,18 +30,28 @@ fn open_options(ui: &MainWindow, state: &AppState) {
         .unwrap_or(0) as i32;
     ui.global::<SheetBridge>().set_edit_proton_custom(custom);
     ui.global::<SheetBridge>().set_edit_proton_index(index);
-    ui.global::<SheetBridge>().set_runtime_names(string_model(&crate::add_game::runtime_labels(&app.lang)));
-    ui.global::<SheetBridge>().set_edit_runtime_index(crate::add_game::runtime_index(&game.runtime));
+    ui.global::<SheetBridge>()
+        .set_runtime_names(string_model(&crate::add_game::runtime_labels(&app.lang)));
+    ui.global::<SheetBridge>()
+        .set_edit_runtime_index(crate::add_game::runtime_index(&game.runtime));
     ui.global::<SheetBridge>().set_edit_gamemode(game.gamemode);
     ui.global::<SheetBridge>().set_edit_mangohud(game.mangohud);
-    ui.global::<SheetBridge>().set_edit_gamescope(game.gamescope);
-    ui.global::<SheetBridge>().set_edit_title(game.title.clone().into());
-    ui.global::<SheetBridge>().set_edit_path(game.path.clone().into());
-    ui.global::<SheetBridge>().set_edit_prefix(game.prefix.clone().into());
-    ui.global::<SheetBridge>().set_edit_path_missing(exe_missing(&game.path));
-    ui.global::<SheetBridge>().set_edit_arguments(game.launch_arguments.clone().into());
-    ui.global::<SheetBridge>().set_edit_prelaunch(game.pre_launch.clone().into());
-    ui.global::<SheetBridge>().set_edit_category(game.categories.join(", ").into());
+    ui.global::<SheetBridge>()
+        .set_edit_gamescope(game.gamescope);
+    ui.global::<SheetBridge>()
+        .set_edit_title(game.title.clone().into());
+    ui.global::<SheetBridge>()
+        .set_edit_path(game.path.clone().into());
+    ui.global::<SheetBridge>()
+        .set_edit_prefix(game.prefix.clone().into());
+    ui.global::<SheetBridge>()
+        .set_edit_path_missing(exe_missing(&game.path));
+    ui.global::<SheetBridge>()
+        .set_edit_arguments(game.launch_arguments.clone().into());
+    ui.global::<SheetBridge>()
+        .set_edit_prelaunch(game.pre_launch.clone().into());
+    ui.global::<SheetBridge>()
+        .set_edit_category(game.categories.join(", ").into());
     ui.global::<SheetBridge>().set_edit_hidden(game.hidden);
     ui.global::<SheetBridge>().set_delete_ask(false);
     ui.global::<SheetBridge>().set_delete_prefix(false);
@@ -56,12 +66,17 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(id) = selected_id(&state.ui()) else {
         return;
     };
-    let proton_index = window.global::<SheetBridge>().get_edit_proton_index().max(0) as usize;
+    let proton_index = window
+        .global::<SheetBridge>()
+        .get_edit_proton_index()
+        .max(0) as usize;
     let steam = window.get_current_steam();
     let edited_path = window.global::<SheetBridge>().get_edit_path().to_string();
     let edited_prefix = window.global::<SheetBridge>().get_edit_prefix().to_string();
     let edited_title = window.global::<SheetBridge>().get_edit_title().to_string();
-    window.global::<SheetBridge>().set_edit_path_missing(exe_missing(&edited_path));
+    window
+        .global::<SheetBridge>()
+        .set_edit_path_missing(exe_missing(&edited_path));
     let decision = {
         let mut app = state.shared();
         let proton = if steam {
@@ -89,14 +104,23 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &AppState) {
             };
         }
         if game.kind == GameKind::Native {
-            game.runtime = crate::add_game::runtime_at(window.global::<SheetBridge>().get_edit_runtime_index()).to_string();
+            game.runtime = crate::add_game::runtime_at(
+                window.global::<SheetBridge>().get_edit_runtime_index(),
+            )
+            .to_string();
         }
         if !steam {
             game.gamemode = window.global::<SheetBridge>().get_edit_gamemode();
             game.mangohud = window.global::<SheetBridge>().get_edit_mangohud();
             game.gamescope = window.global::<SheetBridge>().get_edit_gamescope();
-            game.launch_arguments = window.global::<SheetBridge>().get_edit_arguments().to_string();
-            game.pre_launch = window.global::<SheetBridge>().get_edit_prelaunch().to_string();
+            game.launch_arguments = window
+                .global::<SheetBridge>()
+                .get_edit_arguments()
+                .to_string();
+            game.pre_launch = window
+                .global::<SheetBridge>()
+                .get_edit_prelaunch()
+                .to_string();
         }
         game.categories = window
             .global::<SheetBridge>()
@@ -118,7 +142,7 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &AppState) {
         let shortcut_failed = title_changed && shortcut_refresh_failed(game);
         let keep_open = decision.keep_open;
         let running_notice = decision.running_notice;
-        let _ = save_library(&app.library_path, &app.library);
+        save_library_noticing(&window, &app.library_path, &app.library);
         (keep_open, running_notice, shortcut_failed)
     };
     let (keep_open, running_notice, shortcut_failed) = decision;
@@ -246,9 +270,15 @@ fn request_remove(ui: &slint::Weak<MainWindow>, state: &AppState) {
     drop(app);
     window.set_notice(NoticeKind::None);
     window.global::<SheetBridge>().set_delete_prefix(false);
-    window.global::<SheetBridge>().set_delete_has_prefix(has_prefix);
-    window.global::<SheetBridge>().set_delete_prefix_shared(shared);
-    window.global::<SheetBridge>().set_delete_prefix_path(path.into());
+    window
+        .global::<SheetBridge>()
+        .set_delete_has_prefix(has_prefix);
+    window
+        .global::<SheetBridge>()
+        .set_delete_prefix_shared(shared);
+    window
+        .global::<SheetBridge>()
+        .set_delete_prefix_path(path.into());
     window.global::<SheetBridge>().set_delete_ask(true);
 }
 
@@ -270,7 +300,7 @@ fn confirm_remove(ui: &slint::Weak<MainWindow>, state: &AppState, drop_prefix: b
         };
         let prefix = app.library.games[index].prefix.clone();
         app.library.games.remove(index);
-        let _ = save_library(&app.library_path, &app.library);
+        save_library_noticing(&window, &app.library_path, &app.library);
         (id, prefix)
     };
     let (id, prefix) = removed;
@@ -382,11 +412,7 @@ fn run_tool(ui: &slint::Weak<MainWindow>, state: &AppState, tool: PrefixTool) {
 
 fn pick_game_exe(ui: &MainWindow, lang: &str) {
     let current = ui.global::<SheetBridge>().get_edit_path().to_string();
-    let all_files = if lang == "fr" {
-        "Tous les fichiers"
-    } else {
-        "All files"
-    };
+    let all_files = arcana::i18n::label(lang, "All files", "Tous les fichiers");
     let mut dialog = rfd::FileDialog::new()
         .add_filter("Windows", &["exe"])
         .add_filter(all_files, &["*"]);
@@ -399,7 +425,8 @@ fn pick_game_exe(ui: &MainWindow, lang: &str) {
         return;
     };
     let path = file.to_string_lossy().to_string();
-    ui.global::<SheetBridge>().set_edit_path_missing(exe_missing(&path));
+    ui.global::<SheetBridge>()
+        .set_edit_path_missing(exe_missing(&path));
     ui.global::<SheetBridge>().set_edit_path(path.into());
 }
 
@@ -411,7 +438,8 @@ fn pick_game_prefix(ui: &MainWindow) {
         dialog = dialog.set_directory(trimmed);
     }
     if let Some(dir) = dialog.pick_folder() {
-        ui.global::<SheetBridge>().set_edit_prefix(dir.to_string_lossy().to_string().into());
+        ui.global::<SheetBridge>()
+            .set_edit_prefix(dir.to_string_lossy().to_string().into());
     }
 }
 

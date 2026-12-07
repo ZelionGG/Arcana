@@ -18,7 +18,8 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &AppState) {
     let sb = ui.global::<SettingsBridge>();
     sb.set_edit_sgdb_key(settings.steamgriddb_api_key.clone().into());
     sb.set_edit_sgdb_nsfw(settings.steamgriddb_nsfw);
-    ui.global::<SettingsBridge>().set_set_prefix(settings.default_prefix.clone().into());
+    ui.global::<SettingsBridge>()
+        .set_set_prefix(settings.default_prefix.clone().into());
     ui.global::<SettingsBridge>().set_set_prefix_hint(
         paths::default_prefix_root()
             .to_string_lossy()
@@ -29,13 +30,19 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &AppState) {
         .iter()
         .position(|name| name == &settings.default_proton)
         .unwrap_or(0) as i32;
-    ui.global::<SettingsBridge>().set_set_proton_index(proton_index);
-    ui.global::<SettingsBridge>().set_set_gamemode(settings.default_gamemode);
-    ui.global::<SettingsBridge>().set_set_mangohud(settings.default_mangohud);
-    ui.global::<SettingsBridge>().set_set_gamescope(settings.default_gamescope);
-    ui.global::<SettingsBridge>().set_set_wayland(settings.wayland_driver);
+    ui.global::<SettingsBridge>()
+        .set_set_proton_index(proton_index);
+    ui.global::<SettingsBridge>()
+        .set_set_gamemode(settings.default_gamemode);
+    ui.global::<SettingsBridge>()
+        .set_set_mangohud(settings.default_mangohud);
+    ui.global::<SettingsBridge>()
+        .set_set_gamescope(settings.default_gamescope);
+    ui.global::<SettingsBridge>()
+        .set_set_wayland(settings.wayland_driver);
     ui.global::<SettingsBridge>().set_set_wow64(settings.wow64);
-    ui.global::<SettingsBridge>().set_set_umu_update(settings.umu_auto_update);
+    ui.global::<SettingsBridge>()
+        .set_set_umu_update(settings.umu_auto_update);
     let gpus = arcana::gpu::scan_gpus();
     let mut names = vec!["Default".to_string()];
     let mut slots = vec![String::new()];
@@ -48,31 +55,50 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &AppState) {
         .position(|slot| slot == &settings.gpu)
         .unwrap_or(0) as i32;
     state.ui_mut().gpu_slots = slots;
-    ui.global::<SettingsBridge>().set_set_gpus(string_model(&names));
+    ui.global::<SettingsBridge>()
+        .set_set_gpus(string_model(&names));
     ui.global::<SettingsBridge>().set_set_gpu_index(gpu_index);
-    ui.global::<SettingsBridge>().set_set_env(settings.global_env.clone().into());
-    ui.global::<SettingsBridge>().set_set_verbose(settings.verbose_logs);
-    ui.global::<SettingsBridge>().set_set_language(match settings.language.as_str() {
-        "en" => 1,
-        "fr" => 2,
-        _ => 0,
-    });
-    ui.global::<SettingsBridge>().set_set_gamepad(settings.gamepad_navigation);
-    ui.global::<SettingsBridge>().set_set_close_launch(settings.auto_close_on_launch);
-    ui.global::<SettingsBridge>().set_set_quit_steam(settings.quit_steam_on_close);
-    ui.global::<SettingsBridge>().set_set_tray(settings.system_tray);
-    ui.global::<SettingsBridge>().set_set_minimized(settings.start_minimized);
-    ui.global::<SettingsBridge>().set_set_start_fullscreen(settings.start_fullscreen);
+    ui.global::<SettingsBridge>()
+        .set_set_env(settings.global_env.clone().into());
+    ui.global::<SettingsBridge>()
+        .set_set_verbose(settings.verbose_logs);
+    ui.global::<SettingsBridge>()
+        .set_set_language(match settings.language.as_str() {
+            "en" => 1,
+            "fr" => 2,
+            _ => 0,
+        });
+    ui.global::<SettingsBridge>()
+        .set_set_gamepad(settings.gamepad_navigation);
+    ui.global::<SettingsBridge>()
+        .set_set_close_launch(settings.auto_close_on_launch);
+    ui.global::<SettingsBridge>()
+        .set_set_quit_steam(settings.quit_steam_on_close);
+    ui.global::<SettingsBridge>()
+        .set_set_tray(settings.system_tray);
+    ui.global::<SettingsBridge>()
+        .set_set_minimized(settings.start_minimized);
+    ui.global::<SettingsBridge>()
+        .set_set_start_fullscreen(settings.start_fullscreen);
     let categories = state.ui().categories.clone();
-    ui.global::<SettingsBridge>().set_set_startup_game(settings.startup_game.as_index());
-    ui.global::<SettingsBridge>().set_startup_category_names(string_model(&startup_category_names(ui, &categories)));
-    ui.global::<SettingsBridge>().set_set_startup_category(settings.startup_category.as_combo_index(&categories));
-    ui.global::<SettingsBridge>().set_set_autostart(settings.autostart);
-    ui.global::<SettingsBridge>().set_set_shortcuts(settings.auto_create_shortcuts);
-    ui.global::<SettingsBridge>().set_set_hidden_lock(!settings.hidden_pin.is_empty());
-    ui.global::<SettingsBridge>().set_hidden_pin_set(!settings.hidden_pin.is_empty());
-    ui.global::<SettingsBridge>().set_set_hidden_relock(settings.hidden_relock.as_index());
-    ui.global::<SettingsBridge>().set_set_logs_size(arcana::model::format_bytes(arcana::backup::logs_bytes()).into());
+    ui.global::<SettingsBridge>()
+        .set_set_startup_game(settings.startup_game.as_index());
+    ui.global::<SettingsBridge>()
+        .set_startup_category_names(string_model(&startup_category_names(ui, &categories)));
+    ui.global::<SettingsBridge>()
+        .set_set_startup_category(settings.startup_category.as_combo_index(&categories));
+    ui.global::<SettingsBridge>()
+        .set_set_autostart(settings.autostart);
+    ui.global::<SettingsBridge>()
+        .set_set_shortcuts(settings.auto_create_shortcuts);
+    ui.global::<SettingsBridge>()
+        .set_set_hidden_lock(!settings.hidden_pin.is_empty());
+    ui.global::<SettingsBridge>()
+        .set_hidden_pin_set(!settings.hidden_pin.is_empty());
+    ui.global::<SettingsBridge>()
+        .set_set_hidden_relock(settings.hidden_relock.as_index());
+    ui.global::<SettingsBridge>()
+        .set_set_logs_size(arcana::model::format_bytes(arcana::backup::logs_bytes()).into());
     ui.global::<SettingsBridge>().set_proton_open(false);
     ui.set_mode(AppMode::Settings);
     ui.set_notice(NoticeKind::None);
@@ -96,7 +122,10 @@ fn draft_settings(window: &MainWindow, state: &AppState) -> AppSettings {
             ui_st.categories.clone(),
         )
     };
-    let proton_index = window.global::<SettingsBridge>().get_set_proton_index().max(0) as usize;
+    let proton_index = window
+        .global::<SettingsBridge>()
+        .get_set_proton_index()
+        .max(0) as usize;
     let language = match window.global::<SettingsBridge>().get_set_language() {
         1 => "en",
         2 => "fr",
@@ -104,9 +133,17 @@ fn draft_settings(window: &MainWindow, state: &AppState) -> AppSettings {
     };
     let app = state.shared();
     AppSettings {
-        steamgriddb_api_key: window.global::<SettingsBridge>().get_edit_sgdb_key().trim().to_string(),
+        steamgriddb_api_key: window
+            .global::<SettingsBridge>()
+            .get_edit_sgdb_key()
+            .trim()
+            .to_string(),
         steamgriddb_nsfw: window.global::<SettingsBridge>().get_edit_sgdb_nsfw(),
-        default_prefix: window.global::<SettingsBridge>().get_set_prefix().trim().to_string(),
+        default_prefix: window
+            .global::<SettingsBridge>()
+            .get_set_prefix()
+            .trim()
+            .to_string(),
         default_proton: app
             .protons
             .get(proton_index)
@@ -126,9 +163,12 @@ fn draft_settings(window: &MainWindow, state: &AppState) -> AppSettings {
         auto_close_on_launch: window.global::<SettingsBridge>().get_set_close_launch(),
         quit_steam_on_close: window.global::<SettingsBridge>().get_set_quit_steam(),
         system_tray: window.global::<SettingsBridge>().get_set_tray(),
-        start_minimized: window.global::<SettingsBridge>().get_set_minimized() && window.global::<SettingsBridge>().get_set_tray(),
+        start_minimized: window.global::<SettingsBridge>().get_set_minimized()
+            && window.global::<SettingsBridge>().get_set_tray(),
         start_fullscreen: window.global::<SettingsBridge>().get_set_start_fullscreen(),
-        startup_game: StartupGame::from_index(window.global::<SettingsBridge>().get_set_startup_game()),
+        startup_game: StartupGame::from_index(
+            window.global::<SettingsBridge>().get_set_startup_game(),
+        ),
         startup_category: StartupCategory::from_combo_index(
             window.global::<SettingsBridge>().get_set_startup_category(),
             &categories,
@@ -256,7 +296,7 @@ fn commit_settings(window: &MainWindow, state: &AppState, write: PinWrite, leave
         next.hidden_pin_fails = fails;
         next.hidden_pin_window = win;
         app.settings = next.clone();
-        let _ = import::save_settings(&app.settings_path, &app.settings);
+        save_settings_noticing(window, &app.settings_path, &app.settings);
         (art_changed, has_key)
     };
     crate::gamepad::set_gamepad(next.gamepad_navigation);
@@ -268,7 +308,9 @@ fn commit_settings(window: &MainWindow, state: &AppState, write: PinWrite, leave
     window.global::<ArtBridge>().set_has_sgdb_key(has_key);
     let locked = !next.hidden_pin.is_empty();
     window.global::<SettingsBridge>().set_hidden_pin_set(locked);
-    window.global::<SettingsBridge>().set_set_hidden_lock(locked);
+    window
+        .global::<SettingsBridge>()
+        .set_set_hidden_lock(locked);
     if matches!(write, PinWrite::SetHash(_)) {
         crate::shelf::relock_hidden(window, state);
     }
@@ -374,7 +416,7 @@ struct AdoptedShortcut {
 }
 
 pub(crate) fn launch_windows_file(path: &std::path::Path) -> Result<(), String> {
-    let settings = import::load_settings(&paths::settings_path());
+    let settings = import::load_settings(&paths::settings_path())?;
     let (library_path, mut library) = crate::open_library()?;
     let name = arcana::proton::proton_name("", &settings.default_proton);
     let cancel = std::sync::atomic::AtomicBool::new(false);
@@ -517,7 +559,7 @@ pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &AppSt
                         Ok(Some(adopted)) => {
                             let mut app = shared_worker.lock().expect("shared state");
                             if adopt_shortcut(&mut app.library, &settings, &adopted).is_ok() {
-                                let _ = import::save_library(&app.library_path, &app.library);
+                                save_library_noticing(&window, &app.library_path, &app.library);
                             }
                             drop(app);
                             with_app_state(&shared_worker, |state| {
@@ -540,7 +582,8 @@ pub(crate) fn pick_prefix(ui: &MainWindow) {
         dialog = dialog.set_directory(&current);
     }
     if let Some(dir) = dialog.pick_folder() {
-        ui.global::<SettingsBridge>().set_set_prefix(dir.to_string_lossy().to_string().into());
+        ui.global::<SettingsBridge>()
+            .set_set_prefix(dir.to_string_lossy().to_string().into());
     }
 }
 
@@ -589,7 +632,8 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     sb.on_clear_logs(move || {
         arcana::backup::clear_logs();
         if let Some(ui) = ui_weak.upgrade() {
-            ui.global::<SettingsBridge>().set_set_logs_size(arcana::model::format_bytes(0).into());
+            ui.global::<SettingsBridge>()
+                .set_set_logs_size(arcana::model::format_bytes(0).into());
         }
     });
 }

@@ -430,6 +430,9 @@ msgstr "Could not restore the backup."
 msgid "This Proton is still in use."
 msgstr "This Proton is still in use."
 
+msgid "Could not save the library."
+msgstr "Could not save the library."
+
 msgid "Extracting…"
 msgstr "Extracting…"
 

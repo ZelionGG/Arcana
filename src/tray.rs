@@ -80,10 +80,10 @@ impl ksni::Tray for ArcanaTray {
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
-        let fr = self.shared.lock().map(|app| app.lang == "fr").unwrap_or(false);
+        let lang = self.shared.lock().map(|app| app.lang).unwrap_or("en");
         vec![
             ksni::menu::StandardItem {
-                label: if fr { "Afficher" } else { "Show" }.into(),
+                label: arcana::i18n::label(lang, "Show", "Afficher").into(),
                 activate: Box::new(|tray: &mut Self| {
                     let ui = tray.ui.clone();
                     let shared = tray.shared.clone();
@@ -99,7 +99,7 @@ impl ksni::Tray for ArcanaTray {
             }
             .into(),
             ksni::menu::StandardItem {
-                label: if fr { "Quitter" } else { "Quit" }.into(),
+                label: arcana::i18n::label(lang, "Quit", "Quitter").into(),
                 activate: Box::new(|_tray: &mut Self| {
                     let _ = slint::invoke_from_event_loop(|| {
                         let _ = slint::quit_event_loop();

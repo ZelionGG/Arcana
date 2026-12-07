@@ -430,6 +430,9 @@ msgstr "Impossible de restaurer la sauvegarde."
 msgid "This Proton is still in use."
 msgstr "Ce Proton est encore utilisé."
 
+msgid "Could not save the library."
+msgstr "Impossible d'enregistrer la bibliothèque."
+
 msgid "Extracting…"
 msgstr "Extraction…"
 

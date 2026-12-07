@@ -1,6 +1,8 @@
 import { IconDisplay, IconSet } from "@lucide";
 import { LineEdit } from "fields.slint";
-import { AppMode, GameCard, NoticeKind, ShelfTile } from "types.slint";
+import {
+    AppMode, ArtChoiceMode, ArtTab, GameCard, NoticeKind, PinPrompt, ShelfTile, TransferPhase,
+} from "types.slint";
 import {
     ArtBridge, HiddenPinBridge, LaunchBridge, OnboardingBridge, SettingsBridge, SheetBridge,
 } from "bridges.slint";
@@ -15,8 +17,9 @@ import { SettingsScreen } from "settings.slint";
 import { SheetScreen } from "sheet.slint";
 
 export {
-    AppMode, ArtBridge, GameCard, HiddenPinBridge, LaunchBridge, NoticeKind, OnboardingBridge,
-    OnboardingChoice, SettingsBridge, SheetBridge, ShelfTile,
+    AppMode, ArtBridge, ArtChoiceMode, ArtTab, GameCard, HiddenPinBridge, LaunchBridge,
+    NoticeKind, OnboardingBridge, OnboardingChoice, PinPrompt, SettingsBridge, SheetBridge,
+    ShelfTile, TransferPhase,
 }
 
 // Mona Sans: Regular / Medium / SemiBold for font-weight 400 / 500 / 600.
