@@ -598,3 +598,15 @@ msgstr "Trop d'essais. Réessayez dans {} min."
 msgid "Incorrect PIN"
 msgstr "PIN incorrect"
 
+msgid "Open on"
+msgstr "Ouvrir sur"
+
+msgid "First game"
+msgstr "Premier jeu"
+
+msgid "Last played game"
+msgstr "Dernier joué"
+
+msgid "Last selected"
+msgstr "Dernière sélection"
+

@@ -10,14 +10,14 @@ use arcana::launch::{
     any_steam_game_running, plan_game_with, shutdown_steam, spawn, steam_client_is_running,
     steam_session_poll, steam_session_should_finish, LaunchDefaults, ToolPaths, STEAM_SESSION_POLL,
 };
-use arcana::model::{category_names, AppSettings, GameKind, LibraryFilter};
+use arcana::model::{category_names, filter_chip_index, startup_focus, AppSettings, GameKind};
 use arcana::paths::{self, which};
 use arcana::proton::{compatibility_dirs, list_proton_names, proton_name, system_proton};
 use arcana::runtime::{self, FetchEvent, PrepareStop};
 
 use app_state::{
-    local_clock, note_session, string_model, touch_last_played, AppState, DetailLoader, SteamPicks,
-    VisualsAsync,
+    local_clock, note_session, now_unix, string_model, touch_last_played, AppState, DetailLoader,
+    SteamPicks, VisualsAsync,
 };
 
 mod add_game;
@@ -306,6 +306,8 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
         }
     }
     let categories = category_names(&library.games);
+    let (startup_filter, startup_selected) = startup_focus(&library.games, &settings, now_unix());
+    let startup_chip = filter_chip_index(&startup_filter, &categories);
     let _ = import::sync_autostart(&settings);
     let gamepad = settings.gamepad_navigation;
     let start_hidden = hidden && settings.system_tray;
@@ -323,10 +325,10 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
         attempted_auto: HashSet::new(),
         loading_art: HashSet::new(),
         library,
-        filter: LibraryFilter::All,
+        filter: startup_filter,
         search: String::new(),
         categories,
-        selected: 0,
+        selected: startup_selected,
         visible_ids: Vec::new(),
         live: HashMap::new(),
         steam_client: None,
@@ -363,6 +365,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     let _ = slint::set_xdg_app_id("arcana");
     let (init_bw, init_bh, init_pct) = stage::window_viewport_bucket(&ui);
     loader.set_viewport(init_bw, init_bh, init_pct);
+    ui.set_filter_index(startup_chip);
     ui.set_protons(string_model(&protons));
     ui.set_current_clock(local_clock().into());
     stage::spawn_detail_loader(ui.as_weak(), state.clone(), loader.clone());

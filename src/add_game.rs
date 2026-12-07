@@ -9,7 +9,7 @@ use arcana::paths;
 use arcana::wallpaper::CurrentArtPaths;
 
 use crate::app_state::*;
-use crate::shelf::publish;
+use crate::shelf::{publish, remember_selected_id};
 use crate::stage::{apply_play_accent, invalidate_game_caches, set_hero_smooth, spawn_wallpapers};
 use crate::{GameCard, MainWindow, SteamOption};
 
@@ -601,6 +601,7 @@ pub(crate) fn commit_new_game(
         app.library.games.push(game);
         app.filter = LibraryFilter::All;
         app.selected = app.library.games.len().saturating_sub(1);
+        remember_selected_id(&mut app, &new_id);
         let _ = save_library(&app.library_path, &app.library);
     }
     invalidate_game_caches(&new_id, &[]);

@@ -29,6 +29,7 @@ Running Arcana also adds Arcana itself to the application menu.
 - Play a game. Stop it, and confirm before it actually stops. Cancel a launch while the launch screen is up.
 - See the current session while a game is running, or the last session after it ends, plus the total playtime, the last time you played, the release year, and the genres. For a Steam game, the total is the playtime Steam keeps on this machine. A game that has not been played yet still shows Last session as —.
 - Switch the window to fullscreen. Arcana can open fullscreen. Turn it on in Settings, and it applies the next time Arcana starts.
+- Choose where Arcana opens. In Settings, pick a category and whether the row starts on the first game, the last game you played, or the last tile you chose. This applies the next time Arcana starts.
 - Add a Windows executable and give it a title. Leaving the title empty uses the file name.
 - Launch a Steam game through Steam. When that game closes, Arcana quits the Steam client it opened, once no Steam game is still running. A Steam client you opened yourself stays open. This is on unless you turn it off in Settings.
 - For a game that is not from Steam, choose a Proton build, set launch arguments, and set a command to run before launch.

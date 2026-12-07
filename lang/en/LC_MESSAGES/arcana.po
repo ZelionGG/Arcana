@@ -598,3 +598,15 @@ msgstr "Too many tries. Wait {} min."
 msgid "Incorrect PIN"
 msgstr "Incorrect PIN"
 
+msgid "Open on"
+msgstr "Open on"
+
+msgid "First game"
+msgstr "First game"
+
+msgid "Last played game"
+msgstr "Last played"
+
+msgid "Last selected"
+msgstr "Last selected"
+

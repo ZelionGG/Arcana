@@ -138,6 +138,12 @@ pub struct AppSettings {
     #[serde(default)]
     pub start_fullscreen: bool,
     #[serde(default)]
+    pub startup_game: StartupGame,
+    #[serde(default)]
+    pub startup_category: StartupCategory,
+    #[serde(default)]
+    pub last_selected_id: String,
+    #[serde(default)]
     pub onboarding_done: bool,
     #[serde(default)]
     pub autostart: bool,
@@ -195,6 +201,75 @@ impl HiddenRelock {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupGame {
+    #[default]
+    First,
+    LastPlayed,
+    LastSelected,
+}
+
+impl StartupGame {
+    pub fn as_index(self) -> i32 {
+        match self {
+            Self::First => 0,
+            Self::LastPlayed => 1,
+            Self::LastSelected => 2,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Self {
+        match index {
+            1 => Self::LastPlayed,
+            2 => Self::LastSelected,
+            _ => Self::First,
+        }
+    }
+}
+
+/// Where the shelf opens. A user category is stored by name, never by chip index.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupCategory {
+    #[default]
+    All,
+    Favorites,
+    RecentlyPlayed,
+    Uncategorized,
+    Category(String),
+}
+
+impl StartupCategory {
+    pub fn as_combo_index(&self, categories: &[String]) -> i32 {
+        match self {
+            Self::All => 0,
+            Self::Favorites => 1,
+            Self::RecentlyPlayed => 2,
+            Self::Uncategorized => 3,
+            Self::Category(name) => categories
+                .iter()
+                .position(|known| known == name)
+                .map(|pos| 4 + pos as i32)
+                .unwrap_or(0),
+        }
+    }
+
+    pub fn from_combo_index(index: i32, categories: &[String]) -> Self {
+        match index {
+            1 => Self::Favorites,
+            2 => Self::RecentlyPlayed,
+            3 => Self::Uncategorized,
+            n if n >= 4 => categories
+                .get((n - 4) as usize)
+                .cloned()
+                .map(Self::Category)
+                .unwrap_or(Self::All),
+            _ => Self::All,
+        }
+    }
+}
+
 fn default_preview_volume() -> f32 {
     1.0
 }
@@ -230,6 +305,9 @@ impl Default for AppSettings {
             system_tray: false,
             start_minimized: false,
             start_fullscreen: false,
+            startup_game: StartupGame::First,
+            startup_category: StartupCategory::All,
+            last_selected_id: String::new(),
             onboarding_done: false,
             autostart: false,
             auto_create_shortcuts: false,
@@ -425,6 +503,75 @@ pub fn row_games<'a>(
     } else {
         search_games(games, trimmed)
     }
+}
+
+/// Chip index used by the shelf. Hidden stays at 3, so user categories start at 5.
+pub fn filter_chip_index(filter: &LibraryFilter, categories: &[String]) -> i32 {
+    match filter {
+        LibraryFilter::All => 0,
+        LibraryFilter::Favorites => 1,
+        LibraryFilter::RecentlyPlayed => 2,
+        LibraryFilter::Hidden => 3,
+        LibraryFilter::Uncategorized => 4,
+        LibraryFilter::Category(name) => categories
+            .iter()
+            .position(|known| known == name)
+            .map(|pos| 5 + pos as i32)
+            .unwrap_or(0),
+    }
+}
+
+/// Filter and hero index for a fresh process. An empty category stays open.
+/// A missing category falls back to All, then the hero rule still applies.
+pub fn startup_focus(
+    games: &[Game],
+    settings: &AppSettings,
+    now_unix: u64,
+) -> (LibraryFilter, usize) {
+    let filter = startup_filter(&settings.startup_category, games);
+    let row = row_games(games, &filter, "", now_unix);
+    if row.is_empty() {
+        return (filter, 0);
+    }
+    let index = match settings.startup_game {
+        StartupGame::First => 0,
+        StartupGame::LastPlayed => newest_played_index(&row),
+        StartupGame::LastSelected => row
+            .iter()
+            .position(|game| game.id == settings.last_selected_id)
+            .unwrap_or(0),
+    };
+    (filter, index)
+}
+
+fn startup_filter(category: &StartupCategory, games: &[Game]) -> LibraryFilter {
+    match category {
+        StartupCategory::All => LibraryFilter::All,
+        StartupCategory::Favorites => LibraryFilter::Favorites,
+        StartupCategory::RecentlyPlayed => LibraryFilter::RecentlyPlayed,
+        StartupCategory::Uncategorized => LibraryFilter::Uncategorized,
+        StartupCategory::Category(name) => {
+            if category_names(games).iter().any(|known| known == name) {
+                LibraryFilter::Category(name.clone())
+            } else {
+                LibraryFilter::All
+            }
+        }
+    }
+}
+
+/// Lowest index wins when two stamps are equal, so a stable recent row stays put.
+fn newest_played_index(row: &[&Game]) -> usize {
+    let mut best: Option<(usize, u64)> = None;
+    for (index, game) in row.iter().enumerate() {
+        let Some(stamp) = played_stamp(&game.last_played) else {
+            continue;
+        };
+        if best.is_none_or(|(_, best_stamp)| stamp > best_stamp) {
+            best = Some((index, stamp));
+        }
+    }
+    best.map(|(index, _)| index).unwrap_or(0)
 }
 
 fn played_stamp(raw: &str) -> Option<u64> {
@@ -966,6 +1113,147 @@ mod tests {
         assert_eq!(game_monogram("Bully: Scholarship Edition"), "B");
         assert_eq!(game_monogram("Grand Theft Auto V"), "GTA");
         assert_eq!(game_monogram("   "), "?");
+    }
+
+    fn startup_settings(game: StartupGame, category: StartupCategory, id: &str) -> AppSettings {
+        AppSettings {
+            startup_game: game,
+            startup_category: category,
+            last_selected_id: id.into(),
+            ..AppSettings::default()
+        }
+    }
+
+    #[test]
+    fn missing_startup_fields_keep_the_first_tile_of_all() {
+        let loaded: AppSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(loaded.startup_game, StartupGame::First);
+        assert_eq!(loaded.startup_category, StartupCategory::All);
+        assert!(loaded.last_selected_id.is_empty());
+        let saved = serde_json::to_value(StartupCategory::Category("RPG".into())).unwrap();
+        assert_eq!(saved, serde_json::json!({"category": "RPG"}));
+    }
+
+    #[test]
+    fn startup_opens_on_the_chosen_hero_inside_the_category() {
+        let now = 1_700_000_000;
+        let mut games = vec![
+            sample("first", false, vec![]),
+            sample("tie-a", false, vec!["RPG".into()]),
+            sample("tie-b", false, vec!["RPG".into()]),
+            sample("old", false, vec![]),
+            sample("hidden-new", true, vec![]),
+            sample("never", false, vec![]),
+        ];
+        games[1].favorite = true;
+        games[1].last_played = (now - 60).to_string();
+        games[2].last_played = (now - 60).to_string();
+        games[3].last_played = (now - 40 * 24 * 60 * 60).to_string();
+        games[4].favorite = true;
+        games[4].last_played = (now - 10).to_string();
+
+        let first = startup_settings(StartupGame::First, StartupCategory::All, "");
+        assert_eq!(startup_focus(&games, &first, now), (LibraryFilter::All, 0));
+
+        let played = startup_settings(StartupGame::LastPlayed, StartupCategory::All, "");
+        assert_eq!(
+            startup_focus(&games, &played, now),
+            (LibraryFilter::All, 1),
+            "the earlier tie wins, and a hidden newer game stays out"
+        );
+
+        let old_only = {
+            let mut quiet = games.clone();
+            quiet[1].last_played.clear();
+            quiet[2].last_played.clear();
+            quiet
+        };
+        assert_eq!(
+            startup_focus(&old_only, &played, now),
+            (LibraryFilter::All, 3),
+            "last played ignores the 30 day window"
+        );
+
+        let selected = startup_settings(StartupGame::LastSelected, StartupCategory::All, "never");
+        assert_eq!(
+            startup_focus(&games, &selected, now),
+            (LibraryFilter::All, 4)
+        );
+        let missing = startup_settings(StartupGame::LastSelected, StartupCategory::All, "gone");
+        assert_eq!(
+            startup_focus(&games, &missing, now),
+            (LibraryFilter::All, 0)
+        );
+
+        let favorite = startup_settings(StartupGame::LastPlayed, StartupCategory::Favorites, "");
+        assert_eq!(
+            startup_focus(&games, &favorite, now),
+            (LibraryFilter::Favorites, 0)
+        );
+        let outside =
+            startup_settings(StartupGame::LastSelected, StartupCategory::Favorites, "old");
+        assert_eq!(
+            startup_focus(&games, &outside, now),
+            (LibraryFilter::Favorites, 0)
+        );
+
+        let recent = startup_settings(StartupGame::First, StartupCategory::RecentlyPlayed, "");
+        assert_eq!(
+            startup_focus(&games, &recent, now),
+            (LibraryFilter::RecentlyPlayed, 0)
+        );
+        assert_eq!(
+            row_games(&games, &LibraryFilter::RecentlyPlayed, "", now)[0].id,
+            "tie-a"
+        );
+
+        let rpg = startup_settings(
+            StartupGame::LastSelected,
+            StartupCategory::Category("RPG".into()),
+            "tie-b",
+        );
+        assert_eq!(
+            startup_focus(&games, &rpg, now),
+            (LibraryFilter::Category("RPG".into()), 1)
+        );
+
+        let empty = startup_settings(
+            StartupGame::LastSelected,
+            StartupCategory::Category("Missing".into()),
+            "old",
+        );
+        let no_favorites = vec![sample("only", false, vec![])];
+        assert_eq!(
+            startup_focus(
+                &no_favorites,
+                &startup_settings(StartupGame::LastPlayed, StartupCategory::Favorites, "only"),
+                now,
+            ),
+            (LibraryFilter::Favorites, 0)
+        );
+        assert_eq!(
+            startup_focus(&games, &empty, now),
+            (LibraryFilter::All, 3),
+            "a deleted category falls back to All, then the hero rule"
+        );
+
+        let names = category_names(&games);
+        assert_eq!(
+            filter_chip_index(&LibraryFilter::Category("RPG".into()), &names),
+            5
+        );
+        assert_eq!(
+            StartupCategory::Category("RPG".into()).as_combo_index(&names),
+            4
+        );
+        assert_eq!(
+            StartupCategory::from_combo_index(4, &names),
+            StartupCategory::Category("RPG".into())
+        );
+        assert_eq!(
+            StartupCategory::Category("Gone".into()).as_combo_index(&names),
+            0
+        );
     }
 
     fn sample(id: &str, hidden: bool, categories: Vec<String>) -> Game {

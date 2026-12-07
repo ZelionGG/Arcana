@@ -41,6 +41,14 @@ export component SettingsScreen inherits Rectangle {
     in-out property <bool> set-mangohud;
     in-out property <bool> set-minimized;
     in-out property <bool> set-start-fullscreen;
+    in property <[string]> startup-game-names: [
+        @tr("First game"),
+        @tr("Last played game"),
+        @tr("Last selected"),
+    ];
+    in property <[string]> startup-category-names;
+    in-out property <int> set-startup-game;
+    in-out property <int> set-startup-category;
     in-out property <string> set-prefix;
     in property <string> set-prefix-hint;
     in-out property <int> set-proton-index;
@@ -192,6 +200,20 @@ export component SettingsScreen inherits Rectangle {
                                 ToggleRow { label: @tr("System tray"); checked <=> root.set-tray; }
                                 if root.set-tray: ToggleRow { label: @tr("Start minimized"); checked <=> root.set-minimized; }
                                 ToggleRow { label: @tr("Start in fullscreen"); checked <=> root.set-start-fullscreen; }
+                                FieldBlock {
+                                    label: @tr("Open on");
+                                    ComboBox {
+                                        model: root.startup-game-names;
+                                        current-index <=> root.set-startup-game;
+                                    }
+                                }
+                                FieldBlock {
+                                    label: @tr("Category");
+                                    ComboBox {
+                                        model: root.startup-category-names;
+                                        current-index <=> root.set-startup-category;
+                                    }
+                                }
                                 if root.set-tray && root.set-minimized: Text {
                                     text: @tr("When Arcana also starts minimized, it stays hidden. Fullscreen applies the first time the window is shown.");
                                     color: root.muted;

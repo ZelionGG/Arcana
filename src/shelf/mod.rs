@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use arcana::hidden_pin;
-use arcana::import::save_library;
+use arcana::import::{save_library, save_settings};
 use arcana::model::{category_names, game_monogram, row_games, Game, HiddenRelock, LibraryFilter};
 
 use crate::app_state::*;
@@ -131,6 +131,14 @@ pub(crate) enum SelectGap {
     /// The selected game itself left the row. Keep the index so the next game
     /// takes the hole, or the previous one when it was last.
     Neighbor,
+}
+
+pub(crate) fn remember_selected_id(app: &mut AppState, id: &str) {
+    if id.is_empty() || app.settings.last_selected_id == id {
+        return;
+    }
+    app.settings.last_selected_id = id.to_string();
+    let _ = save_settings(&app.settings_path, &app.settings);
 }
 
 pub(crate) fn publish(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
@@ -590,6 +598,9 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
         }
         state.selected = next;
         state.confirm_stop_for = None;
+        if let Some(id) = state.visible_ids.get(next).cloned() {
+            remember_selected_id(&mut state, &id);
+        }
         let selected = state.selected as i32;
         drop(state);
         if let Some(ui) = ui_weak.upgrade() {

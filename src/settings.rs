@@ -5,7 +5,7 @@ use slint::ComponentHandle;
 use arcana::hidden_pin;
 use arcana::import;
 use arcana::launch::{plan_game_with, plan_tool_with, spawn, PrefixTool};
-use arcana::model::{AppSettings, GameKind, HiddenRelock};
+use arcana::model::{AppSettings, GameKind, HiddenRelock, StartupCategory, StartupGame};
 use arcana::paths;
 
 use crate::app_state::*;
@@ -65,6 +65,10 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.set_set_tray(settings.system_tray);
     ui.set_set_minimized(settings.start_minimized);
     ui.set_set_start_fullscreen(settings.start_fullscreen);
+    let categories = state.lock().expect("library").categories.clone();
+    ui.set_set_startup_game(settings.startup_game.as_index());
+    ui.set_startup_category_names(string_model(&startup_category_names(ui, &categories)));
+    ui.set_set_startup_category(settings.startup_category.as_combo_index(&categories));
     ui.set_set_autostart(settings.autostart);
     ui.set_set_shortcuts(settings.auto_create_shortcuts);
     ui.set_set_hidden_lock(!settings.hidden_pin.is_empty());
@@ -74,6 +78,15 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
     ui.set_proton_open(false);
     ui.set_mode(MODE_SETTINGS);
     ui.set_notice(0);
+}
+
+fn startup_category_names(ui: &MainWindow, categories: &[String]) -> Vec<String> {
+    let mut names = Vec::with_capacity(4 + categories.len());
+    for index in 0..4 {
+        names.push(ui.invoke_startup_category_label(index).to_string());
+    }
+    names.extend(categories.iter().cloned());
+    names
 }
 
 fn draft_settings(window: &MainWindow, state: &Arc<Mutex<AppState>>) -> AppSettings {
@@ -92,6 +105,7 @@ fn draft_settings(window: &MainWindow, state: &Arc<Mutex<AppState>>) -> AppSetti
         _ => "",
     };
     let app = state.lock().expect("library");
+    let categories = app.categories.clone();
     AppSettings {
         steamgriddb_api_key: window.get_edit_sgdb_key().trim().to_string(),
         steamgriddb_nsfw: window.get_edit_sgdb_nsfw(),
@@ -117,6 +131,12 @@ fn draft_settings(window: &MainWindow, state: &Arc<Mutex<AppState>>) -> AppSetti
         system_tray: window.get_set_tray(),
         start_minimized: window.get_set_minimized() && window.get_set_tray(),
         start_fullscreen: window.get_set_start_fullscreen(),
+        startup_game: StartupGame::from_index(window.get_set_startup_game()),
+        startup_category: StartupCategory::from_combo_index(
+            window.get_set_startup_category(),
+            &categories,
+        ),
+        last_selected_id: app.settings.last_selected_id.clone(),
         onboarding_done: app.settings.onboarding_done,
         autostart: window.get_set_autostart(),
         auto_create_shortcuts: window.get_set_shortcuts(),

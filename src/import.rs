@@ -929,6 +929,9 @@ mod tests {
         );
         assert_eq!(legacy.default_proton, crate::DEFAULT_PROTON);
         assert!(!legacy.wayland_driver);
+        assert_eq!(legacy.startup_game, crate::model::StartupGame::First);
+        assert_eq!(legacy.startup_category, crate::model::StartupCategory::All);
+        assert!(legacy.last_selected_id.is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 
