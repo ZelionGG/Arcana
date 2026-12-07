@@ -2311,7 +2311,11 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 min-width: 64px;
                 spacing: 4px;
-                Text { text: @tr("Session"); color: root.muted; font-size: 12px; }
+                Text {
+                    text: root.current-running ? @tr("Session") : @tr("Last session");
+                    color: root.muted;
+                    font-size: 12px;
+                }
                 Text { text: root.current-session; color: root.ink; font-size: 15px; font-weight: 500; }
             }
             if root.current-release-year != "": Rectangle {

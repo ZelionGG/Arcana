@@ -25,6 +25,9 @@ msgstr "Ajoute un exécutable Windows pour commencer la rangée"
 msgid "Session"
 msgstr "Session"
 
+msgid "Last session"
+msgstr "Dernière session"
+
 msgid "Total"
 msgstr "Total"
 
