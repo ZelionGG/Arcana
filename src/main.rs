@@ -336,6 +336,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
         tools: discover_tools(),
         fullscreen: false,
         fullscreen_pending: start_fullscreen,
+        hide_on_launch: false,
         lang,
         loader: loader.clone(),
         vis_async,
@@ -385,12 +386,12 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     play::spawn_gamepad(ui.as_weak(), state.clone());
     stage::spawn_wallpapers(ui.as_weak(), state.clone());
     tray::apply(&ui, &state);
-    if start_hidden {
-        let _ = ui.window().hide();
-    } else {
+    if !start_hidden {
+        ui.show().map_err(|error| error.to_string())?;
         play::consume_start_fullscreen(&ui, &state);
     }
-    ui.run().map_err(|error| error.to_string())?;
+    slint::run_event_loop_until_quit().map_err(|error| error.to_string())?;
+    ui.hide().map_err(|error| error.to_string())?;
     drop(timer);
     Ok(())
 }

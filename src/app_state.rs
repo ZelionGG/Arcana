@@ -303,6 +303,9 @@ pub(crate) struct AppState {
     /// The startup fullscreen setting still has to be applied the first time
     /// the window is shown. F11 owns the session after that.
     pub(crate) fullscreen_pending: bool,
+    /// Hidden for `auto_close_on_launch`. Show during the session clears it so
+    /// the window does not come back, and so a no-tray quit does not fire.
+    pub(crate) hide_on_launch: bool,
     pub(crate) lang: &'static str,
     pub(crate) loader: Arc<DetailLoader>,
     pub(crate) vis_async: Arc<VisualsAsync>,

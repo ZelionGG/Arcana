@@ -22,6 +22,7 @@ pub(crate) fn apply(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             }
             slint::CloseRequestResponse::KeepWindowShown
         } else {
+            let _ = slint::quit_event_loop();
             slint::CloseRequestResponse::HideWindow
         }
     });
@@ -87,8 +88,7 @@ impl ksni::Tray for ArcanaTray {
                     let state = tray.state.clone();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = ui.upgrade() {
-                            crate::play::consume_start_fullscreen(&ui, &state);
-                            let _ = ui.window().show();
+                            crate::play::reveal_window(&ui, &state);
                         }
                     });
                 }),

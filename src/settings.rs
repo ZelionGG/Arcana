@@ -267,6 +267,9 @@ fn commit_settings(
     crate::play::set_gamepad(next.gamepad_navigation);
     let _ = import::sync_autostart(&next);
     crate::tray::apply(window, state);
+    if !next.system_tray && !window.window().is_visible() {
+        crate::play::reveal_window(window, state);
+    }
     window.set_has_sgdb_key(has_key);
     let locked = !next.hidden_pin.is_empty();
     window.set_hidden_pin_set(locked);

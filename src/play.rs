@@ -465,13 +465,13 @@ fn begin_launch(
                     );
                 }
                 app.launching = Some(overlay.clone());
+                if app.settings.auto_close_on_launch {
+                    app.hide_on_launch = true;
+                }
                 let _ = save_library(&app.library_path, &app.library);
             }
             window.set_launching_title(game.title.clone().into());
             window.set_mode(MODE_LAUNCHING);
-            if state.lock().expect("library").settings.auto_close_on_launch {
-                let _ = window.window().hide();
-            }
             {
                 let app = state.lock().expect("library");
                 refresh_card_running(&window, &app, &id);
@@ -631,9 +631,12 @@ fn spawn_launch_watcher(
                 if window.get_mode() == MODE_LAUNCHING {
                     window.set_mode(MODE_SHELF);
                 }
-                let app = state_handle.lock().expect("library");
-                refresh_card_running(&window, &app, &ov_id);
-                let _ = sync_detail_meta(&window, &app);
+                {
+                    let app = state_handle.lock().expect("library");
+                    refresh_card_running(&window, &app, &ov_id);
+                    let _ = sync_detail_meta(&window, &app);
+                }
+                hide_after_launch_overlay(&window, &state_handle, &ov_id);
             }
         });
         if close_without_focus {
@@ -730,14 +733,7 @@ fn finish_session(id: String, ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppS
                 }
                 let _ = save_library(&app.library_path, &app.library);
             }
-            let shutdown = owned_steam_shutdown(&mut app);
-            let quit_after = app.settings.auto_close_on_launch
-                && !app.settings.system_tray
-                && app.live.is_empty();
-            if quit_after {
-                let _ = slint::quit_event_loop();
-            }
-            shutdown
+            owned_steam_shutdown(&mut app)
         };
         if let Some(steam) = steam_shutdown {
             shutdown_steam(&steam);
@@ -747,9 +743,30 @@ fn finish_session(id: String, ui: slint::Weak<MainWindow>, state: Arc<Mutex<AppS
             if close_launch_screen && window.get_mode() == MODE_LAUNCHING {
                 window.set_mode(MODE_SHELF);
             }
-            let app = state.lock().expect("library");
-            refresh_card_running(&window, &app, &id);
-            let _ = sync_detail_meta(&window, &app);
+            {
+                let app = state.lock().expect("library");
+                refresh_card_running(&window, &app, &id);
+                let _ = sync_detail_meta(&window, &app);
+            }
+            let action = {
+                let app = state.lock().expect("library");
+                if !app.live.is_empty() {
+                    AfterHide::Nothing
+                } else {
+                    after_hide_on_launch(
+                        app.hide_on_launch,
+                        app.settings.system_tray,
+                        window.window().is_visible(),
+                    )
+                }
+            };
+            match action {
+                AfterHide::Reveal => reveal_window(&window, &state),
+                AfterHide::Quit => {
+                    let _ = slint::quit_event_loop();
+                }
+                AfterHide::Nothing => {}
+            }
         }
     });
 }
@@ -769,6 +786,42 @@ fn owned_steam_shutdown(app: &mut AppState) -> Option<std::path::PathBuf> {
     }
     app.steam_client = None;
     Some(app.tools.steam.clone())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AfterHide {
+    Reveal,
+    Quit,
+    Nothing,
+}
+
+fn after_hide_on_launch(hide_on_launch: bool, tray: bool, visible: bool) -> AfterHide {
+    if !hide_on_launch || visible {
+        AfterHide::Nothing
+    } else if tray {
+        AfterHide::Reveal
+    } else {
+        AfterHide::Quit
+    }
+}
+
+fn hide_after_launch_overlay(window: &MainWindow, state: &Arc<Mutex<AppState>>, id: &str) {
+    let hide = {
+        let app = state.lock().expect("library");
+        app.hide_on_launch && app.live.contains_key(id)
+    };
+    if hide {
+        let _ = window.window().hide();
+    }
+}
+
+pub(crate) fn reveal_window(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
+    state.lock().expect("library").hide_on_launch = false;
+    let _ = ui.window().show();
+    consume_start_fullscreen(ui, state);
+    if state.lock().expect("library").fullscreen {
+        ui.window().set_fullscreen(true);
+    }
 }
 
 pub(crate) fn consume_start_fullscreen(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
@@ -815,4 +868,34 @@ pub(crate) fn attach(ui: &MainWindow, state: &Arc<Mutex<AppState>>) {
             ui.window().set_fullscreen(enabled);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{after_hide_on_launch, AfterHide};
+
+    #[test]
+    fn after_hide_on_launch_reveals_when_tray_and_still_hidden() {
+        assert_eq!(after_hide_on_launch(true, true, false), AfterHide::Reveal);
+    }
+
+    #[test]
+    fn after_hide_on_launch_quits_when_hidden_without_tray() {
+        assert_eq!(after_hide_on_launch(true, false, false), AfterHide::Quit);
+    }
+
+    #[test]
+    fn after_hide_on_launch_does_nothing_when_already_shown() {
+        assert_eq!(after_hide_on_launch(true, true, true), AfterHide::Nothing);
+        assert_eq!(after_hide_on_launch(true, false, true), AfterHide::Nothing);
+    }
+
+    #[test]
+    fn after_hide_on_launch_does_nothing_when_flag_was_cleared() {
+        assert_eq!(after_hide_on_launch(false, true, false), AfterHide::Nothing);
+        assert_eq!(
+            after_hide_on_launch(false, false, false),
+            AfterHide::Nothing
+        );
+    }
 }
