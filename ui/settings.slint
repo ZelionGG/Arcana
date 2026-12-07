@@ -66,9 +66,12 @@ export component SettingsScreen inherits Rectangle {
                             // Fluent overlays a 14px bar; keep 56px clear so it sits beside the cards.
                             width: settings-frame.width - 56px;
                             spacing: 16px;
+                            cross-axis-alignment: start;
                         VerticalLayout {
                             spacing: 16px;
+                            alignment: start;
                             horizontal-stretch: 1;
+                            width: (parent.width - 16px) / 2;
                         SettingsCard {
                             title: @tr("Prefixes and Proton");
                             FieldBlock {
@@ -193,7 +196,9 @@ export component SettingsScreen inherits Rectangle {
                         }
                         VerticalLayout {
                             spacing: 16px;
+                            alignment: start;
                             horizontal-stretch: 1;
+                            width: (parent.width - 16px) / 2;
                         SettingsCard {
                             title: @tr("Launch and GPU");
                             VerticalLayout {

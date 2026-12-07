@@ -1,37 +1,11 @@
 import { Icon, IconDisplay } from "@lucide";
-import { LineEdit } from "../fields.slint";
+import { CheckBoxMark, LineEdit } from "../fields.slint";
 
 export struct OnboardingChoice {
     title: string,
     detail: string,
     checked: bool,
     source-index: int,
-}
-
-export component CheckBoxMark inherits Rectangle {
-    in property <bool> checked;
-    width: 18px;
-    height: 18px;
-    border-radius: 5px;
-    border-width: 1.5px;
-    border-color: root.checked ? #efe9de : #ffffff36;
-    background: root.checked ? #efe9de : #00000000;
-    animate background, border-color { duration: 120ms; }
-
-    if root.checked: Path {
-        x: 3px;
-        y: 3px;
-        width: 12px;
-        height: 12px;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        fill: #00000000;
-        stroke: #19191b;
-        stroke-width: 3.2px;
-        stroke-line-cap: round;
-        stroke-line-join: round;
-        commands: "M4 12 L10 18 L20 6";
-    }
 }
 
 export component ListSearch inherits FocusScope {

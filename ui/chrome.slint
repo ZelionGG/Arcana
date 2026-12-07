@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Switch } from "fields.slint";
+import { CheckBoxMark } from "fields.slint";
 
 export struct ArtItem {
     key: string,
@@ -654,6 +654,9 @@ export component ToggleRow inherits Rectangle {
     min-height: 40px;
     horizontal-stretch: 1;
     vertical-stretch: 0;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked <=> root.checked;
 
     TouchArea {
         width: 100%;
@@ -666,7 +669,7 @@ export component ToggleRow inherits Rectangle {
             spacing: 8px;
             alignment: start;
             cross-axis-alignment: center;
-            Switch { checked <=> root.checked; }
+            CheckBoxMark { checked: root.checked; }
             Text {
                 text: root.label;
                 color: #cfc8bc;

@@ -46,6 +46,7 @@ export component LineEdit inherits Rectangle {
 
     min-width: 32px;
     min-height: 40px;
+    preferred-width: 0px;
     horizontal-stretch: 1;
     vertical-stretch: 0;
     forward-focus: input;
@@ -264,6 +265,32 @@ export component TextArea inherits Rectangle {
                 edited => { root.edited(self.text); }
             }
         }
+    }
+}
+
+export component CheckBoxMark inherits Rectangle {
+    in property <bool> checked;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border-width: 1.5px;
+    border-color: root.checked ? #efe9de : #ffffff36;
+    background: root.checked ? #efe9de : #00000000;
+    animate background, border-color { duration: 120ms; }
+
+    if root.checked: Path {
+        x: 3px;
+        y: 3px;
+        width: 12px;
+        height: 12px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: #00000000;
+        stroke: #19191b;
+        stroke-width: 3.2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: "M4 12 L10 18 L20 6";
     }
 }
 
