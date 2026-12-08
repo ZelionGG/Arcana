@@ -581,7 +581,10 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
             wait_until(Duration::from_secs(2), || steam_game_is_running("12200")),
             "the game process was not visible"
         );
-        assert!(steam_game_is_running("122001"));
+        assert!(
+            wait_until(Duration::from_secs(2), || steam_game_is_running("122001")),
+            "the other game process was not visible"
+        );
         assert!(!steam_game_is_running("1220"));
     }
 
