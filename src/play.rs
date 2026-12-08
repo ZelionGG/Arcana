@@ -113,7 +113,7 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &AppState) {
         game
     };
     if game.is_locked() {
-        window.set_notice(NoticeKind::Missing);
+        set_notice(&window, NoticeKind::Missing, None);
         publish(&window, state);
         return;
     }
@@ -133,7 +133,7 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &AppState) {
             let plan = match plan_game_with(&game, None, &tools, &defaults) {
                 Ok(plan) => plan,
                 Err(_) => {
-                    window.set_notice(NoticeKind::Start);
+                    set_notice(&window, NoticeKind::Start, None);
                     return;
                 }
             };
@@ -167,7 +167,7 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &AppState) {
                     Ok(plan) => plan,
                     Err(_) => {
                         window.set_mode(outcome.previous_mode);
-                        window.set_notice(NoticeKind::Start);
+                        set_notice(&window, NoticeKind::Start, None);
                         return;
                     }
                 };
@@ -200,7 +200,7 @@ fn begin_launch(
     let is_steam = game.kind == GameKind::Steam;
     match spawn(&plan) {
         Ok(mut spawned) => {
-            window.set_notice(NoticeKind::None);
+            set_notice(window, NoticeKind::None, None);
             let shown_at = Instant::now();
             let overlay = LaunchOverlay {
                 id: id.clone(),
@@ -208,6 +208,7 @@ fn begin_launch(
                 shown_at,
                 prefix: game.prefix.clone(),
                 exe_path: game.path.clone(),
+                log_path: plan.log_path.clone(),
             };
             let hide_on_launch = {
                 let mut app = state.shared();
@@ -264,7 +265,7 @@ fn begin_launch(
                 });
             }
         }
-        Err(_) => window.set_notice(NoticeKind::Start),
+        Err(_) => set_notice(window, NoticeKind::Start, plan.log_path.as_deref()),
     }
 }
 
@@ -444,6 +445,14 @@ fn watch_steam_game(
     });
 }
 
+fn session_failed_to_start(
+    overlay: Option<&LaunchOverlay>,
+    cancelled: bool,
+    exe_running: bool,
+) -> bool {
+    matches!(overlay, Some(cur) if !cur.is_steam) && !cancelled && !exe_running
+}
+
 fn finish_session(id: String, ui: slint::Weak<MainWindow>, shared: Arc<Mutex<SharedState>>) {
     let _ = slint::invoke_from_event_loop(move || {
         with_app_state(&shared, |state| {
@@ -462,36 +471,56 @@ fn finish_session(id: String, ui: slint::Weak<MainWindow>, shared: Arc<Mutex<Sha
                     ui_st.confirm_stop_for = None;
                 }
             }
-            let steam_shutdown = {
+            let (steam_shutdown, failed_start, start_log) = {
                 let mut app = state.shared();
-                if app
+                let overlay = if app
                     .launching
                     .as_ref()
                     .map(|cur| cur.id == id)
                     .unwrap_or(false)
                 {
-                    app.launching = None;
                     close_launch_screen = true;
-                }
+                    app.launching.take()
+                } else {
+                    None
+                };
                 let Some(session) = app.live.remove(&id) else {
                     return;
                 };
-                if !session.cancelled {
+                let exe_running = overlay
+                    .as_ref()
+                    .map(|cur| is_umu_exe_running(&cur.prefix, &cur.exe_path))
+                    .unwrap_or(false);
+                let log_path = overlay.as_ref().and_then(|cur| cur.log_path.clone());
+                let failed_start =
+                    session_failed_to_start(overlay.as_ref(), session.cancelled, exe_running);
+                if failed_start {
+                    if let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) {
+                        game.last_played = session.prev_last_played;
+                    }
+                    save_library_noticing(&window, &app.library_path, &app.library);
+                } else if !session.cancelled {
                     let elapsed = session.started.elapsed().as_secs();
                     if let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) {
                         note_session(game, elapsed);
                     }
                     save_library_noticing(&window, &app.library_path, &app.library);
                 }
-                owned_steam_shutdown(&mut app)
+                (owned_steam_shutdown(&mut app), failed_start, log_path)
             };
             if let Some(steam) = steam_shutdown {
                 shutdown_steam(&steam);
             }
             {
                 window.set_confirm_stop(false);
+                if failed_start {
+                    state.ui_mut().hide_on_launch = false;
+                }
                 if close_launch_screen && window.get_mode() == AppMode::Launching {
                     window.set_mode(AppMode::Shelf);
+                }
+                if failed_start {
+                    set_notice(&window, NoticeKind::Start, start_log.as_deref());
                 }
                 refresh_card_running(&window, state, &id);
                 let _ = sync_detail_meta(&window, state);
@@ -600,6 +629,8 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     let ui_weak = ui.as_weak();
     ui.on_play(move || play_selected(&ui_weak, &ui_state));
 
+    ui.on_open_notice_log(|path| open_attached_notice_log(path.as_str()));
+
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.global::<LaunchBridge>()
@@ -624,7 +655,50 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
 
 #[cfg(test)]
 mod tests {
-    use super::{after_hide_on_launch, AfterHide};
+    use std::time::Instant;
+
+    use super::{after_hide_on_launch, session_failed_to_start, AfterHide};
+    use crate::app_state::LaunchOverlay;
+
+    fn overlay(is_steam: bool) -> LaunchOverlay {
+        LaunchOverlay {
+            id: "example".into(),
+            is_steam,
+            shown_at: Instant::now(),
+            prefix: String::new(),
+            exe_path: String::new(),
+            log_path: None,
+        }
+    }
+
+    #[test]
+    fn session_failed_to_start_when_overlay_is_still_up() {
+        let overlay = overlay(false);
+        assert!(session_failed_to_start(Some(&overlay), false, false));
+    }
+
+    #[test]
+    fn session_failed_to_start_skips_steam() {
+        let overlay = overlay(true);
+        assert!(!session_failed_to_start(Some(&overlay), false, false));
+    }
+
+    #[test]
+    fn session_failed_to_start_skips_cancel() {
+        let overlay = overlay(false);
+        assert!(!session_failed_to_start(Some(&overlay), true, false));
+    }
+
+    #[test]
+    fn session_failed_to_start_skips_when_exe_still_runs() {
+        let overlay = overlay(false);
+        assert!(!session_failed_to_start(Some(&overlay), false, true));
+    }
+
+    #[test]
+    fn session_failed_to_start_skips_without_overlay() {
+        assert!(!session_failed_to_start(None, false, false));
+    }
 
     #[test]
     fn after_hide_on_launch_reveals_when_tray_and_still_hidden() {

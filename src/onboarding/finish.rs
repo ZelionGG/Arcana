@@ -11,8 +11,8 @@ use arcana::steam_library::InstalledGame;
 use arcana::wallpaper::{extract_icon_accent, load_cover_thumb_rgba_scaled};
 
 use crate::app_state::{
-    now_unix, save_library_noticing, save_settings_noticing, string_model, with_app_state,
-    AppState, SendPixelBuf,
+    now_unix, save_library_noticing, save_settings_noticing, set_notice, string_model,
+    with_app_state, AppState, SendPixelBuf,
 };
 use crate::stage::{cover_edge_for_scale, window_viewport_bucket};
 use crate::stage_cache::{
@@ -289,7 +289,7 @@ pub(super) fn finish(ui: &MainWindow, state: &AppState) {
             };
             with_app_state(&shared, |state| {
                 if !saved_ok {
-                    window.set_notice(NoticeKind::Save);
+                    set_notice(&window, NoticeKind::Save, None);
                 }
                 for (path, buf, accent) in decoded_covers {
                     remember_cover(path, buf.into_image(), accent);

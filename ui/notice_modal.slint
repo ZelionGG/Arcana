@@ -1,0 +1,88 @@
+import { DialogButton } from "chrome.slint";
+import { NoticeKind } from "types.slint";
+import { NoticeLabel } from "notice.slint";
+
+export component NoticeModal inherits Rectangle {
+    in property <NoticeKind> notice;
+    in property <string> log-path: "";
+    callback close();
+    callback open-logs();
+
+    property <bool> error: root.notice != NoticeKind.none && root.notice != NoticeKind.shortcut;
+
+    width: 100%;
+    height: 100%;
+    visible: root.error;
+    background: #000000b3;
+
+    if root.error: Rectangle {
+        width: 100%;
+        height: 100%;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            clicked => { root.close(); }
+        }
+
+        Rectangle {
+            x: round((parent.width - self.width) / 2px) * 1px;
+            y: round((parent.height - self.height) / 2px) * 1px;
+            width: min(360px, parent.width - 48px);
+            height: card.preferred-height;
+            background: #19191b;
+            border-radius: 16px;
+            border-width: 1px;
+            border-color: #ffffff1f;
+            drop-shadow-blur: 28px;
+            drop-shadow-color: #00000088;
+            drop-shadow-offset-y: 8px;
+
+            TouchArea {
+                width: 100%;
+                height: 100%;
+            }
+
+            card := VerticalLayout {
+                padding: 26px;
+                spacing: 18px;
+
+                NoticeLabel {
+                    notice: root.notice;
+                    color: #c43838;
+                    font-size: 16px;
+                    font-weight: 500;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: stretch;
+
+                    if root.log-path != "": TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-logs(); }
+                        Text {
+                            text: @tr("Open logs");
+                            color: parent.has-hover ? #f7f4ee : #cfc8bc;
+                            font-size: 14px;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+
+                    DialogButton {
+                        label: @tr("Close");
+                        primary: true;
+                        clicked => { root.close(); }
+                    }
+                }
+            }
+        }
+    }
+}

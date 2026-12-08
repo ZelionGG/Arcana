@@ -276,8 +276,17 @@ fn typed_title_wins_and_an_empty_title_uses_the_source_name() {
     assert_eq!(steam.title, "570");
     let named = new_steam_game("Dota 2", "570", &ids);
     assert_eq!(named.title, "Dota 2");
-    let linux = new_linux_game(" ", Path::new("/opt/celeste"), "", &ids);
+    let linux = new_linux_game(" ", Path::new("/opt/celeste"), "", "", &ids);
     assert_eq!(linux.title, "celeste");
+    let linux_args = new_linux_game(
+        "Example",
+        Path::new("/opt/game-launcher"),
+        "disable-runtime",
+        " play ",
+        &ids,
+    );
+    assert_eq!(linux_args.game_arguments, "play");
+    assert_eq!(linux_args.runtime, "disable-runtime");
     let client = new_client_game(
         "Battle.net",
         "  ",

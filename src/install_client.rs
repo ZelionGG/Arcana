@@ -237,7 +237,7 @@ pub(crate) fn confirm_client(ui: &slint::Weak<MainWindow>, state: &AppState, sou
     let (prefix, proton_name, refresh) = {
         let app = state.shared();
         if arcana::stores::client_taken(&app.library.games, client) {
-            window.set_notice(NoticeKind::Duplicate);
+            set_notice(&window, NoticeKind::Duplicate, None);
             return;
         }
         let id =
@@ -268,7 +268,7 @@ pub(crate) fn confirm_client(ui: &slint::Weak<MainWindow>, state: &AppState, sou
     } else {
         ""
     };
-    window.set_notice(NoticeKind::None);
+    set_notice(&window, NoticeKind::None, None);
     let launch = window.global::<LaunchBridge>();
     launch.set_launch_install(true);
     launch.set_launch_note(note.into());
@@ -325,7 +325,7 @@ pub(crate) fn confirm_client(ui: &slint::Weak<MainWindow>, state: &AppState, sou
                         ClientError::Prefix => NoticeKind::Prefix,
                         ClientError::Cancelled => NoticeKind::None,
                     };
-                    window.set_notice(notice);
+                    set_notice(&window, notice, None);
                     window.set_mode(previous_mode);
                 }
             }

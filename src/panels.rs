@@ -49,6 +49,8 @@ fn open_options(ui: &MainWindow, state: &AppState) {
     ui.global::<SheetBridge>()
         .set_edit_arguments(game.launch_arguments.clone().into());
     ui.global::<SheetBridge>()
+        .set_edit_game_arguments(game.game_arguments.clone().into());
+    ui.global::<SheetBridge>()
         .set_edit_prelaunch(game.pre_launch.clone().into());
     ui.global::<SheetBridge>()
         .set_edit_category(game.categories.join(", ").into());
@@ -56,7 +58,7 @@ fn open_options(ui: &MainWindow, state: &AppState) {
     ui.global::<SheetBridge>().set_delete_ask(false);
     ui.global::<SheetBridge>().set_delete_prefix(false);
     ui.set_mode(AppMode::Options);
-    ui.set_notice(NoticeKind::None);
+    set_notice(ui, NoticeKind::None, None);
 }
 
 fn save_options(ui: &slint::Weak<MainWindow>, state: &AppState) {
@@ -117,6 +119,10 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &AppState) {
                 .global::<SheetBridge>()
                 .get_edit_arguments()
                 .to_string();
+            game.game_arguments = window
+                .global::<SheetBridge>()
+                .get_edit_game_arguments()
+                .to_string();
             game.pre_launch = window
                 .global::<SheetBridge>()
                 .get_edit_prelaunch()
@@ -147,14 +153,14 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &AppState) {
     };
     let (keep_open, running_notice, shortcut_failed) = decision;
     if shortcut_failed {
-        window.set_notice(NoticeKind::ShortcutFail);
+        set_notice(&window, NoticeKind::ShortcutFail, None);
     }
     if keep_open {
         publish(&window, state);
         return;
     }
     if running_notice && !shortcut_failed {
-        window.set_notice(NoticeKind::Paths);
+        set_notice(&window, NoticeKind::Paths, None);
     }
     window.set_mode(AppMode::Shelf);
     publish(&window, state);
@@ -258,7 +264,7 @@ fn request_remove(ui: &slint::Weak<MainWindow>, state: &AppState) {
     };
     let app = state.shared();
     if app.live.contains_key(&id) {
-        window.set_notice(NoticeKind::Running);
+        set_notice(&window, NoticeKind::Running, None);
         return;
     }
     let Some(game) = app.library.games.iter().find(|game| game.id == id) else {
@@ -268,7 +274,7 @@ fn request_remove(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let shared = has_prefix && import::prefix_shared(&app.library.games, &game.prefix, &game.id);
     let path = game.prefix.clone();
     drop(app);
-    window.set_notice(NoticeKind::None);
+    set_notice(&window, NoticeKind::None, None);
     window.global::<SheetBridge>().set_delete_prefix(false);
     window
         .global::<SheetBridge>()
@@ -292,7 +298,7 @@ fn confirm_remove(ui: &slint::Weak<MainWindow>, state: &AppState, drop_prefix: b
     let removed = {
         let mut app = state.shared();
         if app.live.contains_key(&id) {
-            window.set_notice(NoticeKind::Running);
+            set_notice(&window, NoticeKind::Running, None);
             return;
         }
         let Some(index) = app.library.games.iter().position(|game| game.id == id) else {
@@ -316,7 +322,7 @@ fn confirm_remove(ui: &slint::Weak<MainWindow>, state: &AppState, drop_prefix: b
     window.set_mode(AppMode::Shelf);
     publish(&window, state);
     if !cleared {
-        window.set_notice(NoticeKind::PrefixLeft);
+        set_notice(&window, NoticeKind::PrefixLeft, None);
     }
 }
 
@@ -335,14 +341,14 @@ fn create_shortcut(ui: &slint::Weak<MainWindow>, state: &AppState) {
         game
     };
     let Ok(executable) = std::env::current_exe() else {
-        window.set_notice(NoticeKind::ShortcutFail);
+        set_notice(&window, NoticeKind::ShortcutFail, None);
         return;
     };
     match import::write_shortcut(&game, &paths::applications_dir(), &executable) {
-        Ok(_) => window.set_notice(NoticeKind::Shortcut),
+        Ok(_) => set_notice(&window, NoticeKind::Shortcut, None),
         Err(error) => {
             eprintln!("{error}");
-            window.set_notice(NoticeKind::ShortcutFail);
+            set_notice(&window, NoticeKind::ShortcutFail, None);
         }
     }
 }
@@ -399,12 +405,12 @@ fn run_tool(ui: &slint::Weak<MainWindow>, state: &AppState, tool: PrefixTool) {
             let plan = plan_tool_with(&game, &ready.proton, &tools, tool, &defaults);
             match spawn(&plan) {
                 Ok(mut spawned) => {
-                    window.set_notice(NoticeKind::None);
+                    set_notice(&window, NoticeKind::None, None);
                     std::thread::spawn(move || {
                         let _ = spawned.child.wait();
                     });
                 }
-                Err(_) => window.set_notice(NoticeKind::Start),
+                Err(_) => set_notice(&window, NoticeKind::Start, plan.log_path.as_deref()),
             }
         },
     );

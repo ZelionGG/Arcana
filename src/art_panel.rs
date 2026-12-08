@@ -54,7 +54,7 @@ fn back_to_options(ui: &MainWindow, state: &AppState) {
         return;
     }
     purge_visuals_ram(ui, state);
-    ui.set_notice(NoticeKind::None);
+    set_notice(ui, NoticeKind::None, None);
     crate::stage::clear_shown_hero();
     publish(ui, state);
     ui.set_mode(AppMode::Options);
@@ -67,7 +67,7 @@ pub(crate) fn close_active_panel(ui: &MainWindow, state: &AppState) {
         purge_visuals_ram(ui, state);
     }
     ui.set_draft_stage(false);
-    ui.set_notice(NoticeKind::None);
+    set_notice(ui, NoticeKind::None, None);
     ui.set_mode(AppMode::Shelf);
     crate::add_game::cancel_add(state);
     if had_visuals {
@@ -97,7 +97,7 @@ fn open_visuals_panel(ui: &MainWindow, state: &AppState) {
     art.set_query(game.title.clone().into());
     art.set_tab(ArtTab::Tile);
     art.set_source_filter(0);
-    ui.set_notice(NoticeKind::None);
+    set_notice(ui, NoticeKind::None, None);
     ui.set_mode(AppMode::Visuals);
     sync_art_gallery_ui(ui, state);
     start_art_search(ui, state, game.title);
@@ -650,7 +650,7 @@ pub(crate) fn spawn_deferred_saves(
                     return;
                 };
                 if !saved_ok {
-                    window.set_notice(NoticeKind::Save);
+                    set_notice(&window, NoticeKind::Save, None);
                 }
                 invalidate_game_caches(&gid, &[]);
                 if let Some((tpath, buf, acc)) = tile_px {

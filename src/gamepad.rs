@@ -4,11 +4,11 @@ use std::time::{Duration, Instant};
 
 use slint::ComponentHandle;
 
-use crate::app_state::{with_app_state, AppState, SharedState};
+use crate::app_state::{set_notice, with_app_state, AppState, SharedState};
 use crate::play::toggle_fullscreen;
 use crate::shelf::{shift_filter, toggle_favorite};
 use crate::{
-    AppMode, ArtBridge, HiddenPinBridge, LaunchBridge, MainWindow, OnboardingBridge,
+    AppMode, ArtBridge, HiddenPinBridge, LaunchBridge, MainWindow, NoticeKind, OnboardingBridge,
     SettingsBridge, SheetBridge,
 };
 
@@ -199,6 +199,13 @@ fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: PadAction) 
     let pin = ui.global::<HiddenPinBridge>();
     if pin.get_open() {
         apply_pin_pad(&pin, action);
+        return;
+    }
+    let notice = ui.get_notice();
+    if notice != NoticeKind::None && notice != NoticeKind::Shortcut {
+        if matches!(action, PadAction::Back) {
+            set_notice(&ui, NoticeKind::None, None);
+        }
         return;
     }
     apply_mode_pad(&ui, state, action);

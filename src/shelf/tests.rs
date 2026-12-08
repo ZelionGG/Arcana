@@ -347,24 +347,25 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
     for px in tbuf.make_mut_slice() {
         *px = slint::Rgb8Pixel::new(40, 120, 220);
     }
-    ui.global::<ArtBridge>().set_items(ModelRc::new(VecModel::from(vec![
-        ArtItem {
-            key: "steam:0".into(),
-            badge: "Steam".into(),
-            detail: "256×256".into(),
-            source_code: 1,
-            thumb: slint::Image::from_rgb8(tbuf.clone()),
-            has_thumb: true,
-        },
-        ArtItem {
-            key: "sgdb:1".into(),
-            badge: "SteamGridDB".into(),
-            detail: "512×512".into(),
-            source_code: 3,
-            thumb: slint::Image::from_rgb8(tbuf),
-            has_thumb: true,
-        },
-    ])));
+    ui.global::<ArtBridge>()
+        .set_items(ModelRc::new(VecModel::from(vec![
+            ArtItem {
+                key: "steam:0".into(),
+                badge: "Steam".into(),
+                detail: "256×256".into(),
+                source_code: 1,
+                thumb: slint::Image::from_rgb8(tbuf.clone()),
+                has_thumb: true,
+            },
+            ArtItem {
+                key: "sgdb:1".into(),
+                badge: "SteamGridDB".into(),
+                detail: "512×512".into(),
+                source_code: 3,
+                thumb: slint::Image::from_rgb8(tbuf),
+                has_thumb: true,
+            },
+        ])));
     ui.global::<ArtBridge>().set_picked_key("steam:0".into());
     ui.set_mode(AppMode::Visuals);
     advance_ms(50);
@@ -397,7 +398,8 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
         renderer.render(&mut fb, 1360);
     });
     ui.set_draft_stage(false);
-    ui.global::<ArtBridge>().set_items(ModelRc::new(VecModel::from(Vec::<ArtItem>::new())));
+    ui.global::<ArtBridge>()
+        .set_items(ModelRc::new(VecModel::from(Vec::<ArtItem>::new())));
     ui.set_mode(AppMode::Shelf);
     assert_eq!(ui.global::<ArtBridge>().get_items().row_count(), 0);
 
@@ -636,7 +638,8 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
     advance_ms(500);
 
     assert!((ui.get_launch_t() - 0.0).abs() < 0.01);
-    ui.global::<LaunchBridge>().set_launching_title("Hades II".into());
+    ui.global::<LaunchBridge>()
+        .set_launching_title("Hades II".into());
     ui.set_mode(AppMode::Launching);
     advance_ms(120);
     let mid_in = ui.get_launch_t();

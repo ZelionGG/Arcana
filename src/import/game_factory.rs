@@ -3,12 +3,7 @@ use std::path::Path;
 
 use crate::model::{slugify, umu_game_id, ArtMode, Game, GameKind};
 
-pub fn new_game(
-    title: &str,
-    exe: &Path,
-    prefix_root: &Path,
-    existing: &HashSet<String>,
-) -> Game {
+pub fn new_game(title: &str, exe: &Path, prefix_root: &Path, existing: &HashSet<String>) -> Game {
     let title = {
         let trimmed = title.trim();
         if trimmed.is_empty() {
@@ -58,6 +53,7 @@ pub fn new_linux_game(
     title: &str,
     path: &Path,
     runtime: &str,
+    game_arguments: &str,
     existing: &HashSet<String>,
 ) -> Game {
     let title = {
@@ -86,6 +82,7 @@ pub fn new_linux_game(
     } else {
         runtime.to_string()
     };
+    game.game_arguments = game_arguments.trim().to_string();
     game
 }
 

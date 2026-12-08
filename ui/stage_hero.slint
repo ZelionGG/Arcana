@@ -414,14 +414,34 @@ export component StageDetails inherits Rectangle {
 }
 
 export component NoticeBanner inherits Rectangle {
-    in property <NoticeKind> notice;
+    in-out property <NoticeKind> notice;
+    in-out property <string> notice-log: "";
+    callback open-log(string);
+    property <bool> error: root.notice != NoticeKind.none && root.notice != NoticeKind.shortcut;
 
     visible: root.notice != NoticeKind.none;
     y: 52px;
     height: 32px;
     width: notice-label.preferred-width + 32px;
-    background: #efe9de;
+    background: root.error ? (touch.has-hover ? #d64545 : #c43838) : (touch.has-hover ? #f7f4ee : #efe9de);
     border-radius: 8px;
+
+    changed notice => {
+        if root.notice == NoticeKind.none {
+            root.notice-log = "";
+        } else {
+            dismiss.restart();
+        }
+    }
+
+    dismiss := Timer {
+        interval: 5s;
+        running: root.notice != NoticeKind.none;
+        triggered => {
+            root.notice = NoticeKind.none;
+        }
+    }
+
     notice-label := Text {
         x: 16px;
         text: root.notice == NoticeKind.proton ? @tr("This Proton was not found.")
@@ -444,9 +464,19 @@ export component NoticeBanner inherits Rectangle {
             : root.notice == NoticeKind.paths ? @tr("Stop the game before changing its file or prefix.")
             : root.notice == NoticeKind.save ? @tr("Could not save the library.")
             : "";
-        color: #19191b;
+        color: root.error ? #efe9de : #19191b;
         font-size: 13px;
         vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if root.notice-log != "" {
+                root.open-log(root.notice-log);
+            }
+            root.notice = NoticeKind.none;
+        }
     }
 }
 

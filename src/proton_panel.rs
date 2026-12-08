@@ -191,7 +191,7 @@ pub(crate) fn remove_proton(ui: &slint::Weak<MainWindow>, state: &AppState, inde
         )
     };
     if arcana::proton_manager::refuse_delete(&row.name, &default_proton, &games).is_some() {
-        window.set_notice(NoticeKind::ProtonKept);
+        set_notice(&window, NoticeKind::ProtonKept, None);
         return;
     }
     if let Err(error) = arcana::proton_manager::delete_installed(&row.name, &row.tag) {
@@ -223,10 +223,10 @@ pub(crate) fn backup_library(ui: &slint::Weak<MainWindow>) {
         return;
     };
     match arcana::backup::write_backup(&dest) {
-        Ok(()) => window.set_notice(NoticeKind::None),
+        Ok(()) => set_notice(&window, NoticeKind::None, None),
         Err(error) => {
             eprintln!("{error}");
-            window.set_notice(NoticeKind::Backup);
+            set_notice(&window, NoticeKind::Backup, None);
         }
     }
 }
@@ -243,14 +243,14 @@ pub(crate) fn restore_library(ui: &slint::Weak<MainWindow>, state: &AppState) {
     };
     if let Err(error) = arcana::backup::restore_backup(&file) {
         eprintln!("{error}");
-        window.set_notice(NoticeKind::Restore);
+        set_notice(&window, NoticeKind::Restore, None);
         return;
     }
     let settings = match import::load_settings(&paths::settings_path()) {
         Ok(settings) => settings,
         Err(error) => {
             eprintln!("{error}");
-            window.set_notice(NoticeKind::Restore);
+            set_notice(&window, NoticeKind::Restore, None);
             return;
         }
     };
@@ -258,7 +258,7 @@ pub(crate) fn restore_library(ui: &slint::Weak<MainWindow>, state: &AppState) {
         Ok((_, library)) => library,
         Err(error) => {
             eprintln!("{error}");
-            window.set_notice(NoticeKind::Restore);
+            set_notice(&window, NoticeKind::Restore, None);
             return;
         }
     };

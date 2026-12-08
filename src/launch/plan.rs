@@ -183,7 +183,7 @@ fn native_plan(game: &Game, tools: &ToolPaths, defaults: &LaunchDefaults) -> Com
         pre_launch,
         cwd: Path::new(&game.path).parent().map(Path::to_path_buf),
         tracks_session: true,
-        log_path: None,
+        log_path: plan_log_path(game, defaults),
     }
 }
 
@@ -279,22 +279,25 @@ fn umu_plan(
         None
     };
 
-    let log_path = defaults.log_dir.as_ref().map(|dir| {
-        let name = if game.id.is_empty() {
-            "default"
-        } else {
-            &game.id
-        };
-        dir.join(format!("{name}.log"))
-    });
     CommandPlan {
         env,
         argv,
         pre_launch,
         cwd,
         tracks_session: tool.is_none(),
-        log_path,
+        log_path: plan_log_path(game, defaults),
     }
+}
+
+fn plan_log_path(game: &Game, defaults: &LaunchDefaults) -> Option<PathBuf> {
+    defaults.log_dir.as_ref().map(|dir| {
+        let name = if game.id.is_empty() {
+            "default"
+        } else {
+            &game.id
+        };
+        dir.join(format!("{name}.log"))
+    })
 }
 
 pub struct SpawnedProcess {
@@ -676,6 +679,53 @@ mod tests {
         );
         assert_eq!(env_value(&runtime, "PROTONPATH"), Some("umu-steamrt4"));
         assert!(env_value(&runtime, "WINEPREFIX").is_none());
+    }
+
+    #[test]
+    fn native_plan_writes_the_same_log_as_proton() {
+        let mut game = umu_game();
+        game.kind = GameKind::Native;
+        game.runtime = "disable-runtime".into();
+        let defaults = LaunchDefaults {
+            log_dir: Some(PathBuf::from("/tmp/arcana-logs")),
+            ..LaunchDefaults::default()
+        };
+        let host = plan_game_with(&game, None, &tools(), &defaults).unwrap();
+        assert_eq!(
+            host.log_path.as_deref(),
+            Some(Path::new("/tmp/arcana-logs/example-game.log"))
+        );
+
+        game.runtime = "umu-steamrt4".into();
+        let runtime = plan_game_with(&game, None, &tools(), &defaults).unwrap();
+        assert_eq!(
+            runtime.log_path.as_deref(),
+            Some(Path::new("/tmp/arcana-logs/example-game.log"))
+        );
+    }
+
+    #[test]
+    fn game_arguments_follow_the_binary() {
+        let mut game = umu_game();
+        game.kind = GameKind::Native;
+        game.runtime = "disable-runtime".into();
+        game.game_arguments = "play".into();
+        let plan = plan_game(&game, None, &tools()).unwrap();
+        assert_eq!(
+            plan.argv,
+            vec!["/games/Example/Example.exe".to_string(), "play".into()]
+        );
+    }
+
+    #[test]
+    fn launch_arguments_stay_on_the_environment() {
+        let mut game = umu_game();
+        game.kind = GameKind::Native;
+        game.runtime = "disable-runtime".into();
+        game.launch_arguments = "DXVK_HUD=fps play".into();
+        let plan = plan_game(&game, None, &tools()).unwrap();
+        assert_eq!(plan.argv, vec!["/games/Example/Example.exe".to_string()]);
+        assert_eq!(env_value(&plan, "DXVK_HUD"), Some("fps"));
     }
 
     #[cfg(unix)]

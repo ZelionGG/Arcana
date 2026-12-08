@@ -167,6 +167,13 @@ export component SheetScreen inherits Rectangle {
                                 }
                             }
                             if !root.current-steam: FieldBlock {
+                                label: @tr("Game arguments");
+                                LineEdit {
+                                    text: SheetBridge.edit-game-arguments;
+                                    edited(text) => { SheetBridge.edit-game-arguments = text; }
+                                }
+                            }
+                            if !root.current-steam: FieldBlock {
                                 label: @tr("Command before launch");
                                 LineEdit {
                                     text: SheetBridge.edit-prelaunch;
@@ -415,9 +422,19 @@ export component SheetScreen inherits Rectangle {
                                 clicked => { SheetBridge.pick-exe(); }
                             }
                         }
-                        if SheetBridge.add-source == 1: ComboBox {
-                            model: SheetBridge.runtime-names;
-                            current-index <=> SheetBridge.add-runtime-index;
+                        if SheetBridge.add-source == 1: VerticalLayout {
+                            spacing: 8px;
+                            ComboBox {
+                                model: SheetBridge.runtime-names;
+                                current-index <=> SheetBridge.add-runtime-index;
+                            }
+                            FieldBlock {
+                                label: @tr("Game arguments");
+                                LineEdit {
+                                    text: SheetBridge.add-game-arguments;
+                                    edited(text) => { SheetBridge.add-game-arguments = text; }
+                                }
+                            }
                         }
                     }
                     if SheetBridge.add-source == 2: VerticalLayout {

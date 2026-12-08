@@ -1,0 +1,25 @@
+import { NoticeKind } from "types.slint";
+
+export component NoticeLabel inherits Text {
+    in property <NoticeKind> notice;
+    text: root.notice == NoticeKind.proton ? @tr("This Proton was not found.")
+        : root.notice == NoticeKind.umu ? @tr("umu-run is not installed.")
+        : root.notice == NoticeKind.start ? @tr("Could not start the game.")
+        : root.notice == NoticeKind.shortcut ? @tr("Shortcut created.")
+        : root.notice == NoticeKind.missing ? @tr("The game file is not available.")
+        : root.notice == NoticeKind.shortcut-fail ? @tr("Could not write the shortcut.")
+        : root.notice == NoticeKind.need-file ? @tr("Choose the game file first.")
+        : root.notice == NoticeKind.prefix ? @tr("Could not create the prefix.")
+        : root.notice == NoticeKind.duplicate ? @tr("This game is already in the library.")
+        : root.notice == NoticeKind.need-steam ? @tr("Choose a Steam game.")
+        : root.notice == NoticeKind.install ? @tr("The client was not installed.")
+        : root.notice == NoticeKind.download ? @tr("Could not download the installer.")
+        : root.notice == NoticeKind.running ? @tr("Stop the game before removing it.")
+        : root.notice == NoticeKind.prefix-left ? @tr("Could not remove the prefix.")
+        : root.notice == NoticeKind.backup ? @tr("Could not write the backup.")
+        : root.notice == NoticeKind.restore ? @tr("Could not restore the backup.")
+        : root.notice == NoticeKind.proton-kept ? @tr("This Proton is still in use.")
+        : root.notice == NoticeKind.paths ? @tr("Stop the game before changing its file or prefix.")
+        : root.notice == NoticeKind.save ? @tr("Could not save the library.")
+        : "";
+}

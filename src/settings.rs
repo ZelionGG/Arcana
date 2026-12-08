@@ -101,7 +101,7 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &AppState) {
         .set_set_logs_size(arcana::model::format_bytes(arcana::backup::logs_bytes()).into());
     ui.global::<SettingsBridge>().set_proton_open(false);
     ui.set_mode(AppMode::Settings);
-    ui.set_notice(NoticeKind::None);
+    set_notice(ui, NoticeKind::None, None);
 }
 
 fn startup_category_names(ui: &MainWindow, categories: &[String]) -> Vec<String> {
@@ -403,7 +403,7 @@ pub(crate) fn run_default_tool(ui: &slint::Weak<MainWindow>, state: &AppState, t
                         let _ = spawned.child.wait();
                     });
                 }
-                Err(_) => window.set_notice(NoticeKind::Start),
+                Err(_) => set_notice(&window, NoticeKind::Start, plan.log_path.as_deref()),
             }
         },
     );
@@ -523,7 +523,7 @@ pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &AppSt
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Windows".into());
-    window.set_notice(NoticeKind::None);
+    set_notice(&window, NoticeKind::None, None);
     let ui_done = ui.clone();
     let shared_done = state.shared.clone();
     crate::fetch::start(
@@ -567,7 +567,7 @@ pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &AppSt
                             });
                         }
                         Ok(None) => {}
-                        Err(_) => window.set_notice(NoticeKind::Start),
+                        Err(_) => set_notice(&window, NoticeKind::Start, None),
                     }
                 });
             });

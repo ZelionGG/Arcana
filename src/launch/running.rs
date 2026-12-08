@@ -2,10 +2,10 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-pub use super::proc_scan::{is_umu_exe_running, kill_marked_processes};
-use super::proc_scan::{steam_games, steam_pid_is_live, steam_session_scan};
 #[cfg(unix)]
 use super::proc_scan::steam_window_pids;
+pub use super::proc_scan::{is_umu_exe_running, kill_marked_processes};
+use super::proc_scan::{steam_games, steam_pid_is_live, steam_session_scan};
 #[cfg(unix)]
 use super::windows::visible_windows_for_pids;
 

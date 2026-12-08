@@ -44,6 +44,7 @@ export component MainWindow inherits Window {
     in-out property <int> filter-index: 0;
     in-out property <[string]> extra-filters;
     in-out property <NoticeKind> notice: NoticeKind.none;
+    in-out property <string> notice-log: "";
     in-out property <string> current-clock: "";
 
     in-out property <string> current-title: "";
@@ -103,6 +104,7 @@ export component MainWindow inherits Window {
     callback request-visuals();
     callback close-panel();
     callback play();
+    callback open-notice-log(string);
     callback cancel-confirm-stop();
     callback select(int);
     callback pick-filter(int);
@@ -778,7 +780,9 @@ export component MainWindow inherits Window {
 
     NoticeBanner {
         x: (parent.width - self.width) / 2;
-        notice: root.notice;
+        notice <=> root.notice;
+        notice-log <=> root.notice-log;
+        open-log(path) => { root.open-notice-log(path); }
     }
     }
 

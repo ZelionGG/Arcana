@@ -88,6 +88,9 @@ msgstr "Proton"
 msgid "Launch arguments"
 msgstr "Launch arguments"
 
+msgid "Game arguments"
+msgstr "Game arguments"
+
 msgid "Command before launch"
 msgstr "Command before launch"
 

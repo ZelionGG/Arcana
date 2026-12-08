@@ -1,6 +1,7 @@
 use std::cell::{Ref, RefCell, RefMut};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -219,6 +220,7 @@ pub(crate) struct LaunchOverlay {
     pub(crate) shown_at: Instant,
     pub(crate) prefix: String,
     pub(crate) exe_path: String,
+    pub(crate) log_path: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -478,14 +480,66 @@ pub(crate) fn string_model(values: &[String]) -> ModelRc<SharedString> {
     ))
 }
 
+pub(crate) fn attached_notice_log(log: Option<&Path>) -> SharedString {
+    log.filter(|path| path.is_file())
+        .map(|path| SharedString::from(path.to_string_lossy().as_ref()))
+        .unwrap_or_default()
+}
+
+pub(crate) fn set_notice(ui: &MainWindow, kind: NoticeKind, log: Option<&Path>) {
+    ui.set_notice_log(attached_notice_log(log));
+    ui.set_notice(kind);
+}
+
+pub(crate) fn open_attached_notice_log(path: &str) {
+    if path.is_empty() {
+        return;
+    }
+    let _ = Command::new("xdg-open")
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
+
 pub(crate) fn save_library_noticing(ui: &MainWindow, path: &Path, library: &Library) {
     if import::save_library(path, library).is_err() {
-        ui.set_notice(NoticeKind::Save);
+        set_notice(ui, NoticeKind::Save, None);
     }
 }
 
 pub(crate) fn save_settings_noticing(ui: &MainWindow, path: &Path, settings: &AppSettings) {
     if import::save_settings(path, settings).is_err() {
-        ui.set_notice(NoticeKind::Save);
+        set_notice(ui, NoticeKind::Save, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::attached_notice_log;
+    use std::path::Path;
+
+    #[test]
+    fn attached_notice_log_only_if_the_file_exists() {
+        assert!(attached_notice_log(None).is_empty());
+        assert!(attached_notice_log(Some(Path::new("/no/such/arcana-notice.log"))).is_empty());
+
+        let dir = std::env::temp_dir().join(format!(
+            "arcana-notice-log-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("example-game.log");
+        std::fs::write(&file, b"log").unwrap();
+        assert_eq!(
+            attached_notice_log(Some(&file)).as_str(),
+            file.to_string_lossy().as_ref()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

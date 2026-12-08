@@ -6,12 +6,13 @@ use arcana::runtime::{self, FetchEvent, PrepareStop};
 
 use slint::ComponentHandle;
 
+use crate::app_state::set_notice;
 use crate::{AppMode, LaunchBridge, MainWindow, NoticeKind, TransferPhase};
 
 pub(crate) fn show_fetch_fail(window: &MainWindow, fail: FetchFail) {
     match fail {
-        FetchFail::Proton => window.set_notice(NoticeKind::Proton),
-        FetchFail::Umu => window.set_notice(NoticeKind::Umu),
+        FetchFail::Proton => set_notice(&window, NoticeKind::Proton, None),
+        FetchFail::Umu => set_notice(&window, NoticeKind::Umu, None),
         FetchFail::Cancelled => {}
     }
 }

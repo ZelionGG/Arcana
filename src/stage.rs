@@ -146,7 +146,7 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: AppState) {
                     return;
                 };
                 if !saved_ok {
-                    window.set_notice(NoticeKind::Save);
+                    set_notice(&window, NoticeKind::Save, None);
                 }
                 if did_change {
                     forget_details_for(&id);

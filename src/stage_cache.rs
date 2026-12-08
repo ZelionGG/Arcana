@@ -156,7 +156,11 @@ pub(crate) fn detail_lru_contains(fp: &AssetFingerprint, bucket: (u32, u32)) -> 
 
 pub(crate) fn detail_lru_put(entry: CachedDetail) {
     with_ui_caches(|c| {
-        if let Some(pos) = c.detail_lru.iter().position(|item| item.fp.id == entry.fp.id) {
+        if let Some(pos) = c
+            .detail_lru
+            .iter()
+            .position(|item| item.fp.id == entry.fp.id)
+        {
             c.detail_lru.remove(pos);
         }
         if c.detail_lru.len() >= DETAIL_CACHE_LIMIT {

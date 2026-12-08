@@ -66,6 +66,8 @@ pub(crate) fn open_add_panel(ui: &MainWindow, state: &AppState) {
     ui.global::<SheetBridge>().set_add_source(0);
     ui.global::<SheetBridge>().set_add_runtime_index(0);
     ui.global::<SheetBridge>()
+        .set_add_game_arguments(SharedString::new());
+    ui.global::<SheetBridge>()
         .set_runtime_names(string_model(&runtime_labels(lang)));
     ui.global::<ArtBridge>().set_query(SharedString::new());
     let art = ui.global::<ArtBridge>();
@@ -97,7 +99,7 @@ pub(crate) fn open_add_panel(ui: &MainWindow, state: &AppState) {
         slint::Image::default(),
         false,
     );
-    ui.set_notice(NoticeKind::None);
+    set_notice(ui, NoticeKind::None, None);
     ui.set_mode(AppMode::Add);
 }
 
@@ -451,17 +453,22 @@ fn confirm_linux(ui: &slint::Weak<MainWindow>, state: &AppState) {
     };
     let path = window.global::<SheetBridge>().get_new_path().to_string();
     if path.is_empty() {
-        window.set_notice(NoticeKind::NeedFile);
+        set_notice(&window, NoticeKind::NeedFile, None);
         return;
     }
     let title = window.global::<SheetBridge>().get_new_title().to_string();
     let runtime = runtime_at(window.global::<SheetBridge>().get_add_runtime_index());
+    let game_arguments = window
+        .global::<SheetBridge>()
+        .get_add_game_arguments()
+        .to_string();
     let game = {
         let app = state.shared();
         import::new_linux_game(
             &title,
             std::path::Path::new(&path),
             runtime,
+            &game_arguments,
             &app.library.ids(),
         )
     };
@@ -503,7 +510,7 @@ fn confirm_exe(ui: &slint::Weak<MainWindow>, state: &AppState) {
     };
     let path = window.global::<SheetBridge>().get_new_path().to_string();
     if path.is_empty() {
-        window.set_notice(NoticeKind::NeedFile);
+        set_notice(&window, NoticeKind::NeedFile, None);
         return;
     }
     let title = window.global::<SheetBridge>().get_new_title().to_string();
@@ -518,7 +525,7 @@ fn confirm_exe(ui: &slint::Weak<MainWindow>, state: &AppState) {
     };
     if let Err(error) = std::fs::create_dir_all(&game.prefix) {
         eprintln!("{error}");
-        window.set_notice(NoticeKind::Prefix);
+        set_notice(&window, NoticeKind::Prefix, None);
         return;
     }
     commit_new_game(ui, state, game);
@@ -534,7 +541,7 @@ fn confirm_steam(ui: &slint::Weak<MainWindow>, state: &AppState) {
         picks.chosen.and_then(|slot| picks.games.get(slot).cloned())
     };
     let Some(row) = row else {
-        window.set_notice(NoticeKind::NeedSteam);
+        set_notice(&window, NoticeKind::NeedSteam, None);
         return;
     };
     let app_id = row.app_id;
@@ -544,7 +551,7 @@ fn confirm_steam(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let game = {
         let app = state.shared();
         if import::steam_taken(&app.library.games, &app_id) {
-            window.set_notice(NoticeKind::Duplicate);
+            set_notice(&window, NoticeKind::Duplicate, None);
             return;
         }
         import::new_steam_game(&title, &app_id, &app.library.ids())
@@ -602,7 +609,7 @@ pub(crate) fn commit_new_game(ui: &slint::Weak<MainWindow>, state: &AppState, mu
     window.set_draft_stage(false);
     window.set_filter_index(0);
     window.set_mode(AppMode::Shelf);
-    window.set_notice(NoticeKind::None);
+    set_notice(&window, NoticeKind::None, None);
     window.global::<SheetBridge>().set_add_busy(false);
     window
         .global::<SheetBridge>()
