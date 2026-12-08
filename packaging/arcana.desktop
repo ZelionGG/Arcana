@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Arcana
+Comment=Linux game library
+Exec=arcana %f
+Icon=arcana
+Terminal=false
+Categories=Game;
+MimeType=application/x-ms-dos-executable;application/x-msi;application/x-ms-shortcut;
+StartupNotify=true
+StartupWMClass=arcana

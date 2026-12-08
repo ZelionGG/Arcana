@@ -24,7 +24,7 @@ pub fn install_app_launcher(data_home: &Path, executable: &Path) -> Result<(), S
 
 fn app_desktop_entry(executable: &Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Arcana\nComment=Bibliothèque de jeux Linux\nExec={} %f\nIcon=arcana\nTerminal=false\nCategories=Game;\nMimeType=application/x-ms-dos-executable;application/x-msi;application/x-ms-shortcut;\nStartupNotify=true\nStartupWMClass=arcana\n",
+        "[Desktop Entry]\nType=Application\nName=Arcana\nComment=Linux game library\nExec={} %f\nIcon=arcana\nTerminal=false\nCategories=Game;\nMimeType=application/x-ms-dos-executable;application/x-msi;application/x-ms-shortcut;\nStartupNotify=true\nStartupWMClass=arcana\n",
         quote_desktop(&executable.to_string_lossy())
     )
 }

@@ -1,0 +1,42 @@
+# Maintainer: ZelionGG
+
+pkgname=arcana
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Linux game library, launches via umu and Steam"
+arch=('x86_64')
+url="https://github.com/ZelionGG/Arcana"
+license=('MIT')
+depends=(
+  fontconfig
+  gst-libav
+  gst-plugins-base
+  gst-plugins-good
+  gstreamer
+  gtk3
+  hicolor-icon-theme
+  libxkbcommon
+)
+source=(
+  arcana
+  arcana.desktop
+  arcana.svg
+  arcana.png
+  LICENSE
+)
+sha256sums=(
+  SKIP
+  SKIP
+  SKIP
+  SKIP
+  SKIP
+)
+options=('!debug' '!strip')
+
+package() {
+  install -Dm755 arcana "$pkgdir/usr/bin/arcana"
+  install -Dm644 arcana.desktop "$pkgdir/usr/share/applications/arcana.desktop"
+  install -Dm644 arcana.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/arcana.svg"
+  install -Dm644 arcana.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/arcana.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
