@@ -357,7 +357,8 @@ export component TopBarChrome inherits Rectangle {
     clock := Text {
         x: parent.width - self.width - 32px;
         y: 16px + root.top-drift;
-        width: self.preferred-width;
+        width: 96px;
+        horizontal-alignment: right;
         visible: root.show-library-ui && root.current-clock != "";
         opacity: root.ui-alpha;
         text: root.current-clock;

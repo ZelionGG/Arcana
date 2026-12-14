@@ -345,7 +345,7 @@ export component StageDetails inherits Rectangle {
     HorizontalLayout {
         x: 32px;
         y: parent.height - 32px + root.bottom-drift;
-        width: self.preferred-width;
+        width: parent.width - 64px;
         height: 20px;
         visible: root.show-library-ui;
         opacity: root.ui-alpha;
@@ -357,17 +357,7 @@ export component StageDetails inherits Rectangle {
         Rectangle { width: 12px; }
         Keycap { label: "F11"; }
         Text { text: @tr("Fullscreen"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
-    }
-
-    HorizontalLayout {
-        x: parent.width - self.width - 32px;
-        y: parent.height - 32px + root.bottom-drift;
-        width: self.preferred-width;
-        height: 20px;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
-        spacing: 8px;
-        alignment: end;
+        Rectangle { horizontal-stretch: 1; }
         Keycap { label: "V"; }
         Text { text: @tr("Artwork"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
         Rectangle { width: 12px; }
