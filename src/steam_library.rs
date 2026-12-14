@@ -132,7 +132,92 @@ pub fn installed_on_this_machine() -> Vec<InstalledGame> {
     installed_games(&steam_roots())
 }
 
-pub fn installed_games(steam_roots: &[PathBuf]) -> Vec<InstalledGame> {
+const STATE_UPDATE_RUNNING: u64 = 256;
+const STATE_UPDATE_STARTED: u64 = 1024;
+const STATE_RECONFIGURING: u64 = 65536;
+const STATE_VALIDATING: u64 = 131072;
+const STATE_ADDING_FILES: u64 = 262144;
+const STATE_PREALLOCATING: u64 = 524288;
+const STATE_DOWNLOADING: u64 = 1048576;
+const STATE_STAGING: u64 = 2097152;
+const STATE_COMMITTING: u64 = 4194304;
+const STATE_UPDATE_STOPPING: u64 = 8388608;
+
+const ACTIVE_UPDATE_MASK: u64 = STATE_UPDATE_RUNNING
+    | STATE_UPDATE_STARTED
+    | STATE_RECONFIGURING
+    | STATE_VALIDATING
+    | STATE_ADDING_FILES
+    | STATE_PREALLOCATING
+    | STATE_DOWNLOADING
+    | STATE_STAGING
+    | STATE_COMMITTING
+    | STATE_UPDATE_STOPPING;
+
+pub fn steam_app_is_updating(app_id: &str) -> bool {
+    app_is_updating_in(app_id, &steam_roots())
+}
+
+pub fn any_steam_update_running() -> bool {
+    any_update_running_in(&steam_roots())
+}
+
+fn app_is_updating_in(app_id: &str, steam_roots: &[PathBuf]) -> bool {
+    if app_id.is_empty() || !app_id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return false;
+    }
+    let manifest = format!("appmanifest_{app_id}.acf");
+    for library in library_dirs(steam_roots) {
+        let path = library.join("steamapps").join(&manifest);
+        let Ok(text) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        if manifest_update_active(&text) {
+            return true;
+        }
+    }
+    false
+}
+
+fn any_update_running_in(steam_roots: &[PathBuf]) -> bool {
+    for library in library_dirs(steam_roots) {
+        let Ok(entries) = std::fs::read_dir(library.join("steamapps")) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(file_name) = name.to_str() else {
+                continue;
+            };
+            let Some(app_id) = file_name
+                .strip_prefix("appmanifest_")
+                .and_then(|rest| rest.strip_suffix(".acf"))
+            else {
+                continue;
+            };
+            if app_id.is_empty() || !app_id.bytes().all(|byte| byte.is_ascii_digit()) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(entry.path()) else {
+                continue;
+            };
+            if manifest_update_active(&text) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn manifest_update_active(text: &str) -> bool {
+    let Some(flags) = acf_value(text, "StateFlags").and_then(|val| val.trim().parse::<u64>().ok())
+    else {
+        return false;
+    };
+    (flags & ACTIVE_UPDATE_MASK) != 0
+}
+
+fn library_dirs(steam_roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut libraries = Vec::new();
     let mut seen = HashSet::new();
     for root in steam_roots {
@@ -143,6 +228,11 @@ pub fn installed_games(steam_roots: &[PathBuf]) -> Vec<InstalledGame> {
             push_library(&mut libraries, &mut seen, &path);
         }
     }
+    libraries
+}
+
+pub fn installed_games(steam_roots: &[PathBuf]) -> Vec<InstalledGame> {
+    let libraries = library_dirs(steam_roots);
 
     let mut games = Vec::new();
     let mut seen_apps = HashSet::new();
@@ -635,6 +725,53 @@ mod tests {
             last_played: String::new(),
             runtime: String::new(),
         }
+    }
+
+    #[test]
+    fn detects_active_steam_updates_without_confusing_running_games() {
+        let root = std::env::temp_dir().join(format!("arcana-steam-upd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let steam = root.join("steam");
+        std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+
+        // Fully installed (4) and running (4 | 64 = 68) are NOT updates.
+        std::fs::write(
+            steam.join("steamapps/appmanifest_570.acf"),
+            "\"AppState\"\n{\n\t\"appid\"\t\t\"570\"\n\t\"StateFlags\"\t\t\"68\"\n}\n",
+        )
+        .unwrap();
+        assert!(!app_is_updating_in("570", std::slice::from_ref(&steam)));
+        assert!(!any_update_running_in(std::slice::from_ref(&steam)));
+
+        // UpdateRequired alone (4 | 2 = 6) is not actively transferring.
+        std::fs::write(
+            steam.join("steamapps/appmanifest_730.acf"),
+            "\"AppState\"\n{\n\t\"appid\"\t\t\"730\"\n\t\"StateFlags\"\t\t\"6\"\n}\n",
+        )
+        .unwrap();
+        assert!(!app_is_updating_in("730", std::slice::from_ref(&steam)));
+        assert!(!any_update_running_in(std::slice::from_ref(&steam)));
+
+        // Active update: UpdateRequired (2) | UpdateRunning (256) | UpdateStarted (1024) | Downloading (1048576).
+        let active_flags = 2 | 256 | 1024 | 1048576;
+        std::fs::write(
+            steam.join("steamapps/appmanifest_730.acf"),
+            format!("\"AppState\"\n{{\n\t\"appid\"\t\t\"730\"\n\t\"StateFlags\"\t\t\"{active_flags}\"\n}}\n"),
+        )
+        .unwrap();
+        assert!(app_is_updating_in("730", std::slice::from_ref(&steam)));
+        assert!(!app_is_updating_in("570", std::slice::from_ref(&steam)));
+        assert!(any_update_running_in(std::slice::from_ref(&steam)));
+
+        // Staging / Validating flags also count as active update work.
+        assert!(manifest_update_active(
+            "\"AppState\"\n{\n\t\"StateFlags\"\t\t\"2097158\"\n}\n"
+        ));
+        assert!(manifest_update_active(
+            "\"AppState\"\n{\n\t\"StateFlags\"\t\t\"131074\"\n}\n"
+        ));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     fn write_png(path: impl AsRef<std::path::Path>, width: u32, height: u32) {

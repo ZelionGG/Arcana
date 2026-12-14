@@ -6,10 +6,11 @@ use slint::ComponentHandle;
 use arcana::launch::{
     any_steam_game_running, is_umu_exe_running, kill_marked_processes, plan_game_with,
     shutdown_steam, spawn, steam_client_is_running, steam_game_is_showing, stop_process_group,
-    stop_steam_game, wait_steam_session, SteamWaitControl,
+    stop_steam_game, wait_steam_session, SteamSessionEnd, SteamWaitControl,
 };
 use arcana::model::GameKind;
 use arcana::runtime::{game_prepare, GamePrepare};
+use arcana::steam_library::any_steam_update_running;
 
 use crate::app_state::*;
 use crate::shelf::{publish, refresh_card_running};
@@ -416,7 +417,7 @@ fn watch_game(
 ) {
     std::thread::spawn(move || {
         let _ = child.wait();
-        finish_session(id, ui, shared);
+        finish_session(id, ui, shared, None);
     });
 }
 
@@ -427,20 +428,16 @@ fn watch_steam_game(
     shared: Arc<Mutex<SharedState>>,
 ) {
     std::thread::spawn(move || {
-        let mut aborted = false;
-        wait_steam_session(&app_id, || {
+        let end = wait_steam_session(&app_id, || {
             let app = shared.lock().expect("shared state");
             match app.live.get(&id) {
-                None => {
-                    aborted = true;
-                    SteamWaitControl::Abort
-                }
+                None => SteamWaitControl::Abort,
                 Some(session) if session.cancelled => SteamWaitControl::Cancelled,
                 Some(_) => SteamWaitControl::Continue,
             }
         });
-        if !aborted {
-            finish_session(id, ui, shared);
+        if end != SteamSessionEnd::Aborted {
+            finish_session(id, ui, shared, Some(end));
         }
     });
 }
@@ -453,7 +450,20 @@ fn session_failed_to_start(
     matches!(overlay, Some(cur) if !cur.is_steam) && !cancelled && !exe_running
 }
 
-fn finish_session(id: String, ui: slint::Weak<MainWindow>, shared: Arc<Mutex<SharedState>>) {
+fn allow_steam_shutdown_for(steam_end: Option<SteamSessionEnd>) -> bool {
+    match steam_end {
+        None | Some(SteamSessionEnd::Exited) => true,
+        Some(SteamSessionEnd::Cancelled { seen_game }) => seen_game,
+        Some(SteamSessionEnd::TimedOut | SteamSessionEnd::Aborted) => false,
+    }
+}
+
+fn finish_session(
+    id: String,
+    ui: slint::Weak<MainWindow>,
+    shared: Arc<Mutex<SharedState>>,
+    steam_end: Option<SteamSessionEnd>,
+) {
     let _ = slint::invoke_from_event_loop(move || {
         with_app_state(&shared, |state| {
             let Some(window) = ui.upgrade() else {
@@ -494,7 +504,8 @@ fn finish_session(id: String, ui: slint::Weak<MainWindow>, shared: Arc<Mutex<Sha
                 let log_path = overlay.as_ref().and_then(|cur| cur.log_path.clone());
                 let failed_start =
                     session_failed_to_start(overlay.as_ref(), session.cancelled, exe_running);
-                if failed_start {
+                let steam_timed_out = matches!(steam_end, Some(SteamSessionEnd::TimedOut));
+                if failed_start || steam_timed_out {
                     if let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) {
                         game.last_played = session.prev_last_played;
                     }
@@ -506,7 +517,12 @@ fn finish_session(id: String, ui: slint::Weak<MainWindow>, shared: Arc<Mutex<Sha
                     }
                     save_library_noticing(&window, &app.library_path, &app.library);
                 }
-                (owned_steam_shutdown(&mut app), failed_start, log_path)
+                let shutdown = if allow_steam_shutdown_for(steam_end) {
+                    owned_steam_shutdown(&mut app)
+                } else {
+                    None
+                };
+                (shutdown, failed_start, log_path)
             };
             if let Some(steam) = steam_shutdown {
                 shutdown_steam(&steam);
@@ -559,7 +575,7 @@ fn owned_steam_shutdown(app: &mut SharedState) -> Option<std::path::PathBuf> {
             .iter()
             .any(|game| game.id == *id && game.kind == GameKind::Steam)
     });
-    if steam_left || any_steam_game_running() {
+    if steam_left || any_steam_game_running() || any_steam_update_running() {
         return None;
     }
     app.steam_client = None;
@@ -657,8 +673,11 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
 mod tests {
     use std::time::Instant;
 
-    use super::{after_hide_on_launch, session_failed_to_start, AfterHide};
+    use super::{
+        after_hide_on_launch, allow_steam_shutdown_for, session_failed_to_start, AfterHide,
+    };
     use crate::app_state::LaunchOverlay;
+    use arcana::launch::SteamSessionEnd;
 
     fn overlay(is_steam: bool) -> LaunchOverlay {
         LaunchOverlay {
@@ -723,5 +742,19 @@ mod tests {
             after_hide_on_launch(false, false, false),
             AfterHide::Nothing
         );
+    }
+
+    #[test]
+    fn steam_shutdown_only_runs_when_a_game_actually_ran() {
+        assert!(allow_steam_shutdown_for(None));
+        assert!(allow_steam_shutdown_for(Some(SteamSessionEnd::Exited)));
+        assert!(allow_steam_shutdown_for(Some(SteamSessionEnd::Cancelled {
+            seen_game: true
+        })));
+        assert!(!allow_steam_shutdown_for(Some(
+            SteamSessionEnd::Cancelled { seen_game: false }
+        )));
+        assert!(!allow_steam_shutdown_for(Some(SteamSessionEnd::TimedOut)));
+        assert!(!allow_steam_shutdown_for(Some(SteamSessionEnd::Aborted)));
     }
 }

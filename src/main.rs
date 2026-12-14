@@ -7,12 +7,13 @@ use slint::ComponentHandle;
 use arcana::import::{self, load_or_import, save_library};
 use arcana::launch::{
     any_steam_game_running, plan_game_with, shutdown_steam, spawn, steam_client_is_running,
-    wait_steam_session, LaunchDefaults, SteamWaitControl, ToolPaths,
+    wait_steam_session, LaunchDefaults, SteamSessionEnd, SteamWaitControl, ToolPaths,
 };
 use arcana::model::{category_names, filter_chip_index, startup_focus, AppSettings, GameKind};
 use arcana::paths::{self, which};
 use arcana::proton::{compatibility_dirs, list_proton_names, system_proton};
 use arcana::runtime::{self, FetchEvent, PrepareStop};
+use arcana::steam_library::any_steam_update_running;
 
 use app_state::{
     local_clock, note_session, now_unix, string_model, touch_last_played, AppState, DetailLoader,
@@ -168,17 +169,28 @@ fn headless_launch(id: &str) -> Result<i32, String> {
     }
     let started = Instant::now();
     let mut spawned = spawn(&plan)?;
+    let mut steam_timed_out = false;
     let code = if game.kind == GameKind::Steam {
         let adopt = !steam_client_is_running();
-        wait_steam_session(&game.path, || {
+        let end = wait_steam_session(&game.path, || {
             let _ = spawned.child.try_wait();
             SteamWaitControl::Continue
         });
         let still_ours = adopt && spawned.child.try_wait().ok().flatten().is_none();
-        if still_ours && settings.quit_steam_on_close && !any_steam_game_running() {
+        if still_ours
+            && matches!(end, SteamSessionEnd::Exited)
+            && settings.quit_steam_on_close
+            && !any_steam_game_running()
+            && !any_steam_update_running()
+        {
             shutdown_steam(&tools.steam);
         }
-        0
+        if matches!(end, SteamSessionEnd::TimedOut) {
+            steam_timed_out = true;
+            1
+        } else {
+            0
+        }
     } else {
         spawned
             .child
@@ -187,11 +199,13 @@ fn headless_launch(id: &str) -> Result<i32, String> {
             .code()
             .unwrap_or(1)
     };
-    let elapsed = started.elapsed().as_secs();
-    if let Some(game) = library.games.iter_mut().find(|game| game.id == id) {
-        note_session(game, elapsed);
+    if !steam_timed_out {
+        let elapsed = started.elapsed().as_secs();
+        if let Some(game) = library.games.iter_mut().find(|game| game.id == id) {
+            note_session(game, elapsed);
+        }
+        save_library(&library_path, &library)?;
     }
-    save_library(&library_path, &library)?;
     Ok(code)
 }
 

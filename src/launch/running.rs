@@ -12,6 +12,8 @@ use super::windows::visible_windows_for_pids;
 pub const STEAM_SESSION_POLL: Duration = Duration::from_millis(300);
 const STEAM_GAME_GONE_FOR: Duration = Duration::from_secs(2);
 const STEAM_GAME_NEVER_SEEN: Duration = Duration::from_secs(600);
+const STEAM_CLIENT_GONE_FOR: Duration = Duration::from_secs(15);
+const STEAM_UPDATE_POLL: Duration = Duration::from_secs(1);
 
 /// A Steam session ends when the game process has been seen and then stayed
 /// gone, or when that process never appeared before the launch wait elapsed.
@@ -23,36 +25,111 @@ pub enum SteamWaitControl {
     Abort,
 }
 
-pub fn wait_steam_session(app_id: &str, mut on_tick: impl FnMut() -> SteamWaitControl) {
-    let started = Instant::now();
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SteamSessionEnd {
+    Exited,
+    TimedOut,
+    Cancelled { seen_game: bool },
+    Aborted,
+}
+
+pub fn wait_steam_session(
+    app_id: &str,
+    mut on_tick: impl FnMut() -> SteamWaitControl,
+) -> SteamSessionEnd {
     let mut seen = false;
     let mut absent_since: Option<Instant> = None;
+    let mut never_seen_waited = Duration::ZERO;
+    let mut saw_client = false;
+    let mut client_gone_since: Option<Instant> = None;
+    let mut last_tick = Instant::now();
+    let mut last_update_check: Option<Instant> = None;
+    let mut updating = false;
+
     loop {
         std::thread::sleep(STEAM_SESSION_POLL);
+        let dt = last_tick.elapsed();
+        last_tick = Instant::now();
+
         match on_tick() {
-            SteamWaitControl::Abort => return,
+            SteamWaitControl::Abort => return SteamSessionEnd::Aborted,
             SteamWaitControl::Cancelled => {
                 if steam_game_is_running(app_id) {
                     continue;
                 }
-                return;
+                return SteamSessionEnd::Cancelled { seen_game: seen };
             }
             SteamWaitControl::Continue => {}
         }
+
         let (seen_now, running) = steam_session_poll(app_id, seen);
         seen = seen_now;
         if running {
             absent_since = None;
+            client_gone_since = None;
+            updating = false;
+            last_update_check = None;
         } else if seen {
             absent_since.get_or_insert_with(Instant::now);
+        } else {
+            if last_update_check.is_none_or(|at| at.elapsed() >= STEAM_UPDATE_POLL) {
+                updating = crate::steam_library::steam_app_is_updating(app_id);
+                last_update_check = Some(Instant::now());
+            }
+            if steam_client_is_running() {
+                saw_client = true;
+                client_gone_since = None;
+            } else if saw_client {
+                client_gone_since.get_or_insert_with(Instant::now);
+            }
+            if !updating {
+                never_seen_waited += dt;
+            }
         }
+
         let absent_for = absent_since
             .map(|since| since.elapsed())
             .unwrap_or_default();
-        if steam_session_should_finish(seen, running, absent_for, started.elapsed()) {
-            return;
+        let client_gone_for = client_gone_since
+            .map(|since| since.elapsed())
+            .unwrap_or_default();
+
+        if let Some(end) = steam_session_outcome(
+            seen,
+            running,
+            updating,
+            absent_for,
+            never_seen_waited,
+            saw_client,
+            client_gone_for,
+        ) {
+            return end;
         }
     }
+}
+
+pub fn steam_session_outcome(
+    seen_game: bool,
+    game_running: bool,
+    updating: bool,
+    absent_for: Duration,
+    waited: Duration,
+    saw_client: bool,
+    client_gone_for: Duration,
+) -> Option<SteamSessionEnd> {
+    if game_running {
+        return None;
+    }
+    if seen_game {
+        return (absent_for >= STEAM_GAME_GONE_FOR).then_some(SteamSessionEnd::Exited);
+    }
+    if saw_client && client_gone_for >= STEAM_CLIENT_GONE_FOR {
+        return Some(SteamSessionEnd::TimedOut);
+    }
+    if !updating && waited >= STEAM_GAME_NEVER_SEEN {
+        return Some(SteamSessionEnd::TimedOut);
+    }
+    None
 }
 
 pub fn steam_session_should_finish(
@@ -462,6 +539,83 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
             gone_for,
             Duration::from_secs(30),
         ));
+    }
+
+    #[test]
+    fn steam_update_pauses_launch_timeout_and_closed_client_ends_wait() {
+        let gone_for = Duration::from_secs(2);
+        let launch_wait = Duration::from_secs(600);
+        let client_gone = Duration::from_secs(15);
+
+        // Active Steam update keeps the wait alive even past 600s when the client is running.
+        assert_eq!(
+            steam_session_outcome(
+                false,
+                false,
+                true,
+                Duration::ZERO,
+                launch_wait,
+                true,
+                Duration::ZERO,
+            ),
+            None
+        );
+
+        // Once the update finishes (updating=false) and wait exceeds 600s without game, it times out.
+        assert_eq!(
+            steam_session_outcome(
+                false,
+                false,
+                false,
+                Duration::ZERO,
+                launch_wait,
+                true,
+                Duration::ZERO,
+            ),
+            Some(SteamSessionEnd::TimedOut)
+        );
+
+        // If Steam client itself was seen and then stayed closed, end the wait without waiting 600s.
+        assert_eq!(
+            steam_session_outcome(
+                false,
+                false,
+                true,
+                Duration::ZERO,
+                Duration::from_secs(5),
+                true,
+                client_gone,
+            ),
+            Some(SteamSessionEnd::TimedOut)
+        );
+
+        // If client was never seen (e.g. Flatpak Steam), client_gone_for does not force timeout.
+        assert_eq!(
+            steam_session_outcome(
+                false,
+                false,
+                false,
+                Duration::ZERO,
+                Duration::from_secs(30),
+                false,
+                client_gone,
+            ),
+            None
+        );
+
+        // Game that actually ran and then exited ends as Exited.
+        assert_eq!(
+            steam_session_outcome(
+                true,
+                false,
+                false,
+                gone_for,
+                Duration::from_secs(30),
+                true,
+                Duration::ZERO,
+            ),
+            Some(SteamSessionEnd::Exited)
+        );
     }
 
     #[cfg(unix)]
