@@ -1,3 +1,9 @@
+export enum StoreBadge {
+    none,
+    steam,
+    epic,
+}
+
 export struct GameCard {
     id: string,
     title: string,
@@ -9,6 +15,7 @@ export struct GameCard {
     running: bool,
     favorite: bool,
     loading: bool,
+    store-badge: StoreBadge,
 }
 
 export struct ShelfTile {
@@ -42,6 +49,7 @@ export enum NoticeKind {
     prefix,
     duplicate,
     need-steam,
+    need-epic,
     install,
     download,
     running,

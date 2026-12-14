@@ -233,6 +233,8 @@ export global SettingsBridge {
     in-out property <bool> set-verbose: false;
     in-out property <int> set-language: 0;
     in-out property <bool> set-gamepad: true;
+    in-out property <bool> set-store-badges: true;
+    in-out property <bool> show-store-badges: true;
     in-out property <bool> set-close-launch: false;
     in-out property <bool> set-quit-steam: true;
     in-out property <bool> set-tray: false;
@@ -337,6 +339,8 @@ export global SheetBridge {
     in-out property <int> steam-highlight: 0;
     in-out property <string> steam-filter: "";
     in-out property <bool> steam-empty: false;
+    in-out property <bool> epic-needs-launcher: false;
+    in-out property <bool> epic-ready: false;
     in-out property <string> steam-chosen-name: "";
     in-out property <string> steam-chosen-mark: "";
     in-out property <image> steam-chosen-icon;

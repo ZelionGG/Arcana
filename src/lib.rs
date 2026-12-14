@@ -1,5 +1,6 @@
 pub mod backup;
 pub mod components;
+pub mod epic;
 pub mod gpu;
 pub mod hidden_pin;
 pub mod i18n;

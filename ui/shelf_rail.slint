@@ -1,5 +1,6 @@
+import { SettingsBridge } from "bridges.slint";
 import { WarnMark } from "chrome.slint";
-import { AppMode, GameCard } from "types.slint";
+import { AppMode, GameCard, StoreBadge } from "types.slint";
 
 export component CardFace inherits Rectangle {
     in property <GameCard> card;
@@ -133,6 +134,17 @@ export component CardFace inherits Rectangle {
             fill: #c43838;
             commands: "M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z";
         }
+    }
+    if root.card.store-badge != StoreBadge.none && SettingsBridge.show-store-badges: Image {
+        x: parent.width - self.width - 8px;
+        y: parent.height - self.height - 8px;
+        width: 22px;
+        height: 22px;
+        source: root.card.store-badge == StoreBadge.steam
+            ? @image-url("../assets/store-steam.svg")
+            : @image-url("../assets/store-epic.svg");
+        image-fit: contain;
+        image-rendering: smooth;
     }
 }
 

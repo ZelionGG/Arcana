@@ -217,6 +217,7 @@ pub(crate) struct LiveSession {
 pub(crate) struct LaunchOverlay {
     pub(crate) id: String,
     pub(crate) is_steam: bool,
+    pub(crate) is_epic: bool,
     pub(crate) shown_at: Instant,
     pub(crate) prefix: String,
     pub(crate) exe_path: String,

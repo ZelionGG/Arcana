@@ -6,7 +6,7 @@
 
 Arcana is a game library for Linux. Your Windows games sit in a row. The one you pick fills the window, and Play starts it through Proton.
 
-Steam games open through Steam. The others go through umu.
+Steam games open through Steam. Epic games open through the Epic Games Launcher. The others go through umu.
 
 ## Before you play
 
@@ -26,19 +26,22 @@ Running Arcana also adds Arcana itself to the application menu.
 - Optionally lock the Hidden view with a four-digit PIN. Turn it on or change the PIN from Settings. The Hidden chip stays visible. This only hides that row; it does not encrypt your library. Three wrong tries pause the pad for five minutes, even if you quit Arcana. If you forget the PIN, remove `hidden_pin` from `~/.local/share/arcana/settings.json`.
 - Search the row by title with the magnifying glass, or with S. Hidden games stay out of the results.
 - Mark a game as a favorite with the heart next to Options. A hidden favorite stays out of Favorites until you show the game again.
+- Game tiles show corner badges for status and provenance: a red heart for favorites, a pulsing green dot while a game is running, a warning mark when its executable is missing, and a Steam or Epic Games logo in the bottom-right corner for games from those stores. The Steam and Epic Games logos can be hidden from Settings. The heart, the running dot, and the warning mark stay.
 - Play a game. Stop it, and confirm before it actually stops. Cancel a launch while the launch screen is up. If that process exits while the launch screen is still up, Arcana says it could not start the game. stdout and stderr from games that are not from Steam go in `~/.local/share/arcana/logs`. Click the message to open that log.
 - See the current session while a game is running, or the last session after it ends, plus the total playtime, the last time you played, the release year, and the genres. For a Steam game, the total is the playtime Steam keeps on this machine. A game that has not been played yet still shows Last session as —.
 - Switch the window to fullscreen. Arcana can open fullscreen. Turn it on in Settings, and it applies the next time Arcana starts.
 - Choose where Arcana opens. In Settings, pick a category and whether the row starts on the first game, the last game you played, or the last tile you chose. This applies the next time Arcana starts.
 - Add a Windows executable and give it a title. Leaving the title empty uses the file name.
 - Launch a Steam game through Steam. When that game closes, Arcana quits the Steam client it opened, once no Steam game is still running. A Steam client you opened yourself stays open. This is on unless you turn it off in Settings.
-- For a game that is not from Steam, choose a Proton build, set launch arguments, set game arguments, and set a command to run before launch. A Linux game has a Steam runtime or runs on the host, plus those same game arguments.
+- Add an Epic game that is already installed. Arcana reads the Epic launcher's install journal and opens the game with the Epic protocol. It does not install the game. The session counts toward the playtime Arcana keeps. Closing the game does not quit the Epic launcher.
+- Add the Epic Games Launcher preview. If it is already the handler for its link, Arcana adds a tile that opens it. If not, Arcana downloads the official AppImage into `~/Applications`, registers it, then adds that same tile.
+- For a game that is not from Steam or Epic, choose a Proton build, set launch arguments, set game arguments, and set a command to run before launch. A Linux game has a Steam runtime or runs on the host, plus those same game arguments.
 - For a Windows game, change the executable and the prefix folder from Options. The previous prefix folder stays on disk.
 - Rename a game from Options. The id, the prefix folder, and the shortcut file name stay the same.
 - Turn on GameMode, MangoHud, or Gamescope for that same game.
 - Give a game a category, or hide it from the main row.
 - Create a menu shortcut for a game.
-- Open Winecfg or Winetricks for a game that is not from Steam.
+- Open Winecfg or Winetricks for a game that is not from Steam or Epic.
 - Search artwork for the icon, the background, and the logo. Take a result from Steam, Xbox, or SteamGridDB, pick a local file, or leave the slot on automatic or none.
 - Save a SteamGridDB API key, and allow NSFW icons from that source.
 - Use a controller to move along the row, play, open options, mark a favorite, go back, switch filter, and toggle fullscreen.

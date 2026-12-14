@@ -28,6 +28,27 @@ pub fn new_game(title: &str, exe: &Path, prefix_root: &Path, existing: &HashSet<
     )
 }
 
+pub fn new_epic_game(title: &str, identity: &str, existing: &HashSet<String>) -> Game {
+    let title = {
+        let trimmed = title.trim();
+        if trimmed.is_empty() {
+            identity.to_string()
+        } else {
+            trimmed.to_string()
+        }
+    };
+    let id = crate::model::unique_id(&slugify(&title), existing);
+    fresh_game(
+        id,
+        title,
+        GameKind::Epic,
+        identity.to_string(),
+        String::new(),
+        String::new(),
+        String::new(),
+    )
+}
+
 pub fn new_steam_game(title: &str, app_id: &str, existing: &HashSet<String>) -> Game {
     let title = {
         let trimmed = title.trim();
@@ -92,6 +113,12 @@ pub fn steam_taken(games: &[Game], app_id: &str) -> bool {
         .any(|game| game.kind == GameKind::Steam && game.path == app_id)
 }
 
+pub fn epic_taken(games: &[Game], identity: &str) -> bool {
+    games
+        .iter()
+        .any(|game| game.kind == GameKind::Epic && game.path == identity)
+}
+
 pub fn new_client_game(
     id_title: &str,
     title: &str,
@@ -129,7 +156,7 @@ pub(super) fn fresh_game(
     proton: String,
     launch_arguments: String,
 ) -> Game {
-    let umu = if kind == GameKind::Steam {
+    let umu = if kind == GameKind::Steam || kind == GameKind::Epic {
         String::new()
     } else {
         umu_game_id(&id)

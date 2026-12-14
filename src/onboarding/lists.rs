@@ -11,6 +11,7 @@ pub(super) fn kind_label(kind: GameKind) -> &'static str {
         GameKind::Steam => "Steam",
         GameKind::Umu => "Windows",
         GameKind::Native => "Linux",
+        GameKind::Epic => "Epic",
     }
 }
 

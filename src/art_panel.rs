@@ -23,7 +23,10 @@ use crate::stage::{
     apply_play_accent, cover_edge_for_scale, invalidate_game_caches, logo_bounds_for_scale,
     raw_to_slint_image, set_hero_smooth, spawn_wallpapers,
 };
-use crate::{AppMode, ArtBridge, ArtChoiceMode, ArtItem, ArtTab, GameCard, MainWindow, NoticeKind};
+use crate::{
+    AppMode, ArtBridge, ArtChoiceMode, ArtItem, ArtTab, GameCard, MainWindow, NoticeKind,
+    StoreBadge,
+};
 
 pub(crate) fn purge_visuals_ram(ui: &MainWindow, state: &AppState) {
     state.shared().vis_async.cancel_all();
@@ -46,6 +49,7 @@ pub(crate) fn purge_visuals_ram(ui: &MainWindow, state: &AppState) {
         running: false,
         favorite: false,
         loading: false,
+        store_badge: StoreBadge::None,
     });
 }
 

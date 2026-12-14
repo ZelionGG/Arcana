@@ -375,6 +375,7 @@ export component SteamMenuRow inherits Rectangle {
 export component SteamSelect inherits Rectangle {
     in property <[SteamOption]> options;
     in property <bool> library-empty: false;
+    in property <string> empty-label: @tr("No Steam game installed.");
     in-out property <int> highlight: 0;
     in property <string> filter-text;
     in property <string> chosen-name;
@@ -386,7 +387,7 @@ export component SteamSelect inherits Rectangle {
     callback choose(int);
 
     private property <bool> filled: !root.library-empty && !root.chosen-name.is-empty;
-    private property <string> closed-text: root.library-empty ? @tr("No Steam game installed.") : root.filled ? root.chosen-name : @tr("Choose a game");
+    private property <string> closed-text: root.library-empty ? root.empty-label : root.filled ? root.chosen-name : @tr("Choose a game");
     private property <int> shown-rows: min(6, max(1, root.options.length));
     private property <length> list-height: root.shown-rows * 40px;
 

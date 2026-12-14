@@ -1,7 +1,8 @@
 import { IconDisplay, IconSet } from "@lucide";
 import { LineEdit } from "fields.slint";
 import {
-    AppMode, ArtChoiceMode, ArtTab, GameCard, NoticeKind, PinPrompt, ShelfTile, TransferPhase,
+    AppMode, ArtChoiceMode, ArtTab, GameCard, NoticeKind, PinPrompt, ShelfTile, StoreBadge,
+    TransferPhase,
 } from "types.slint";
 import {
     ArtBridge, HiddenPinBridge, LaunchBridge, OnboardingBridge, SettingsBridge, SheetBridge,
@@ -19,7 +20,7 @@ import { SheetScreen } from "sheet.slint";
 export {
     AppMode, ArtBridge, ArtChoiceMode, ArtTab, GameCard, HiddenPinBridge, LaunchBridge,
     NoticeKind, OnboardingBridge, OnboardingChoice, PinPrompt, SettingsBridge, SheetBridge,
-    ShelfTile, TransferPhase,
+    ShelfTile, StoreBadge, TransferPhase,
 }
 
 // Mona Sans: Regular / Medium / SemiBold for font-weight 400 / 500 / 600.
@@ -370,7 +371,7 @@ export component MainWindow inherits Window {
             root.tracked-selected = root.selected;
         } else if (!root.row-slide) {
             root.has-prev-active = false;
-            root.shown-card = { id: "", title: "", initial: "", initial-len: 0, has-cover: false, locked: false, running: false, favorite: false };
+            root.shown-card = { id: "", title: "", initial: "", initial-len: 0, has-cover: false, locked: false, running: false, favorite: false, store-badge: StoreBadge.none };
         }
     }
 

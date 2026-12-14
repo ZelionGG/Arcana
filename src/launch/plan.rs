@@ -73,6 +73,9 @@ pub fn plan_game_with(
     if game.kind == GameKind::Steam {
         return Ok(steam_plan(game, tools));
     }
+    if game.kind == GameKind::Epic {
+        return Ok(epic_plan(game));
+    }
     if game.kind == GameKind::Native {
         return Ok(native_plan(game, tools, defaults));
     }
@@ -97,6 +100,23 @@ pub fn plan_tool_with(
     defaults: &LaunchDefaults,
 ) -> CommandPlan {
     umu_plan(game, proton_path, tools, Some(tool), defaults)
+}
+
+fn epic_plan(game: &Game) -> CommandPlan {
+    let launcher = crate::epic::is_launcher(&game.path);
+    let uri = if launcher {
+        crate::epic::LAUNCHER_OPEN_URI.to_string()
+    } else {
+        crate::epic::launch_uri(&game.path)
+    };
+    CommandPlan {
+        env: Vec::new(),
+        argv: vec!["xdg-open".into(), uri],
+        pre_launch: None,
+        cwd: None,
+        tracks_session: !launcher,
+        log_path: None,
+    }
 }
 
 fn steam_plan(game: &Game, tools: &ToolPaths) -> CommandPlan {
@@ -606,6 +626,39 @@ mod tests {
         game.pre_launch = "echo ready".into();
         let plan = plan_game(&game, Some(Path::new("/proton")), &tools()).unwrap();
         assert_eq!(plan.pre_launch.as_deref(), Some("echo ready"));
+    }
+
+    #[test]
+    fn epic_opens_the_launcher_protocol() {
+        let mut game = umu_game();
+        game.kind = GameKind::Epic;
+        game.path = "ns:cat:art".into();
+        let plan = plan_game(&game, None, &tools()).unwrap();
+        assert_eq!(
+            plan.argv,
+            vec![
+                "xdg-open".to_string(),
+                crate::epic::launch_uri("ns:cat:art"),
+            ]
+        );
+        assert!(plan.tracks_session);
+        assert!(plan.env.is_empty());
+    }
+
+    #[test]
+    fn epic_launcher_opens_the_root_protocol_without_a_session() {
+        let mut game = umu_game();
+        game.kind = GameKind::Epic;
+        game.path = crate::epic::LAUNCHER_ID.into();
+        let plan = plan_game(&game, None, &tools()).unwrap();
+        assert_eq!(
+            plan.argv,
+            vec![
+                "xdg-open".to_string(),
+                crate::epic::LAUNCHER_OPEN_URI.to_string(),
+            ]
+        );
+        assert!(!plan.tracks_session);
     }
 
     #[test]

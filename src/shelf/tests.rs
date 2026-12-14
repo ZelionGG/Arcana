@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use super::*;
 use crate::discover_tools;
 use crate::stage::quantize_viewport;
-use crate::{ArtBridge, ArtItem, LaunchBridge, SheetBridge};
+use crate::{ArtBridge, ArtItem, LaunchBridge, SettingsBridge, SheetBridge};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{LogicalPosition, PhysicalSize};
@@ -59,6 +59,7 @@ fn sample_card(idx: usize) -> GameCard {
         running: false,
         favorite: false,
         loading: false,
+        store_badge: StoreBadge::None,
     }
 }
 
@@ -391,6 +392,7 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
         running: false,
         favorite: false,
         loading: false,
+        store_badge: StoreBadge::None,
     });
     ui.set_draft_stage(true);
     ui.set_mode(AppMode::Add);
@@ -1729,4 +1731,158 @@ fn selected_card_id(ui: &MainWindow) -> String {
         .row_data(index)
         .map(|card| card.id.to_string())
         .unwrap_or_default()
+}
+
+#[test]
+fn store_badge_only_marks_steam_and_epic_games_not_launchers() {
+    use arcana::import::{new_epic_game, new_game, new_linux_game, new_steam_game};
+    use std::path::Path;
+
+    let existing = HashSet::new();
+    let steam = new_steam_game("Aion", "261430", &existing);
+    let epic = new_epic_game("Slime Rancher", "ns:item:art", &existing);
+    let epic_launcher = new_epic_game("Epic Games", arcana::epic::LAUNCHER_ID, &existing);
+    let umu = new_game(
+        "Custom",
+        Path::new("/games/custom.exe"),
+        Path::new("/pfx"),
+        &existing,
+    );
+    let native = new_linux_game("Native", Path::new("/games/native"), "", "", &existing);
+
+    assert_eq!(store_badge_for_game(&steam), StoreBadge::Steam);
+    assert_eq!(store_badge_for_game(&epic), StoreBadge::Epic);
+    assert_eq!(store_badge_for_game(&epic_launcher), StoreBadge::None);
+    assert_eq!(store_badge_for_game(&umu), StoreBadge::None);
+    assert_eq!(store_badge_for_game(&native), StoreBadge::None);
+
+    assert_eq!(
+        card_from(&steam, false, false, 1.0).store_badge,
+        StoreBadge::Steam
+    );
+    assert_eq!(
+        card_from(&epic, false, false, 1.0).store_badge,
+        StoreBadge::Epic
+    );
+    assert_eq!(
+        card_from(&epic_launcher, false, false, 1.0).store_badge,
+        StoreBadge::None
+    );
+}
+
+#[test]
+fn store_badge_renders_colored_svg_in_bottom_right_corner() {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().expect("window");
+    ui.window().set_size(PhysicalSize::new(1360, 800));
+    let sw = TEST_WIN.with(|slot| slot.borrow().clone()).expect("sw");
+
+    let solid_buf = || {
+        let mut buf = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(16, 16);
+        for px in buf.make_mut_slice() {
+            *px = slint::Rgb8Pixel::new(40, 40, 40);
+        }
+        slint::Image::from_rgb8(buf)
+    };
+
+    let mut steam_card = sample_card(0);
+    steam_card.cover = solid_buf();
+    steam_card.store_badge = StoreBadge::Steam;
+
+    let mut epic_card = sample_card(1);
+    epic_card.cover = solid_buf();
+    epic_card.store_badge = StoreBadge::Epic;
+
+    let mut plain_card = sample_card(2);
+    plain_card.cover = solid_buf();
+    plain_card.store_badge = StoreBadge::None;
+
+    ui.set_cards(ModelRc::new(VecModel::from(vec![
+        steam_card, epic_card, plain_card,
+    ])));
+    ui.set_selected(0);
+
+    let mut fb = vec![slint::Rgb8Pixel::default(); 1360 * 800];
+    sw.draw_if_needed(|renderer| {
+        renderer.render(&mut fb, 1360);
+    });
+
+    // Active card inner face sits at x: 168 + 6 = 174..314, y: 68 + 6 = 74..214.
+    // Bottom-right 22x22 badge at 8px inset is x: 284..306, y: 184..206.
+    let mut steam_blue = 0usize;
+    for y in 184..206 {
+        for x in 284..306 {
+            let px = fb[y * 1360 + x];
+            if px.b > px.r.saturating_add(30) {
+                steam_blue += 1;
+            }
+        }
+    }
+    assert!(
+        steam_blue > 40,
+        "expected Steam blue badge pixels, got {steam_blue}"
+    );
+
+    // First rail card (epic_card, index 1) sits at x: 336..456, y: 68..188.
+    // Bottom-right 22x22 badge at 8px inset is x: 426..448, y: 158..180.
+    let mut epic_white = 0usize;
+    for y in 158..180 {
+        for x in 426..448 {
+            let px = fb[y * 1360 + x];
+            if px.r > 200 && px.g > 200 && px.b > 200 {
+                epic_white += 1;
+            }
+        }
+    }
+    assert!(
+        epic_white > 15,
+        "expected Epic white shield/letter pixels, got {epic_white}"
+    );
+
+    // Second rail card (plain_card, index 2) sits at x: 472..592, y: 68..188.
+    // Bottom-right 22x22 area x: 562..584, y: 158..180 should remain flat cover gray (40,40,40).
+    let mut plain_non_gray = 0usize;
+    for y in 158..180 {
+        for x in 562..584 {
+            let px = fb[y * 1360 + x];
+            if px.r.abs_diff(40) > 8 || px.g.abs_diff(40) > 8 || px.b.abs_diff(40) > 8 {
+                plain_non_gray += 1;
+            }
+        }
+    }
+    assert_eq!(
+        plain_non_gray, 0,
+        "expected no badge pixels on StoreBadge::None tile"
+    );
+
+    ui.global::<SettingsBridge>().set_show_store_badges(false);
+    sw.draw_if_needed(|renderer| {
+        renderer.render(&mut fb, 1360);
+    });
+    let mut hidden_steam = 0usize;
+    for y in 184..206 {
+        for x in 284..306 {
+            let px = fb[y * 1360 + x];
+            if px.b > px.r.saturating_add(30) {
+                hidden_steam += 1;
+            }
+        }
+    }
+    assert_eq!(
+        hidden_steam, 0,
+        "expected no Steam badge when logos are hidden"
+    );
+    let mut hidden_epic = 0usize;
+    for y in 158..180 {
+        for x in 426..448 {
+            let px = fb[y * 1360 + x];
+            if px.r > 200 && px.g > 200 && px.b > 200 {
+                hidden_epic += 1;
+            }
+        }
+    }
+    assert_eq!(
+        hidden_epic, 0,
+        "expected no Epic badge when logos are hidden"
+    );
 }

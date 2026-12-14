@@ -268,6 +268,15 @@ msgstr "Ce jeu est déjà dans la bibliothèque."
 msgid "Choose a Steam game."
 msgstr "Choisis un jeu Steam."
 
+msgid "Choose an Epic game."
+msgstr "Choisis un jeu Epic."
+
+msgid "The Epic Games Launcher is not installed."
+msgstr "Le launcher Epic Games n'est pas installé."
+
+msgid "No Epic game installed."
+msgstr "Aucun jeu Epic installé."
+
 msgid "Choose a game"
 msgstr "Choisir un jeu"
 
@@ -387,6 +396,9 @@ msgstr "Système"
 
 msgid "Gamepad navigation"
 msgstr "Navigation à la manette"
+
+msgid "Platform logos"
+msgstr "Logos de plateforme"
 
 msgid "Hide when a game starts"
 msgstr "Masquer au lancement d'un jeu"

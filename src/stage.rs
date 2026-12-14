@@ -321,7 +321,7 @@ pub(crate) fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game
     let (_, _, accent) = cached_cover_with_accent(&game.cover, scale);
     ui.set_current_title(game.title.clone().into());
     ui.set_current_locked(game.is_locked());
-    ui.set_current_steam(game.kind == GameKind::Steam);
+    ui.set_current_steam(game.kind == GameKind::Steam || game.kind == GameKind::Epic);
     ui.set_current_native(game.kind == GameKind::Native);
     ui.set_current_running(live.is_some());
     ui.set_current_favorite(game.favorite);

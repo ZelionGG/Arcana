@@ -165,6 +165,7 @@ fn settings_default_when_missing_and_roundtrip_cleanly() {
     let legacy = load_settings(&path).unwrap();
     assert!(legacy.umu_auto_update);
     assert!(legacy.gamepad_navigation);
+    assert!(legacy.show_store_badges);
     assert!(legacy.quit_steam_on_close);
     assert!(!legacy.start_fullscreen);
     assert!(!legacy.onboarding_done);

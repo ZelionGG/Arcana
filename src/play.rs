@@ -3,6 +3,10 @@ use std::time::{Duration, Instant};
 
 use slint::ComponentHandle;
 
+use arcana::epic::{
+    epic_counts_playtime, epic_game_is_running, epic_restores_last_played, stop_epic_game,
+    wait_epic_session, EpicSessionEnd, EpicWaitControl,
+};
 use arcana::launch::{
     any_steam_game_running, is_umu_exe_running, kill_marked_processes, plan_game_with,
     shutdown_steam, spawn, steam_client_is_running, steam_game_is_showing, stop_process_group,
@@ -33,13 +37,19 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &AppState) {
         let shared = state.shared();
         let mut ui_st = state.ui_mut();
         if let Some(session) = shared.live.get(&id) {
-            let steam_app = shared
+            let (steam_app, epic_app) = shared
                 .library
                 .games
                 .iter()
                 .find(|game| game.id == id)
-                .and_then(|game| (game.kind == GameKind::Steam).then(|| game.path.clone()));
-            let targets = (session.pgid, session.pre_pgid, steam_app);
+                .map(|game| {
+                    (
+                        (game.kind == GameKind::Steam).then(|| game.path.clone()),
+                        (game.kind == GameKind::Epic).then(|| game.path.clone()),
+                    )
+                })
+                .unwrap_or((None, None));
+            let targets = (session.pgid, session.pre_pgid, steam_app, epic_app);
             let already_armed = ui_st
                 .confirm_stop_for
                 .as_ref()
@@ -60,10 +70,12 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &AppState) {
 
     if let Some(action) = stop_action {
         match action {
-            Some((pgid, pre_pgid, steam_app)) => {
+            Some((pgid, pre_pgid, steam_app, epic_app)) => {
                 window.set_confirm_stop(false);
                 if let Some(app_id) = steam_app {
                     stop_steam_game(&app_id);
+                } else if let Some(identity) = epic_app {
+                    stop_epic_game(&identity);
                 } else {
                     stop_process_group(pgid, pre_pgid);
                     kill_marked_processes(&id);
@@ -199,6 +211,7 @@ fn begin_launch(
 ) {
     let tracks = plan.tracks_session;
     let is_steam = game.kind == GameKind::Steam;
+    let is_epic = game.kind == GameKind::Epic && !arcana::epic::is_launcher(&game.path);
     match spawn(&plan) {
         Ok(mut spawned) => {
             set_notice(window, NoticeKind::None, None);
@@ -206,6 +219,7 @@ fn begin_launch(
             let overlay = LaunchOverlay {
                 id: id.clone(),
                 is_steam,
+                is_epic,
                 shown_at,
                 prefix: game.prefix.clone(),
                 exe_path: game.path.clone(),
@@ -258,6 +272,13 @@ fn begin_launch(
                     }
                 });
                 watch_steam_game(app_id, id, ui.clone(), state.shared.clone());
+            } else if tracks && is_epic {
+                let identity = game.path.clone();
+                let mut child = spawned.child;
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                watch_epic_game(identity, id, ui.clone(), state.shared.clone());
             } else if tracks {
                 watch_game(spawned.child, id, ui.clone(), state.shared.clone());
             } else {
@@ -292,6 +313,7 @@ fn cancel_launch(ui: &slint::Weak<MainWindow>, state: &AppState) {
         let mut kill_targets = None;
         let mut restore_last = None;
         let steam_app = overlay.is_steam.then(|| overlay.exe_path.clone());
+        let epic_app = overlay.is_epic.then(|| overlay.exe_path.clone());
         if let Some(session) = app.live.get_mut(&overlay.id) {
             session.cancelled = true;
             kill_targets = Some((session.pgid, session.pre_pgid));
@@ -303,14 +325,19 @@ fn cancel_launch(ui: &slint::Weak<MainWindow>, state: &AppState) {
             }
             save_library_noticing(&window, &app.library_path, &app.library);
         }
-        Some((overlay.id, steam_app, kill_targets))
+        Some((overlay.id, steam_app, epic_app, kill_targets))
     };
 
-    let Some((id, steam_app, kill_targets)) = taken else {
+    let Some((id, steam_app, epic_app, kill_targets)) = taken else {
         return;
     };
     if let Some(app_id) = steam_app {
         stop_steam_game(&app_id);
+    } else if let Some(identity) = epic_app {
+        stop_epic_game(&identity);
+        if let Some((pgid, pre_pgid)) = kill_targets {
+            stop_process_group(pgid, pre_pgid);
+        }
     } else {
         if let Some((pgid, pre_pgid)) = kill_targets {
             stop_process_group(pgid, pre_pgid);
@@ -343,19 +370,24 @@ fn spawn_launch_watcher(
             if !still_active {
                 return;
             }
-            let exited_early = !overlay.is_steam && !app.live.contains_key(&overlay.id);
+            let store_launch = overlay.is_steam || overlay.is_epic;
+            let exited_early = !store_launch && !app.live.contains_key(&overlay.id);
             exited_early
         };
 
         let elapsed = overlay.shown_at.elapsed();
-        let child_ready = !status && overlay.is_steam && steam_game_is_showing(&overlay.exe_path);
+        let child_ready = !status
+            && (overlay.is_steam && steam_game_is_showing(&overlay.exe_path)
+                || overlay.is_epic && epic_game_is_running(&overlay.exe_path));
         if !status && !child_ready && elapsed < Duration::from_millis(1000) {
             continue;
         }
 
-        let exe_ready =
-            !status && !overlay.is_steam && is_umu_exe_running(&overlay.prefix, &overlay.exe_path);
-        let max_wait = if overlay.is_steam {
+        let exe_ready = !status
+            && !overlay.is_steam
+            && !overlay.is_epic
+            && is_umu_exe_running(&overlay.prefix, &overlay.exe_path);
+        let max_wait = if overlay.is_steam || overlay.is_epic {
             // The game process exists through Proton boot and shader replay,
             // before its window is on screen. Cancel still closes immediately.
             Duration::from_secs(600)
@@ -369,12 +401,12 @@ fn spawn_launch_watcher(
         let shared_handle = shared.clone();
         let ov_id = overlay.id.clone();
         let ov_shown = overlay.shown_at;
-        let steam = overlay.is_steam;
+        let store_launch = overlay.is_steam || overlay.is_epic;
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = ui_handle.upgrade() else {
                 return;
             };
-            let focus_lost = !steam && !window.get_window_focused();
+            let focus_lost = !store_launch && !window.get_window_focused();
             if !(close_without_focus || focus_lost) {
                 return;
             }
@@ -417,7 +449,28 @@ fn watch_game(
 ) {
     std::thread::spawn(move || {
         let _ = child.wait();
-        finish_session(id, ui, shared, None);
+        finish_session(id, ui, shared, None, None);
+    });
+}
+
+fn watch_epic_game(
+    identity: String,
+    id: String,
+    ui: slint::Weak<MainWindow>,
+    shared: Arc<Mutex<SharedState>>,
+) {
+    std::thread::spawn(move || {
+        let end = wait_epic_session(&identity, || {
+            let app = shared.lock().expect("shared state");
+            match app.live.get(&id) {
+                None => EpicWaitControl::Abort,
+                Some(session) if session.cancelled => EpicWaitControl::Cancelled,
+                Some(_) => EpicWaitControl::Continue,
+            }
+        });
+        if end != EpicSessionEnd::Aborted {
+            finish_session(id, ui, shared, None, Some(end));
+        }
     });
 }
 
@@ -437,7 +490,7 @@ fn watch_steam_game(
             }
         });
         if end != SteamSessionEnd::Aborted {
-            finish_session(id, ui, shared, Some(end));
+            finish_session(id, ui, shared, Some(end), None);
         }
     });
 }
@@ -447,7 +500,7 @@ fn session_failed_to_start(
     cancelled: bool,
     exe_running: bool,
 ) -> bool {
-    matches!(overlay, Some(cur) if !cur.is_steam) && !cancelled && !exe_running
+    matches!(overlay, Some(cur) if !cur.is_steam && !cur.is_epic) && !cancelled && !exe_running
 }
 
 fn allow_steam_shutdown_for(steam_end: Option<SteamSessionEnd>) -> bool {
@@ -463,6 +516,7 @@ fn finish_session(
     ui: slint::Weak<MainWindow>,
     shared: Arc<Mutex<SharedState>>,
     steam_end: Option<SteamSessionEnd>,
+    epic_end: Option<EpicSessionEnd>,
 ) {
     let _ = slint::invoke_from_event_loop(move || {
         with_app_state(&shared, |state| {
@@ -505,19 +559,21 @@ fn finish_session(
                 let failed_start =
                     session_failed_to_start(overlay.as_ref(), session.cancelled, exe_running);
                 let steam_timed_out = matches!(steam_end, Some(SteamSessionEnd::TimedOut));
-                if failed_start || steam_timed_out {
+                let epic_restore = epic_end.is_some_and(epic_restores_last_played);
+                let count_epic = epic_end.is_none_or(epic_counts_playtime);
+                if failed_start || steam_timed_out || epic_restore {
                     if let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) {
                         game.last_played = session.prev_last_played;
                     }
                     save_library_noticing(&window, &app.library_path, &app.library);
-                } else if !session.cancelled {
+                } else if !session.cancelled && count_epic {
                     let elapsed = session.started.elapsed().as_secs();
                     if let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) {
                         note_session(game, elapsed);
                     }
                     save_library_noticing(&window, &app.library_path, &app.library);
                 }
-                let shutdown = if allow_steam_shutdown_for(steam_end) {
+                let shutdown = if epic_end.is_none() && allow_steam_shutdown_for(steam_end) {
                     owned_steam_shutdown(&mut app)
                 } else {
                     None
@@ -683,6 +739,7 @@ mod tests {
         LaunchOverlay {
             id: "example".into(),
             is_steam,
+            is_epic: false,
             shown_at: Instant::now(),
             prefix: String::new(),
             exe_path: String::new(),

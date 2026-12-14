@@ -8,7 +8,14 @@ use arcana::wallpaper::CurrentArtPaths;
 use crate::app_state::*;
 use crate::shelf::{publish, remember_selected_id};
 use crate::stage::{apply_play_accent, invalidate_game_caches, set_hero_smooth, spawn_wallpapers};
-use crate::{AppMode, ArtBridge, GameCard, MainWindow, NoticeKind, SheetBridge, SteamOption};
+use crate::{
+    AppMode, ArtBridge, GameCard, MainWindow, NoticeKind, SheetBridge, SteamOption, StoreBadge,
+};
+
+pub(crate) const SOURCE_STEAM: i32 = 2;
+pub(crate) const SOURCE_EPIC_GAME: i32 = 3;
+pub(crate) const SOURCE_EPIC_LAUNCHER: i32 = 4;
+pub(crate) const SOURCE_FIRST_CLIENT: i32 = 5;
 
 fn draft_initial(title: &str) -> (SharedString, i32) {
     let trimmed = title.trim();
@@ -86,6 +93,7 @@ pub(crate) fn open_add_panel(ui: &MainWindow, state: &AppState) {
         running: false,
         favorite: false,
         loading: false,
+        store_badge: StoreBadge::None,
     });
     ui.set_draft_stage(true);
     ui.set_current_title(placeholder.into());
@@ -198,6 +206,12 @@ fn source_labels(lang: &str) -> Vec<String> {
             "Linux game".to_string()
         },
         "Steam".to_string(),
+        if lang == "fr" {
+            "Jeu Epic".to_string()
+        } else {
+            "Epic game".to_string()
+        },
+        "Epic Games (preview)".to_string(),
     ];
     for client in arcana::stores::clients() {
         labels.push(client.title.to_string());
@@ -317,6 +331,30 @@ fn load_steam_games(ui: &MainWindow, state: &AppState) {
             name: game.name,
         })
         .collect::<Vec<_>>();
+    fill_picker(ui, state, rows);
+}
+
+fn load_epic_games(ui: &MainWindow, state: &AppState) {
+    let needs_launcher = !arcana::epic::handler_present();
+    ui.global::<SheetBridge>()
+        .set_epic_needs_launcher(needs_launcher);
+    let rows = if needs_launcher {
+        Vec::new()
+    } else {
+        arcana::epic::installed_games()
+            .into_iter()
+            .map(|game| SteamRow {
+                mark: game_monogram(&game.title),
+                icon: None,
+                app_id: game.identity,
+                name: game.title,
+            })
+            .collect()
+    };
+    fill_picker(ui, state, rows);
+}
+
+fn fill_picker(ui: &MainWindow, state: &AppState, rows: Vec<SteamRow>) {
     {
         let mut ui_st = state.ui_mut();
         let picks = &mut ui_st.steam_picks;
@@ -330,6 +368,16 @@ fn load_steam_games(ui: &MainWindow, state: &AppState) {
     clear_steam_choice(ui);
 }
 
+pub(crate) fn source_store_badge(source: i32) -> StoreBadge {
+    if source == SOURCE_STEAM {
+        StoreBadge::Steam
+    } else if source == SOURCE_EPIC_GAME {
+        StoreBadge::Epic
+    } else {
+        StoreBadge::None
+    }
+}
+
 pub(crate) fn apply_add_source(ui: &MainWindow, state: &AppState, source: i32) {
     let locked_source = state.shared().install.as_ref().map(|slot| slot.source);
     if let Some(locked_source) = locked_source {
@@ -338,12 +386,33 @@ pub(crate) fn apply_add_source(ui: &MainWindow, state: &AppState, source: i32) {
         }
         return;
     }
-    if source == 2 {
+    let mut card = ui.get_draft_card();
+    card.store_badge = source_store_badge(source);
+    ui.set_draft_card(card);
+    ui.global::<SheetBridge>().set_epic_ready(false);
+    ui.global::<SheetBridge>().set_epic_needs_launcher(false);
+    if source == SOURCE_STEAM {
         load_steam_games(ui, state);
         return;
     }
-    if source >= 3 {
-        let Some(client) = arcana::stores::client_at((source - 3) as usize) else {
+    if source == SOURCE_EPIC_GAME {
+        load_epic_games(ui, state);
+        return;
+    }
+    if source == SOURCE_EPIC_LAUNCHER {
+        ui.global::<SheetBridge>()
+            .set_epic_ready(arcana::epic::handler_present());
+        if ui.global::<SheetBridge>().get_new_title().trim().is_empty() {
+            handle_edit_new_title(ui, state, arcana::epic::LAUNCHER_TITLE);
+        }
+        set_art_query_quietly(ui, state, arcana::epic::LAUNCHER_TITLE, true);
+        crate::art_panel::set_art_hint(state, None, arcana::epic::LAUNCHER_TITLE);
+        crate::art_panel::start_art_search(ui, state, arcana::epic::LAUNCHER_TITLE.to_string());
+        return;
+    }
+    if source >= SOURCE_FIRST_CLIENT {
+        let Some(client) = arcana::stores::client_at((source - SOURCE_FIRST_CLIENT) as usize)
+        else {
             return;
         };
         ui.global::<SheetBridge>().set_new_path(SharedString::new());
@@ -420,7 +489,9 @@ pub(crate) fn pick_steam_game(ui: &MainWindow, state: &AppState, index: i32) {
         handle_edit_new_title(ui, state, &row.name);
     }
     set_art_query_quietly(ui, state, &row.name, true);
-    crate::art_panel::set_art_hint(state, Some(row.app_id), &row.name);
+    let app_id =
+        (ui.global::<SheetBridge>().get_add_source() == SOURCE_STEAM).then_some(row.app_id);
+    crate::art_panel::set_art_hint(state, app_id, &row.name);
     crate::art_panel::start_art_search(ui, state, row.name);
 }
 
@@ -440,11 +511,65 @@ pub(crate) fn confirm_add(ui: &slint::Weak<MainWindow>, state: &AppState) {
         confirm_exe(ui, state);
     } else if source == 1 {
         confirm_linux(ui, state);
-    } else if source == 2 {
+    } else if source == SOURCE_STEAM {
         confirm_steam(ui, state);
+    } else if source == SOURCE_EPIC_GAME {
+        confirm_epic(ui, state);
+    } else if source == SOURCE_EPIC_LAUNCHER {
+        crate::install_client::confirm_epic_preview(ui, state, source);
     } else {
         crate::install_client::confirm_client(ui, state, source);
     }
+}
+
+pub(crate) fn add_epic_launcher(ui: &slint::Weak<MainWindow>, state: &AppState) -> bool {
+    let Some(window) = ui.upgrade() else {
+        return false;
+    };
+    let typed = window.global::<SheetBridge>().get_new_title().to_string();
+    let title = if typed.trim().is_empty() {
+        arcana::epic::LAUNCHER_TITLE.to_string()
+    } else {
+        typed
+    };
+    let game = {
+        let app = state.shared();
+        if import::epic_taken(&app.library.games, arcana::epic::LAUNCHER_ID) {
+            set_notice(&window, NoticeKind::Duplicate, None);
+            return false;
+        }
+        import::new_epic_game(&title, arcana::epic::LAUNCHER_ID, &app.library.ids())
+    };
+    commit_new_game(ui, state, game);
+    true
+}
+
+fn confirm_epic(ui: &slint::Weak<MainWindow>, state: &AppState) {
+    let Some(window) = ui.upgrade() else {
+        return;
+    };
+    let row = {
+        let ui_st = state.ui();
+        let picks = &ui_st.steam_picks;
+        picks.chosen.and_then(|slot| picks.games.get(slot).cloned())
+    };
+    let Some(row) = row else {
+        set_notice(&window, NoticeKind::NeedEpic, None);
+        return;
+    };
+    let identity = row.app_id;
+    let name = row.name;
+    let typed = window.global::<SheetBridge>().get_new_title().to_string();
+    let title = if typed.trim().is_empty() { name } else { typed };
+    let game = {
+        let app = state.shared();
+        if import::epic_taken(&app.library.games, &identity) {
+            set_notice(&window, NoticeKind::Duplicate, None);
+            return;
+        }
+        import::new_epic_game(&title, &identity, &app.library.ids())
+    };
+    commit_new_game(ui, state, game);
 }
 
 fn confirm_linux(ui: &slint::Weak<MainWindow>, state: &AppState) {
@@ -751,7 +876,11 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
 
 #[cfg(test)]
 mod tests {
-    use super::{linked_art_query, title_blur_searches};
+    use super::{
+        linked_art_query, source_store_badge, title_blur_searches, SOURCE_EPIC_GAME,
+        SOURCE_EPIC_LAUNCHER, SOURCE_FIRST_CLIENT, SOURCE_STEAM,
+    };
+    use crate::StoreBadge;
 
     #[test]
     fn linked_art_query_follows_a_title_until_it_is_edited() {
@@ -770,5 +899,15 @@ mod tests {
         assert!(!title_blur_searches("setup", "setup"));
         assert!(!title_blur_searches("  ", "setup"));
         assert!(!title_blur_searches(" Baldur ", "Baldur"));
+    }
+
+    #[test]
+    fn source_store_badge_only_marks_steam_and_epic_games() {
+        assert_eq!(source_store_badge(0), StoreBadge::None);
+        assert_eq!(source_store_badge(1), StoreBadge::None);
+        assert_eq!(source_store_badge(SOURCE_STEAM), StoreBadge::Steam);
+        assert_eq!(source_store_badge(SOURCE_EPIC_GAME), StoreBadge::Epic);
+        assert_eq!(source_store_badge(SOURCE_EPIC_LAUNCHER), StoreBadge::None);
+        assert_eq!(source_store_badge(SOURCE_FIRST_CLIENT), StoreBadge::None);
     }
 }

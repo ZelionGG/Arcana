@@ -270,7 +270,9 @@ fn request_remove(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(game) = app.library.games.iter().find(|game| game.id == id) else {
         return;
     };
-    let has_prefix = game.kind != GameKind::Steam && !game.prefix.trim().is_empty();
+    let has_prefix = game.kind != GameKind::Steam
+        && game.kind != GameKind::Epic
+        && !game.prefix.trim().is_empty();
     let shared = has_prefix && import::prefix_shared(&app.library.games, &game.prefix, &game.id);
     let path = game.prefix.clone();
     drop(app);
@@ -367,7 +369,8 @@ fn run_tool(ui: &slint::Weak<MainWindow>, state: &AppState, tool: PrefixTool) {
         };
         game
     };
-    if game.kind == GameKind::Steam || game.kind == GameKind::Native {
+    if game.kind == GameKind::Steam || game.kind == GameKind::Epic || game.kind == GameKind::Native
+    {
         return;
     }
     let (name, refresh) = {

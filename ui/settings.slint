@@ -141,6 +141,7 @@ export component SettingsScreen inherits Rectangle {
                             VerticalLayout {
                                 spacing: 0px;
                                 ToggleRow { label: @tr("Gamepad navigation"); checked <=> SettingsBridge.set-gamepad; }
+                                ToggleRow { label: @tr("Platform logos"); checked <=> SettingsBridge.set-store-badges; }
                                 ToggleRow { label: @tr("Hide when a game starts"); checked <=> SettingsBridge.set-close-launch; }
                                 ToggleRow { label: @tr("Quit Steam when a game closes"); checked <=> SettingsBridge.set-quit-steam; }
                                 Text {

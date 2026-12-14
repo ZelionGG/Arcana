@@ -71,6 +71,8 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &AppState) {
     ui.global::<SettingsBridge>()
         .set_set_gamepad(settings.gamepad_navigation);
     ui.global::<SettingsBridge>()
+        .set_set_store_badges(settings.show_store_badges);
+    ui.global::<SettingsBridge>()
         .set_set_close_launch(settings.auto_close_on_launch);
     ui.global::<SettingsBridge>()
         .set_set_quit_steam(settings.quit_steam_on_close);
@@ -160,6 +162,7 @@ fn draft_settings(window: &MainWindow, state: &AppState) -> AppSettings {
         verbose_logs: window.global::<SettingsBridge>().get_set_verbose(),
         language: language.to_string(),
         gamepad_navigation: window.global::<SettingsBridge>().get_set_gamepad(),
+        show_store_badges: window.global::<SettingsBridge>().get_set_store_badges(),
         auto_close_on_launch: window.global::<SettingsBridge>().get_set_close_launch(),
         quit_steam_on_close: window.global::<SettingsBridge>().get_set_quit_steam(),
         system_tray: window.global::<SettingsBridge>().get_set_tray(),
@@ -299,6 +302,9 @@ fn commit_settings(window: &MainWindow, state: &AppState, write: PinWrite, leave
         save_settings_noticing(window, &app.settings_path, &app.settings);
         (art_changed, has_key)
     };
+    window
+        .global::<SettingsBridge>()
+        .set_show_store_badges(next.show_store_badges);
     crate::gamepad::set_gamepad(next.gamepad_navigation);
     let _ = import::sync_autostart(&next);
     crate::tray::apply(window, state);

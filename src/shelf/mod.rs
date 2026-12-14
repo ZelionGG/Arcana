@@ -5,11 +5,13 @@ use std::time::{Duration, Instant};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use arcana::hidden_pin;
-use arcana::model::{category_names, game_monogram, row_games, Game, HiddenRelock, LibraryFilter};
+use arcana::model::{
+    category_names, game_monogram, row_games, Game, GameKind, HiddenRelock, LibraryFilter,
+};
 
 use crate::app_state::*;
 use crate::stage::{cached_cover, preload_covers, sync_selection, window_viewport_bucket};
-use crate::{AppMode, GameCard, HiddenPinBridge, MainWindow, ShelfTile};
+use crate::{AppMode, GameCard, HiddenPinBridge, MainWindow, ShelfTile, StoreBadge};
 
 pub(crate) fn shift_filter(ui: &MainWindow, state: &AppState, delta: i32) {
     if ui.get_mode() != AppMode::Shelf || ui.global::<HiddenPinBridge>().get_open() {
@@ -496,6 +498,14 @@ fn publish_gap(ui: &MainWindow, state: &AppState, gap: SelectGap) {
     sync_selection(ui, state, false);
 }
 
+pub(crate) fn store_badge_for_game(game: &Game) -> StoreBadge {
+    match game.kind {
+        GameKind::Steam => StoreBadge::Steam,
+        GameKind::Epic if !arcana::epic::is_launcher(&game.path) => StoreBadge::Epic,
+        GameKind::Epic | GameKind::Umu | GameKind::Native => StoreBadge::None,
+    }
+}
+
 pub(crate) fn card_from(game: &Game, running: bool, loading: bool, scale: f32) -> GameCard {
     let (cover, has_cover) = cached_cover(&game.cover, scale);
     let initial = game_monogram(&game.title);
@@ -511,6 +521,7 @@ pub(crate) fn card_from(game: &Game, running: bool, loading: bool, scale: f32) -
         running,
         favorite: game.favorite,
         loading,
+        store_badge: store_badge_for_game(game),
     }
 }
 

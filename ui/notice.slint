@@ -12,6 +12,7 @@ export component NoticeLabel inherits Text {
         : root.notice == NoticeKind.prefix ? @tr("Could not create the prefix.")
         : root.notice == NoticeKind.duplicate ? @tr("This game is already in the library.")
         : root.notice == NoticeKind.need-steam ? @tr("Choose a Steam game.")
+        : root.notice == NoticeKind.need-epic ? @tr("Choose an Epic game.")
         : root.notice == NoticeKind.install ? @tr("The client was not installed.")
         : root.notice == NoticeKind.download ? @tr("Could not download the installer.")
         : root.notice == NoticeKind.running ? @tr("Stop the game before removing it.")

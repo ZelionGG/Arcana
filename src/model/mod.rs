@@ -23,6 +23,7 @@ pub enum GameKind {
     Umu,
     Steam,
     Native,
+    Epic,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,6 +142,8 @@ pub struct AppSettings {
     pub language: String,
     #[serde(default = "default_true")]
     pub gamepad_navigation: bool,
+    #[serde(default = "default_true")]
+    pub show_store_badges: bool,
     #[serde(default)]
     pub auto_close_on_launch: bool,
     #[serde(default = "default_true")]
@@ -314,6 +317,7 @@ impl Default for AppSettings {
             verbose_logs: false,
             language: String::new(),
             gamepad_navigation: true,
+            show_store_badges: true,
             auto_close_on_launch: false,
             quit_steam_on_close: true,
             system_tray: false,
@@ -402,7 +406,7 @@ impl Game {
     }
 
     pub fn is_locked(&self) -> bool {
-        if self.kind == GameKind::Steam {
+        if self.kind == GameKind::Steam || self.kind == GameKind::Epic {
             return false;
         }
         !PathBuf::from(&self.path).is_file()

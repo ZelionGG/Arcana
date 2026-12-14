@@ -226,11 +226,105 @@ fn run_client_install(
     arcana::stores::adopt_client(client, title, prefix, &existing).ok_or(ClientError::Failed)
 }
 
+pub(crate) fn confirm_epic_preview(ui: &slint::Weak<MainWindow>, state: &AppState, source: i32) {
+    let Some(window) = ui.upgrade() else {
+        return;
+    };
+    let step = arcana::epic::preview_step(
+        arcana::epic::handler_present(),
+        arcana::epic::appimage_path().is_file(),
+    );
+    if step == arcana::epic::PreviewStep::Add {
+        crate::add_game::add_epic_launcher(ui, state);
+        return;
+    }
+    let previous_mode = window.get_mode();
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut app = state.shared();
+        if app.install.is_some() {
+            return;
+        }
+        app.install = Some(InstallSlot {
+            cancel: cancel.clone(),
+            pgid: Arc::new(Mutex::new(None)),
+            source,
+            previous_mode,
+        });
+    }
+    set_notice(&window, NoticeKind::None, None);
+    let launch = window.global::<LaunchBridge>();
+    launch.set_launch_install(true);
+    launch.set_launch_note("Epic Games".into());
+    launch.set_launch_fetch(false);
+    window.set_mode(AppMode::Launching);
+
+    let ui_worker = ui.clone();
+    let shared_worker = state.shared.clone();
+    std::thread::spawn(move || {
+        let gate = Arc::new(ProgressGate::new(ProgressOwner::Download));
+        let outcome = arcana::epic::install_preview(&cancel, |received, total| {
+            paint_if_owner(
+                &ui_worker,
+                &gate,
+                ProgressOwner::Download,
+                &cancel,
+                arcana::runtime::FetchEvent::Download {
+                    label: "Epic Games Launcher".into(),
+                    received,
+                    total,
+                },
+            );
+        });
+        clear_install(&shared_worker, &cancel);
+        let ui_done = ui_worker.clone();
+        let shared_done = shared_worker.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(window) = ui_done.upgrade() else {
+                return;
+            };
+            let launch = window.global::<LaunchBridge>();
+            launch.set_launch_fetch(false);
+            launch.set_launch_install(false);
+            launch.set_launch_note(SharedString::new());
+            let sheet = window.global::<SheetBridge>();
+            sheet.set_add_busy(false);
+            sheet.set_add_status(SharedString::new());
+            match outcome {
+                Ok(()) => {
+                    let mut added = false;
+                    with_app_state(&shared_done, |state| {
+                        added = crate::add_game::add_epic_launcher(&ui_done, state);
+                    });
+                    if !added && window.get_mode() == AppMode::Launching {
+                        window.set_mode(previous_mode);
+                    }
+                }
+                Err(InstallStop::Cancelled) => {
+                    if window.get_mode() == AppMode::Launching {
+                        window.set_mode(previous_mode);
+                    }
+                }
+                Err(InstallStop::Download) => {
+                    set_notice(&window, NoticeKind::Download, None);
+                    window.set_mode(previous_mode);
+                }
+                Err(InstallStop::Failed) => {
+                    set_notice(&window, NoticeKind::Install, None);
+                    window.set_mode(previous_mode);
+                }
+            }
+        });
+    });
+}
+
 pub(crate) fn confirm_client(ui: &slint::Weak<MainWindow>, state: &AppState, source: i32) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let Some(client) = arcana::stores::client_at((source - 3) as usize) else {
+    let Some(client) =
+        arcana::stores::client_at((source - crate::add_game::SOURCE_FIRST_CLIENT) as usize)
+    else {
         return;
     };
     let title = window.global::<SheetBridge>().get_new_title().to_string();

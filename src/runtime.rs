@@ -27,7 +27,7 @@ pub enum GamePrepare {
 }
 
 pub fn game_prepare(game: &Game, settings: &AppSettings) -> GamePrepare {
-    if game.kind == GameKind::Steam || game.linux_direct() {
+    if game.kind == GameKind::Steam || game.kind == GameKind::Epic || game.linux_direct() {
         GamePrepare::Direct
     } else if game.kind == GameKind::Native {
         GamePrepare::LinuxRuntime

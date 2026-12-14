@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use slint::ComponentHandle;
 
+use arcana::epic::{epic_counts_playtime, wait_epic_session, EpicWaitControl};
 use arcana::import::{self, load_or_import, save_library};
 use arcana::launch::{
     any_steam_game_running, plan_game_with, shutdown_steam, spawn, steam_client_is_running,
@@ -169,7 +170,7 @@ fn headless_launch(id: &str) -> Result<i32, String> {
     }
     let started = Instant::now();
     let mut spawned = spawn(&plan)?;
-    let mut steam_timed_out = false;
+    let mut skip_note = false;
     let code = if game.kind == GameKind::Steam {
         let adopt = !steam_client_is_running();
         let end = wait_steam_session(&game.path, || {
@@ -186,10 +187,22 @@ fn headless_launch(id: &str) -> Result<i32, String> {
             shutdown_steam(&tools.steam);
         }
         if matches!(end, SteamSessionEnd::TimedOut) {
-            steam_timed_out = true;
+            skip_note = true;
             1
         } else {
             0
+        }
+    } else if game.kind == GameKind::Epic {
+        let end = wait_epic_session(&game.path, || {
+            let _ = spawned.child.try_wait();
+            EpicWaitControl::Continue
+        });
+        let _ = spawned.child.try_wait();
+        if epic_counts_playtime(end) {
+            0
+        } else {
+            skip_note = true;
+            1
         }
     } else {
         spawned
@@ -199,7 +212,7 @@ fn headless_launch(id: &str) -> Result<i32, String> {
             .code()
             .unwrap_or(1)
     };
-    if !steam_timed_out {
+    if !skip_note {
         let elapsed = started.elapsed().as_secs();
         if let Some(game) = library.games.iter_mut().find(|game| game.id == id) {
             note_session(game, elapsed);
@@ -337,6 +350,8 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
         ui.set_preview_volume(app.settings.preview_volume);
         ui.set_preview_muted(app.settings.preview_muted);
         ui.set_preview_quality_choice(app.settings.preview_quality);
+        ui.global::<SettingsBridge>()
+            .set_show_store_badges(app.settings.show_store_badges);
     }
     let _ = slint::set_xdg_app_id("arcana");
     let (init_bw, init_bh, init_pct) = stage::window_viewport_bucket(&ui);

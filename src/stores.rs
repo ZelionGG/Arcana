@@ -29,7 +29,6 @@ pub struct StoreClient {
 #[derive(Clone, Copy)]
 enum InstallKind {
     Exe(&'static [&'static str]),
-    Msi,
 }
 
 const CLIENTS: &[StoreClient] = &[
@@ -71,18 +70,6 @@ const CLIENTS: &[StoreClient] = &[
         wayland_off: true,
         writecopy: false,
         kind: InstallKind::Exe(&["/S"]),
-    },
-    StoreClient {
-        id: "epic",
-        title: "Epic Games",
-        url: "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi",
-        file_name: "EpicGamesLauncherInstaller.msi",
-        exe: "drive_c/Program Files/Epic Games/Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe",
-        launch_arguments: "PROTON_ENABLE_WAYLAND=0",
-        opens_window: true,
-        wayland_off: true,
-        writecopy: false,
-        kind: InstallKind::Msi,
     },
     StoreClient {
         id: "gog",
@@ -296,18 +283,9 @@ fn install_plan(
         env.push(("WINE_SIMULATE_WRITECOPY".into(), "1".into()));
     }
     let mut argv = vec![umu.to_string_lossy().into_owned()];
-    match client.kind {
-        InstallKind::Msi => {
-            argv.push("msiexec".into());
-            argv.push("/i".into());
-            argv.push(installer.to_string_lossy().into_owned());
-            argv.push("/passive".into());
-        }
-        InstallKind::Exe(args) => {
-            argv.push(installer.to_string_lossy().into_owned());
-            argv.extend(args.iter().map(|arg| (*arg).to_string()));
-        }
-    }
+    let InstallKind::Exe(args) = client.kind;
+    argv.push(installer.to_string_lossy().into_owned());
+    argv.extend(args.iter().map(|arg| (*arg).to_string()));
     CommandPlan {
         env,
         argv,
@@ -318,7 +296,7 @@ fn install_plan(
     }
 }
 
-fn download(
+pub(crate) fn download(
     url: &str,
     dest: &Path,
     cancel: &AtomicBool,
@@ -430,7 +408,6 @@ mod tests {
         assert!(!client_taken(&[], client));
         assert!(client_id("battle").unwrap().opens_window);
         assert!(client_id("amazon").unwrap().opens_window);
-        assert!(client_id("epic").unwrap().opens_window);
         assert!(!client_id("ea").unwrap().opens_window);
         assert!(!client_id("gog").unwrap().opens_window);
         assert!(!client_id("ubisoft").unwrap().opens_window);
@@ -453,7 +430,6 @@ mod tests {
                 "amazon",
                 "battle",
                 "ea",
-                "epic",
                 "gog",
                 "rockstar",
                 "ubisoft",
