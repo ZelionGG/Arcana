@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -10,7 +11,11 @@ use arcana::model::{
 };
 
 use crate::app_state::*;
-use crate::stage::{cached_cover, preload_covers, sync_selection, window_viewport_bucket};
+use crate::stage::{
+    cached_cover, hidden_prefetch_fingerprints, missing_hidden_covers, preload_covers,
+    sync_selection, warm_covers, window_viewport_bucket,
+};
+use crate::stage_cache::detail_lru_contains;
 use crate::{AppMode, GameCard, HiddenPinBridge, MainWindow, ShelfTile, StoreBadge};
 
 pub(crate) fn shift_filter(ui: &MainWindow, state: &AppState, delta: i32) {
@@ -496,6 +501,31 @@ fn publish_gap(ui: &MainWindow, state: &AppState, gap: SelectGap) {
     }
     ui.set_row_seen(true);
     sync_selection(ui, state, false);
+    warm_hidden_row_once(ui, state);
+}
+
+fn warm_hidden_row_once(ui: &MainWindow, state: &AppState) {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let scale = ui.window().scale_factor();
+    let games = state.shared().library.games.clone();
+    let cached = with_ui_caches(|c| c.cover_cache.keys().cloned().collect());
+    warm_covers(missing_hidden_covers(&games, &cached), scale);
+    warm_hidden_detail(state);
+}
+
+pub(crate) fn warm_hidden_detail(state: &AppState) {
+    let (games, bucket) = {
+        let shared = state.shared();
+        (shared.library.games.clone(), shared.loader.bucket())
+    };
+    let pending: Vec<_> = hidden_prefetch_fingerprints(&games)
+        .into_iter()
+        .filter(|fp| !detail_lru_contains(fp, bucket))
+        .collect();
+    state.shared().loader.enqueue_prefetch(pending);
 }
 
 pub(crate) fn store_badge_for_game(game: &Game) -> StoreBadge {

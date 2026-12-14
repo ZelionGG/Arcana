@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use arcana::model::{shot_row, Game};
 use arcana::wallpaper::{
     blur_hero_rgb, extract_icon_accent, load_cover_thumb_rgba_scaled, load_hero_rgb_for_viewport,
@@ -5,6 +8,8 @@ use arcana::wallpaper::{
 };
 
 use crate::app_state::*;
+
+static COVER_WARM_BUSY: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn forget_details_for(id: &str) {
     with_ui_caches(|c| {
@@ -53,6 +58,77 @@ pub(crate) fn invalidate_game_caches(game_id: &str, cover_paths: &[&str]) {
     });
 }
 
+pub(crate) fn missing_hidden_covers(games: &[Game], cached: &HashSet<String>) -> Vec<String> {
+    let mut missing = Vec::new();
+    for game in games {
+        if !game.hidden || game.cover.is_empty() || cached.contains(&game.cover) {
+            continue;
+        }
+        if !missing.iter().any(|path| path == &game.cover) {
+            missing.push(game.cover.clone());
+        }
+    }
+    missing
+}
+
+pub(crate) fn hidden_prefetch_fingerprints(games: &[Game]) -> Vec<AssetFingerprint> {
+    games
+        .iter()
+        .filter(|game| game.hidden)
+        .take(2)
+        .filter_map(|game| {
+            let fp = fingerprint_of(game);
+            (!fp.is_empty()).then_some(fp)
+        })
+        .collect()
+}
+
+fn decode_cover_batch(
+    missing: &[String],
+    target_edge: u32,
+) -> Vec<(String, Option<(SendPixelBuf, Option<IconAccent>)>)> {
+    let workers = missing.len().min(4);
+    let chunk_size = missing.len().div_ceil(workers);
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = missing
+            .chunks(chunk_size)
+            .map(|slice| {
+                let edge = target_edge;
+                scope.spawn(move || {
+                    slice
+                        .iter()
+                        .map(|path| {
+                            let loaded = load_cover_thumb_rgba_scaled(path, edge).map(|raw| {
+                                let acc = extract_icon_accent(&raw);
+                                (SendPixelBuf::from_raw(raw), acc)
+                            });
+                            (path.clone(), loaded)
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|handle| handle.join().unwrap_or_default())
+            .collect()
+    })
+}
+
+fn store_decoded_covers(decoded: Vec<(String, Option<(SendPixelBuf, Option<IconAccent>)>)>) {
+    with_ui_caches(|c| {
+        for (path, loaded) in decoded {
+            let entry = if let Some((buf, acc)) = loaded {
+                (buf.into_image(), true, acc)
+            } else {
+                let (img, ok) = load_image(&path);
+                (img, ok, None)
+            };
+            c.cover_cache.insert(path, entry);
+        }
+    });
+}
+
 pub(crate) fn preload_covers(games: &[Game], scale: f32) {
     let mut missing: Vec<String> = Vec::new();
     with_ui_caches(|c| {
@@ -68,43 +144,25 @@ pub(crate) fn preload_covers(games: &[Game], scale: f32) {
     if missing.is_empty() {
         return;
     }
-    let target_edge = crate::stage::cover_edge_for_scale(scale);
-    let workers = missing.len().min(4);
-    let chunk_size = missing.len().div_ceil(workers);
-    let decoded: Vec<(String, Option<(SendPixelBuf, Option<IconAccent>)>)> =
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = missing
-                .chunks(chunk_size)
-                .map(|slice| {
-                    scope.spawn(move || {
-                        slice
-                            .iter()
-                            .map(|path| {
-                                let loaded =
-                                    load_cover_thumb_rgba_scaled(path, target_edge).map(|raw| {
-                                        let acc = extract_icon_accent(&raw);
-                                        (SendPixelBuf::from_raw(raw), acc)
-                                    });
-                                (path.clone(), loaded)
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .flat_map(|h| h.join().unwrap_or_default())
-                .collect()
+    let decoded = decode_cover_batch(&missing, crate::stage::cover_edge_for_scale(scale));
+    store_decoded_covers(decoded);
+}
+
+pub(crate) fn warm_covers(paths: Vec<String>, scale: f32) {
+    if paths.is_empty() {
+        return;
+    }
+    if COVER_WARM_BUSY.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let decoded = decode_cover_batch(&paths, crate::stage::cover_edge_for_scale(scale));
+        let posted = slint::invoke_from_event_loop(move || {
+            store_decoded_covers(decoded);
+            COVER_WARM_BUSY.store(false, Ordering::Release);
         });
-    with_ui_caches(|c| {
-        for (path, loaded) in decoded {
-            let entry = if let Some((buf, acc)) = loaded {
-                (buf.into_image(), true, acc)
-            } else {
-                let (img, ok) = load_image(&path);
-                (img, ok, None)
-            };
-            c.cover_cache.insert(path, entry);
+        if posted.is_err() {
+            COVER_WARM_BUSY.store(false, Ordering::Release);
         }
     });
 }
@@ -264,4 +322,66 @@ pub(crate) fn remember_cover(path: String, image: slint::Image, accent: Option<I
     with_ui_caches(|c| {
         c.cover_cache.insert(path, (image, true, accent));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use arcana::model::{ArtMode, Game, GameKind};
+
+    use super::missing_hidden_covers;
+
+    fn game(id: &str, hidden: bool, cover: &str) -> Game {
+        Game {
+            id: id.into(),
+            title: id.into(),
+            kind: GameKind::Native,
+            path: String::new(),
+            prefix: String::new(),
+            proton: String::new(),
+            umu_game_id: String::new(),
+            launch_arguments: String::new(),
+            game_arguments: String::new(),
+            pre_launch: String::new(),
+            gamemode: false,
+            mangohud: false,
+            gamescope: false,
+            hidden,
+            favorite: false,
+            categories: Vec::new(),
+            cover: cover.into(),
+            banner: String::new(),
+            icon: String::new(),
+            logo: String::new(),
+            cover_mode: ArtMode::Auto,
+            banner_mode: ArtMode::Auto,
+            logo_mode: ArtMode::Auto,
+            genres: Vec::new(),
+            release_year: String::new(),
+            screenshots: Vec::new(),
+            trailers: Vec::new(),
+            trailers_checked: false,
+            playtime_seconds: 0,
+            last_session_seconds: 0,
+            last_played: String::new(),
+            runtime: String::new(),
+        }
+    }
+
+    #[test]
+    fn missing_hidden_covers_skips_cached_and_visible_rows() {
+        let games = vec![
+            game("shelf", false, "/covers/shelf.png"),
+            game("blank", true, ""),
+            game("ready", true, "/covers/ready.png"),
+            game("secret", true, "/covers/secret.png"),
+            game("again", true, "/covers/secret.png"),
+        ];
+        let cached = HashSet::from(["/covers/ready.png".into()]);
+        assert_eq!(
+            missing_hidden_covers(&games, &cached),
+            vec!["/covers/secret.png".to_string()]
+        );
+    }
 }

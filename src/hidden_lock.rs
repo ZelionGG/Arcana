@@ -105,6 +105,9 @@ pub(crate) fn open_modal(ui: &MainWindow, state: &AppState) {
     } else {
         pin.set_wait_min(0);
     }
+    if matches!(pending, HiddenPinPending::EnterFilter(_)) {
+        shelf::warm_hidden_detail(state);
+    }
 }
 
 fn persist_tries(ui: &MainWindow, state: &AppState) {

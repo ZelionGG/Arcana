@@ -51,7 +51,7 @@ impl SendPixelBuf {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct AssetFingerprint {
     pub(crate) id: String,
     pub(crate) banner: String,
@@ -151,6 +151,26 @@ impl DetailLoader {
         q.primary = primary.map(|(fp, coalesce)| (gen_id, fp, coalesce));
         q.prefetch = prefetch;
         self.cv.notify_one();
+    }
+
+    pub(crate) fn enqueue_prefetch(&self, extra: Vec<AssetFingerprint>) {
+        if extra.is_empty() {
+            return;
+        }
+        let mut q = self.queue.lock().expect("detail queue");
+        let mut added = false;
+        for fp in extra {
+            let queued = q.prefetch.iter().any(|known| known == &fp)
+                || q.primary.as_ref().is_some_and(|(_, cur, _)| cur == &fp);
+            if queued {
+                continue;
+            }
+            q.prefetch.push(fp);
+            added = true;
+        }
+        if added {
+            self.cv.notify_one();
+        }
     }
 }
 
@@ -542,5 +562,43 @@ mod tests {
             file.to_string_lossy().as_ref()
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn enqueue_prefetch_leaves_the_current_hero() {
+        use std::sync::atomic::Ordering;
+
+        use super::{AssetFingerprint, DetailLoader};
+
+        let loader = DetailLoader::new();
+        let hero = AssetFingerprint {
+            id: "shown".into(),
+            banner: "/hero.png".into(),
+            logo: String::new(),
+            shots: Vec::new(),
+        };
+        let neighbor = AssetFingerprint {
+            id: "next".into(),
+            banner: "/next.png".into(),
+            logo: String::new(),
+            shots: Vec::new(),
+        };
+        let hidden = AssetFingerprint {
+            id: "secret".into(),
+            banner: "/secret.png".into(),
+            logo: String::new(),
+            shots: Vec::new(),
+        };
+        loader.set_tasks(Some((hero.clone(), false)), vec![neighbor.clone()]);
+        let generation = loader.generation.load(Ordering::SeqCst);
+        loader.enqueue_prefetch(vec![hidden.clone()]);
+        let queue = loader.queue.lock().expect("detail queue");
+        let primary = queue
+            .primary
+            .as_ref()
+            .map(|(_, fp, coalesce)| (fp.clone(), *coalesce));
+        assert_eq!(primary, Some((hero, false)));
+        assert_eq!(queue.prefetch, vec![neighbor, hidden]);
+        assert_eq!(loader.generation.load(Ordering::SeqCst), generation);
     }
 }

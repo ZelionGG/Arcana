@@ -22,7 +22,8 @@ use crate::stage_cache::{
 use crate::{AppMode, MainWindow, NoticeKind};
 
 pub(crate) use crate::stage_cache::{
-    cached_cover, invalidate_game_caches, preload_covers, raw_to_slint_image, remember_cover,
+    cached_cover, hidden_prefetch_fingerprints, invalidate_game_caches, missing_hidden_covers,
+    preload_covers, raw_to_slint_image, remember_cover, warm_covers,
 };
 
 pub(crate) fn clear_shown_hero() {
