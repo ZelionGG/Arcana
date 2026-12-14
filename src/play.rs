@@ -242,6 +242,7 @@ fn begin_launch(
                     );
                 }
                 app.launching = Some(overlay.clone());
+                yield_pad_to_game(&app);
                 let auto_close = app.settings.auto_close_on_launch;
                 save_library_noticing(&window, &app.library_path, &app.library);
                 auto_close
@@ -325,6 +326,7 @@ fn cancel_launch(ui: &slint::Weak<MainWindow>, state: &AppState) {
             }
             save_library_noticing(&window, &app.library_path, &app.library);
         }
+        yield_pad_to_game(&app);
         Some((overlay.id, steam_app, epic_app, kill_targets))
     };
 
@@ -406,7 +408,7 @@ fn spawn_launch_watcher(
             let Some(window) = ui_handle.upgrade() else {
                 return;
             };
-            let focus_lost = !store_launch && !window.get_window_focused();
+            let focus_lost = !store_launch && !crate::gamepad::window_active();
             if !(close_without_focus || focus_lost) {
                 return;
             }
@@ -419,6 +421,7 @@ fn spawn_launch_watcher(
                     .unwrap_or(false)
                 {
                     app.launching = None;
+                    yield_pad_to_game(&app);
                     true
                 } else {
                     false
@@ -549,6 +552,7 @@ fn finish_session(
                     None
                 };
                 let Some(session) = app.live.remove(&id) else {
+                    yield_pad_to_game(&app);
                     return;
                 };
                 let exe_running = overlay
@@ -578,6 +582,7 @@ fn finish_session(
                 } else {
                     None
                 };
+                yield_pad_to_game(&app);
                 (shutdown, failed_start, log_path)
             };
             if let Some(steam) = steam_shutdown {
@@ -645,6 +650,15 @@ enum AfterHide {
     Nothing,
 }
 
+fn game_in_front(launching: bool, live_active: bool) -> bool {
+    !launching && live_active
+}
+
+fn yield_pad_to_game(app: &SharedState) {
+    let live_active = app.live.values().any(|session| !session.cancelled);
+    crate::gamepad::set_game_running(game_in_front(app.launching.is_some(), live_active));
+}
+
 fn after_hide_on_launch(hide_on_launch: bool, tray: bool, visible: bool) -> AfterHide {
     if !hide_on_launch || visible {
         AfterHide::Nothing
@@ -658,6 +672,7 @@ fn after_hide_on_launch(hide_on_launch: bool, tray: bool, visible: bool) -> Afte
 fn hide_after_launch_overlay(window: &MainWindow, state: &AppState, id: &str) {
     let hide = state.ui().hide_on_launch && state.shared().live.contains_key(id);
     if hide {
+        crate::gamepad::set_window_active(false);
         let _ = window.window().hide();
     }
 }
@@ -665,6 +680,7 @@ fn hide_after_launch_overlay(window: &MainWindow, state: &AppState, id: &str) {
 pub(crate) fn reveal_window(ui: &MainWindow, state: &AppState) {
     state.ui_mut().hide_on_launch = false;
     let _ = ui.window().show();
+    crate::gamepad::sync_window_active(ui);
     consume_start_fullscreen(ui, state);
     if state.ui().fullscreen {
         ui.window().set_fullscreen(true);
@@ -730,7 +746,8 @@ mod tests {
     use std::time::Instant;
 
     use super::{
-        after_hide_on_launch, allow_steam_shutdown_for, session_failed_to_start, AfterHide,
+        after_hide_on_launch, allow_steam_shutdown_for, game_in_front, session_failed_to_start,
+        AfterHide,
     };
     use crate::app_state::LaunchOverlay;
     use arcana::launch::SteamSessionEnd;
@@ -745,6 +762,14 @@ mod tests {
             exe_path: String::new(),
             log_path: None,
         }
+    }
+
+    #[test]
+    fn game_in_front_waits_until_the_overlay_closes() {
+        assert!(!game_in_front(true, true));
+        assert!(game_in_front(false, true));
+        assert!(!game_in_front(false, false));
+        assert!(!game_in_front(true, false));
     }
 
     #[test]

@@ -13,9 +13,49 @@ use crate::{
 };
 
 static GAMEPAD_ON: AtomicBool = AtomicBool::new(true);
+static WINDOW_ACTIVE: AtomicBool = AtomicBool::new(false);
+static GAME_IN_FRONT: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn set_gamepad(on: bool) {
     GAMEPAD_ON.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn set_window_active(on: bool) {
+    WINDOW_ACTIVE.store(on, Ordering::Release);
+}
+
+pub(crate) fn window_active() -> bool {
+    WINDOW_ACTIVE.load(Ordering::Acquire)
+}
+
+pub(crate) fn set_game_running(on: bool) {
+    GAME_IN_FRONT.store(on, Ordering::Release);
+}
+
+/// The pad is a seat-wide evdev device. Act only while navigation is on, this
+/// window has keyboard focus, and the running game is not the one in front.
+pub(crate) fn accepts_pad(nav: bool, os_active: bool, game_in_front: bool) -> bool {
+    nav && os_active && !game_in_front
+}
+
+fn watch_window_active(ui: &MainWindow) {
+    use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
+
+    ui.window().on_winit_window_event(|_, event| {
+        if let winit::event::WindowEvent::Focused(active) = event {
+            set_window_active(*active);
+        }
+        EventResult::Propagate
+    });
+}
+
+pub(crate) fn sync_window_active(ui: &MainWindow) {
+    use slint::winit_030::WinitWindowAccessor;
+
+    let Some(active) = ui.window().with_winit_window(|window| window.has_focus()) else {
+        return;
+    };
+    set_window_active(active);
 }
 
 pub(crate) enum PadAction {
@@ -32,7 +72,9 @@ pub(crate) enum PadAction {
     FilterNext,
 }
 
-pub(crate) fn spawn_gamepad(ui: slint::Weak<MainWindow>, shared: Arc<Mutex<SharedState>>) {
+pub(crate) fn spawn_gamepad(ui: &MainWindow, shared: Arc<Mutex<SharedState>>) {
+    watch_window_active(ui);
+    let ui = ui.as_weak();
     std::thread::spawn(move || {
         let Ok(mut gilrs) = gilrs::Gilrs::new() else {
             return;
@@ -70,7 +112,11 @@ pub(crate) fn spawn_gamepad(ui: slint::Weak<MainWindow>, shared: Arc<Mutex<Share
                     _ => None,
                 };
                 if let Some(action) = action {
-                    if !GAMEPAD_ON.load(Ordering::Relaxed) {
+                    if !accepts_pad(
+                        GAMEPAD_ON.load(Ordering::Relaxed),
+                        WINDOW_ACTIVE.load(Ordering::Acquire),
+                        GAME_IN_FRONT.load(Ordering::Acquire),
+                    ) {
                         continue;
                     }
                     let ui = ui.clone();
@@ -209,4 +255,17 @@ fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: PadAction) 
         return;
     }
     apply_mode_pad(&ui, state, action);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::accepts_pad;
+
+    #[test]
+    fn accepts_pad_requires_focus_and_an_idle_library() {
+        assert!(accepts_pad(true, true, false));
+        assert!(!accepts_pad(false, true, false));
+        assert!(!accepts_pad(true, false, false));
+        assert!(!accepts_pad(true, true, true));
+    }
 }

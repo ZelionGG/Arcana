@@ -44,7 +44,7 @@ Running Arcana also adds Arcana itself to the application menu.
 - Open Winecfg or Winetricks for a game that is not from Steam or Epic.
 - Search artwork for the icon, the background, and the logo. Take a result from Steam, Xbox, or SteamGridDB, pick a local file, or leave the slot on automatic or none.
 - Save a SteamGridDB API key, and allow NSFW icons from that source.
-- Use a controller to move along the row, play, open options, mark a favorite, go back, switch filter, and toggle fullscreen.
+- Use a controller to move along the row, play, open options, mark a favorite, go back, switch filter, and toggle fullscreen. Arcana ignores the controller while its window is in the background, and once a game is on screen.
 
 ## Build it yourself
 

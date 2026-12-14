@@ -377,11 +377,12 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     }
     let timer = stage::start_clock(ui.as_weak(), state.clone());
     gamepad::set_gamepad(gamepad);
-    gamepad::spawn_gamepad(ui.as_weak(), state.shared.clone());
+    gamepad::spawn_gamepad(&ui, state.shared.clone());
     stage::spawn_wallpapers(ui.as_weak(), state.clone());
     tray::apply(&ui, &state);
     if !start_hidden {
         ui.show().map_err(|error| error.to_string())?;
+        gamepad::sync_window_active(&ui);
         play::consume_start_fullscreen(&ui, &state);
     }
     slint::run_event_loop_until_quit().map_err(|error| error.to_string())?;

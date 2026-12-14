@@ -736,7 +736,7 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
     assert!(stop_cancel_seen.get());
     assert!(!ui.get_confirm_stop());
 
-    // Losing OS window focus updates `window_focused` immediately so background gamepad input is ignored.
+    // OS deactivation clears the shortcut scope immediately.
     ui.window()
         .dispatch_event(WindowEvent::WindowActiveChanged(false));
     assert!(!ui.get_window_focused());

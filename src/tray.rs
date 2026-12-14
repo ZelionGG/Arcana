@@ -18,6 +18,7 @@ pub(crate) fn apply(ui: &MainWindow, state: &AppState) {
             .unwrap_or(false);
         if keep {
             if let Some(ui) = ui_weak.upgrade() {
+                crate::gamepad::set_window_active(false);
                 let _ = ui.window().hide();
             }
             slint::CloseRequestResponse::KeepWindowShown
