@@ -234,6 +234,7 @@ fn begin_launch(
                         id.clone(),
                         LiveSession {
                             started: Instant::now(),
+                            launched_at: now_unix(),
                             pgid: spawned.pgid,
                             pre_pgid: spawned.pre_pgid,
                             prev_last_played,
@@ -244,7 +245,7 @@ fn begin_launch(
                 app.launching = Some(overlay.clone());
                 yield_pad_to_game(&app);
                 let auto_close = app.settings.auto_close_on_launch;
-                save_library_noticing(&window, &app.library_path, &app.library);
+                save_library_noticing(&window, &mut app);
                 auto_close
             };
             if hide_on_launch {
@@ -324,7 +325,7 @@ fn cancel_launch(ui: &slint::Weak<MainWindow>, state: &AppState) {
             if let Some(game) = app.library.games.iter_mut().find(|g| g.id == overlay.id) {
                 game.last_played = prev;
             }
-            save_library_noticing(&window, &app.library_path, &app.library);
+            save_library_noticing(&window, &mut app);
         }
         yield_pad_to_game(&app);
         Some((overlay.id, steam_app, epic_app, kill_targets))
@@ -569,13 +570,19 @@ fn finish_session(
                     if let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) {
                         game.last_played = session.prev_last_played;
                     }
-                    save_library_noticing(&window, &app.library_path, &app.library);
+                    save_library_noticing(&window, &mut app);
                 } else if !session.cancelled && count_epic {
                     let elapsed = session.started.elapsed().as_secs();
-                    if let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) {
-                        note_session(game, elapsed);
+                    match save_session(&app.library_path, &id, elapsed, session.launched_at) {
+                        Ok(saved) => {
+                            app.saved_library = saved.clone();
+                            app.library = saved;
+                        }
+                        Err(error) => {
+                            eprintln!("{error}");
+                            set_notice(&window, NoticeKind::Save, None);
+                        }
                     }
-                    save_library_noticing(&window, &app.library_path, &app.library);
                 }
                 let shutdown = if epic_end.is_none() && allow_steam_shutdown_for(steam_end) {
                     owned_steam_shutdown(&mut app)

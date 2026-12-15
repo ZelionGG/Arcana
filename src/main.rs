@@ -5,7 +5,7 @@ use std::time::Instant;
 use slint::ComponentHandle;
 
 use arcana::epic::{epic_counts_playtime, wait_epic_session, EpicWaitControl};
-use arcana::import::{self, load_or_import, save_library};
+use arcana::import::{self, load_or_import};
 use arcana::launch::{
     any_steam_game_running, plan_game_with, shutdown_steam, spawn, steam_client_is_running,
     wait_steam_session, LaunchDefaults, SteamSessionEnd, SteamWaitControl, ToolPaths,
@@ -17,8 +17,8 @@ use arcana::runtime::{self, FetchEvent, PrepareStop};
 use arcana::steam_library::any_steam_update_running;
 
 use app_state::{
-    local_clock, note_session, now_unix, string_model, touch_last_played, AppState, DetailLoader,
-    SharedState, SteamPicks, UiState, VisualsAsync,
+    local_clock, now_unix, string_model, touch_last_played, AppState, DetailLoader, SharedState,
+    SteamPicks, UiState, VisualsAsync,
 };
 
 mod add_game;
@@ -44,6 +44,10 @@ mod tray;
 slint::include_modules!();
 
 fn main() {
+    if let Err(error) = arcana::backup::recover_pending() {
+        eprintln!("arcana: {error}");
+        std::process::exit(1);
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--launch") {
         let id = args.get(1).map(String::as_str).unwrap_or("");
@@ -63,7 +67,7 @@ fn main() {
         return;
     }
     let hidden = args.iter().any(|arg| arg == "--hidden");
-    let force_onboarding = args.iter().any(|arg| arg == "--onboarding");
+    let force_onboarding = cfg!(debug_assertions) && args.iter().any(|arg| arg == "--onboarding");
     if let Err(error) = run_ui(hidden, force_onboarding) {
         eprintln!("{error}");
         std::process::exit(1);
@@ -118,14 +122,14 @@ pub(crate) fn discover_tools() -> ToolPaths {
 
 pub(crate) fn open_library() -> Result<(PathBuf, arcana::model::Library), String> {
     let library_path = paths::library_path();
+    let _art = arcana::backup::artwork_job()?;
     let artwork = paths::artwork_dir();
     let mut library = load_or_import(&library_path, &paths::faugus_games_json(), &artwork)?;
+    let base = library.clone();
     let tiles = arcana::wallpaper::upgrade_local_tiles(&mut library, &artwork);
     let steam_time = arcana::steam_library::apply_steam_playtime(&mut library);
     if tiles || steam_time {
-        if let Err(error) = save_library(&library_path, &library) {
-            eprintln!("arcana: {error}");
-        }
+        library = import::commit_library(&library_path, &base, &library)?;
     }
     Ok((library_path, library))
 }
@@ -134,7 +138,8 @@ fn headless_launch(id: &str) -> Result<i32, String> {
     if id.is_empty() {
         return Err("usage: arcana --launch <id>".into());
     }
-    let (library_path, mut library) = open_library()?;
+    let _session = arcana::backup::active_session()?;
+    let (library_path, library) = open_library()?;
     let game = library
         .games
         .iter()
@@ -163,11 +168,14 @@ fn headless_launch(id: &str) -> Result<i32, String> {
         &launch_defaults(&settings),
     )?;
     if !plan.tracks_session {
-        touch_last_played(&mut library, id);
-        save_library(&library_path, &library)?;
+        import::update_library(&library_path, |latest| {
+            touch_last_played(latest, id);
+            Ok(())
+        })?;
         spawn(&plan)?;
         return Ok(0);
     }
+    let launched_at = now_unix();
     let started = Instant::now();
     let mut spawned = spawn(&plan)?;
     let mut skip_note = false;
@@ -214,10 +222,7 @@ fn headless_launch(id: &str) -> Result<i32, String> {
     };
     if !skip_note {
         let elapsed = started.elapsed().as_secs();
-        if let Some(game) = library.games.iter_mut().find(|game| game.id == id) {
-            note_session(game, elapsed);
-        }
-        save_library(&library_path, &library)?;
+        app_state::save_session(&library_path, id, elapsed, launched_at)?;
     }
     Ok(code)
 }
@@ -269,6 +274,9 @@ fn ui_language(settings: &AppSettings) -> &'static str {
 }
 
 fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
+    let Some(instance) = claim_interface(hidden).map_err(|e| e.to_string())? else {
+        return Ok(());
+    };
     install_launcher();
     let settings_path = paths::settings_path();
     let settings = import::load_settings(&settings_path)?;
@@ -276,7 +284,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     let _ = slint::select_bundled_translation(lang);
     let library_path = paths::library_path();
     let library_existed = library_path.is_file();
-    let show_onboarding = force_onboarding || (!library_existed && !settings.onboarding_done);
+    let show_onboarding = force_onboarding || onboarding::needs_setup(&settings);
     let (library_path, library) = if library_existed {
         open_library()?
     } else {
@@ -325,6 +333,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
             hidden_pin_tries,
         },
         SharedState {
+            saved_library: library.clone(),
             library_path,
             settings_path,
             settings,
@@ -345,14 +354,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     );
 
     let ui = MainWindow::new().map_err(|error| error.to_string())?;
-    {
-        let app = state.shared();
-        ui.set_preview_volume(app.settings.preview_volume);
-        ui.set_preview_muted(app.settings.preview_muted);
-        ui.set_preview_quality_choice(app.settings.preview_quality);
-        ui.global::<SettingsBridge>()
-            .set_show_store_badges(app.settings.show_store_badges);
-    }
+    apply_window_settings(&ui, &state.shared().settings);
     let _ = slint::set_xdg_app_id("arcana");
     let (init_bw, init_bh, init_pct) = stage::window_viewport_bucket(&ui);
     loader.set_viewport(init_bw, init_bh, init_pct);
@@ -375,7 +377,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     if show_onboarding {
         onboarding::start(&ui, &state);
     }
-    let timer = stage::start_clock(ui.as_weak(), state.clone());
+    let timer = stage::start_clock(ui.as_weak(), state.clone(), instance);
     gamepad::set_gamepad(gamepad);
     gamepad::spawn_gamepad(&ui, state.shared.clone());
     stage::spawn_wallpapers(ui.as_weak(), state.clone());
@@ -389,4 +391,41 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     ui.hide().map_err(|error| error.to_string())?;
     drop(timer);
     Ok(())
+}
+
+// The owner keeps this descriptor locked for the event loop's lifetime.
+// A nonempty file is one pending Show request, consumed by the existing clock.
+fn claim_interface(hidden: bool) -> std::io::Result<Option<std::fs::File>> {
+    use std::fs::{self, TryLockError};
+    let dir = paths::data_dir();
+    fs::create_dir_all(&dir)?;
+    let owner = fs::File::options()
+        .create(true)
+        .append(true)
+        .open(dir.join(".ui.lock"))?;
+    match owner.try_lock() {
+        Ok(()) => {
+            owner.set_len(0)?;
+            Ok(Some(owner))
+        }
+        Err(TryLockError::WouldBlock) => {
+            if !hidden {
+                owner.set_len(1)?;
+            }
+            Ok(None)
+        }
+        Err(TryLockError::Error(e)) => Err(e),
+    }
+}
+
+#[cfg(test)]
+mod test_home;
+
+fn apply_window_settings(window: &MainWindow, settings: &AppSettings) {
+    window.set_preview_volume(settings.preview_volume);
+    window.set_preview_muted(settings.preview_muted);
+    window.set_preview_quality_choice(settings.preview_quality);
+    window
+        .global::<SettingsBridge>()
+        .set_show_store_badges(settings.show_store_badges);
 }

@@ -16,18 +16,26 @@ You need a Linux desktop, Steam, and `umu-run` on your PATH. Proton builds that 
 
 Add a Windows executable to start the row, then press Play.
 
-The first time Arcana starts, an onboarding assistant walks you through picking your language, migrating all or part of an existing Faugus library, selecting installed Steam games, and checking Steam, umu, and Proton. Games stay on this machine, under `~/.local/share/arcana`. If `settings.json` there is unreadable, Arcana refuses to start until you fix or delete it, the same way you recover a forgotten PIN. A new prefix goes in `~/Games/Arcana`.
+Arcana opens one window per library. Opening Arcana again brings that window back, including from the system tray. Game shortcuts still work independently and their playtime is added when the game closes.
+
+Backups contain the library, settings and artwork. A new backup replaces the previous archive only after compression succeeds. If artwork is being updated, wait for it to finish and try again.
+
+Close running games and wait for installations and artwork updates before restoring. Arcana checks the archive before replacing your files. If Arcana closes during replacement, the next start recovers the previous library, settings and artwork. A valid library is required. Missing settings revert to defaults and missing artwork starts empty.
+
+The first time Arcana starts, an onboarding assistant walks you through picking your language, migrating all or part of an existing Faugus library, selecting installed Steam games, and checking Steam, umu, and Proton. Games stay on this machine, under `~/.local/share/arcana`. If `settings.json` there is unreadable, Arcana refuses to start until you fix or delete it, the same way you recover a forgotten PIN. New prefixes go in `~/Arcana` unless you choose another folder in Settings.
+
+If setup cannot save your library or settings, retry in the assistant. Games already imported are kept when you retry. Settings take effect after saving. If playtime cannot be saved after a game closes, that session may be missing from the total.
 
 Running Arcana also adds Arcana itself to the application menu.
 
 ## Features
 
-- Filter the row by All, Favorites, Recently played, Hidden, Uncategorized, or a category you gave a game. Recently played is the games you launched in the last 30 days.
-- Optionally lock the Hidden view with a four-digit PIN. Turn it on or change the PIN from Settings. The Hidden chip stays visible. This only hides that row; it does not encrypt your library. Three wrong tries pause the pad for five minutes, even if you quit Arcana. If you forget the PIN, remove `hidden_pin` from `~/.local/share/arcana/settings.json`.
+- Filter the row by All, Favorites, Recently played, Hidden, Uncategorized, or a category you gave a game. Recently played lists games launched less than 30 days ago, newest launch first.
+- Optionally lock the Hidden view with a four-digit PIN. Turn it on or change the PIN from Settings. The Hidden chip stays visible. The PIN hides that row. Your library stays unencrypted. The first wrong try starts a five-minute window. A third wrong try during that window pauses the pad until the window ends, even if you restart Arcana. If you forget the PIN, remove `hidden_pin` from `~/.local/share/arcana/settings.json`.
 - Search the row by title with the magnifying glass, or with S. Hidden games stay out of the results.
 - Mark a game as a favorite with the heart next to Options. A hidden favorite stays out of Favorites until you show the game again.
 - Game tiles show corner badges for status and provenance: a red heart for favorites, a pulsing green dot while a game is running, a warning mark when its executable is missing, and a Steam or Epic Games logo in the bottom-right corner for games from those stores. The Steam and Epic Games logos can be hidden from Settings. The heart, the running dot, and the warning mark stay.
-- Play a game. Stop it, and confirm before it actually stops. Cancel a launch while the launch screen is up. If that process exits while the launch screen is still up, Arcana says it could not start the game. stdout and stderr from games that are not from Steam go in `~/.local/share/arcana/logs`. Click the message to open that log.
+- Play a game. Stop it, and confirm before it actually stops. Cancel a launch while the launch screen is up. If that process exits while the launch screen is still up, Arcana says it could not start the game. Arcana saves stdout and stderr for native and umu launches in `~/.local/share/arcana/logs`. Click the message to open that log. Steam and Epic launches have no Arcana log.
 - See the current session while a game is running, or the last session after it ends, plus the total playtime, the last time you played, the release year, and the genres. For a Steam game, the total is the playtime Steam keeps on this machine. A game that has not been played yet still shows Last session as —.
 - Switch the window to fullscreen. Arcana can open fullscreen. Turn it on in Settings, and it applies the next time Arcana starts.
 - Choose where Arcana opens. In Settings, pick a category and whether the row starts on the first game, the last game you played, or the last tile you chose. This applies the next time Arcana starts.
@@ -38,6 +46,7 @@ Running Arcana also adds Arcana itself to the application menu.
 - For a game that is not from Steam or Epic, choose a Proton build, set launch arguments, set game arguments, and set a command to run before launch. A Linux game has a Steam runtime or runs on the host, plus those same game arguments.
 - For a Windows game, change the executable and the prefix folder from Options. The previous prefix folder stays on disk.
 - Rename a game from Options. The id, the prefix folder, and the shortcut file name stay the same.
+- Removing a game saves the library before deleting its artwork, menu shortcut or optional prefix. If saving fails, you can retry in the same dialog. Arcana keeps shared prefixes and reports any files left behind after cleanup. Client installations require a new prefix folder.
 - Turn on GameMode, MangoHud, or Gamescope for that same game.
 - Give a game a category, or hide it from the main row.
 - Create a menu shortcut for a game.

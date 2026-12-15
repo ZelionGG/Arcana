@@ -1,0 +1,385 @@
+use super::*;
+use arcana::{import, paths};
+use std::fs;
+
+use crate::test_home::isolated;
+fn fixture() -> (MainWindow, AppState) {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().unwrap();
+    let library_path = paths::library_path();
+    let state = AppState::new(
+        UiState::default(),
+        SharedState {
+            saved_library: arcana::model::Library::empty(),
+            library_path,
+            settings_path: paths::settings_path(),
+            settings: arcana::model::AppSettings::default(),
+            attempted_auto: HashSet::new(),
+            loading_art: HashSet::new(),
+            library: arcana::model::Library {
+                version: 1,
+                games: vec![row_game("amber", "Amber", true, "")],
+            },
+            live: HashMap::new(),
+            steam_client: None,
+            launching: None,
+            protons: Vec::new(),
+            tools: discover_tools(),
+            lang: "en",
+            loader: DetailLoader::new(),
+            vis_async: VisualsAsync::new(),
+            install: None,
+            proton_cancel: None,
+        },
+    );
+
+    state.shared().save_library().unwrap();
+    state.ui_mut().visible_ids.push("amber".into());
+    crate::panels::attach(&ui, &state);
+    (ui, state)
+}
+
+#[test]
+fn remove_retry() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    let prefix = paths::home_dir().join("prefix");
+    state.shared().library.games[0].prefix = prefix.display().to_string();
+    let path = paths::library_path();
+    let files = [
+        prefix.join("save"),
+        paths::artwork_dir().join("amber-tile.png"),
+        import::shortcut_path(&paths::applications_dir(), "amber"),
+    ];
+    for file in &files {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, b"keep").unwrap();
+    }
+    state.shared().save_library().unwrap();
+    let sheet = ui.global::<SheetBridge>();
+    sheet.invoke_request_remove();
+    let obstacle = path.with_extension("json.tmp");
+    fs::create_dir(&obstacle).unwrap();
+    sheet.invoke_confirm_remove(true);
+    assert_eq!(ui.get_notice(), crate::NoticeKind::Save);
+    assert!(files.iter().all(|p| p.is_file()));
+    assert_eq!(selected_id(&state.ui()).as_deref(), Some("amber"));
+    assert!(sheet.get_delete_ask());
+    assert_eq!(state.shared().library, import::load_library(&path).unwrap());
+    fs::remove_dir(obstacle).unwrap();
+    sheet.invoke_confirm_remove(true);
+    assert!(files.iter().all(|p| !p.exists()));
+    assert_eq!(ui.get_notice(), crate::NoticeKind::None);
+    assert!(import::load_library(&path).unwrap().games.is_empty());
+}
+
+#[test]
+fn shared_prefix() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    let prefix = paths::home_dir().join("shared");
+    fs::create_dir(&prefix).unwrap();
+    {
+        let mut app = state.shared();
+        app.library.games.push(row_game("blue", "Blue", false, ""));
+        for game in &mut app.library.games {
+            game.prefix = prefix.display().to_string();
+        }
+        app.live.insert(
+            "amber".into(),
+            LiveSession {
+                started: Instant::now(),
+                launched_at: now_unix(),
+                pgid: None,
+                pre_pgid: None,
+                prev_last_played: String::new(),
+                cancelled: false,
+            },
+        );
+        app.save_library().unwrap();
+    }
+    let sheet = ui.global::<SheetBridge>();
+    sheet.invoke_confirm_remove(true);
+    assert_eq!(ui.get_notice(), crate::NoticeKind::Running);
+    assert_eq!(
+        import::load_library(&paths::library_path())
+            .unwrap()
+            .games
+            .len(),
+        2
+    );
+    state.shared().live.clear();
+    sheet.invoke_request_remove();
+    sheet.invoke_confirm_remove(true);
+    assert!(prefix.is_dir());
+    assert_eq!(
+        import::load_library(&paths::library_path())
+            .unwrap()
+            .games
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn remove_keeps_unchecked_prefix() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    let prefix = paths::home_dir().join("prefix");
+    fs::create_dir(&prefix).unwrap();
+    state.shared().library.games[0].prefix = prefix.display().to_string();
+    let path = paths::library_path();
+    state.shared().save_library().unwrap();
+    let sheet = ui.global::<SheetBridge>();
+    sheet.invoke_request_remove();
+    sheet.invoke_confirm_remove(false);
+    assert!(prefix.is_dir());
+    assert!(import::load_library(&path).unwrap().games.is_empty());
+}
+
+#[test]
+fn favorite_after_external_session() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    ui.set_mode(AppMode::Shelf);
+    let mut external = state.shared().library.clone();
+    external.games[0].playtime_seconds = 37;
+    external.games[0].last_session_seconds = 37;
+    import::save_library(&paths::library_path(), &external).unwrap();
+    toggle_favorite(&ui, &state);
+    external.games[0].favorite = false;
+    assert_eq!(
+        import::load_library(&paths::library_path()).unwrap(),
+        external
+    );
+    assert_eq!(state.shared().library, external);
+}
+
+#[test]
+fn concurrent_add_keeps_the_existing_shortcut() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    ui.set_mode(AppMode::Add);
+    state.shared().settings.auto_create_shortcuts = true;
+    let mut external = state.shared().library.clone();
+    external.games.push(row_game("blue", "External", false, ""));
+    import::save_library(&paths::library_path(), &external).unwrap();
+    let shortcut = import::shortcut_path(&paths::applications_dir(), "blue");
+    fs::create_dir_all(shortcut.parent().unwrap()).unwrap();
+    fs::write(&shortcut, "external").unwrap();
+    crate::add_game::commit_new_game(&ui.as_weak(), &state, row_game("blue", "Draft", false, ""));
+    assert_eq!(fs::read_to_string(shortcut).unwrap(), "external");
+    assert_eq!(ui.get_mode(), AppMode::Add);
+    assert_eq!(ui.get_notice(), crate::NoticeKind::Save);
+}
+
+#[test]
+fn equal_length_sessions_still_replace_the_external_duration() {
+    if !isolated() {
+        return;
+    }
+    let (_, state) = fixture();
+    let mut app = state.shared();
+    app.library.games[0].last_session_seconds = 7;
+    app.save_library().unwrap();
+    let mut external = app.library.clone();
+    note_session(&mut external.games[0], 13);
+    import::save_library(&paths::library_path(), &external).unwrap();
+    save_session(&app.library_path, "amber", 7, now_unix()).unwrap();
+    let saved = import::load_library(&paths::library_path()).unwrap();
+    assert_eq!(saved.games[0].playtime_seconds, 20);
+    assert_eq!(saved.games[0].last_session_seconds, 7);
+}
+
+#[test]
+fn settings_retry() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    crate::settings::attach(&ui, &state);
+    ui.set_mode(AppMode::Settings);
+    let sb = ui.global::<SettingsBridge>();
+    sb.set_set_autostart(true);
+    let obstacle = paths::settings_path().with_extension("json.tmp");
+    fs::create_dir(&obstacle).unwrap();
+    sb.invoke_save_settings();
+    assert!(!paths::autostart_desktop_path().exists());
+    assert!(!state.shared().settings.autostart);
+    assert_eq!(ui.get_mode(), AppMode::Settings);
+    fs::remove_dir(obstacle).unwrap();
+    sb.invoke_save_settings();
+    assert!(paths::autostart_desktop_path().exists());
+    assert!(
+        import::load_settings(&paths::settings_path())
+            .unwrap()
+            .autostart
+    );
+}
+
+#[test]
+fn favorite_retry() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    attach(&ui, &state);
+    ui.set_mode(AppMode::Shelf);
+    state.ui_mut().filter = LibraryFilter::Favorites;
+    let obstacle = paths::library_path().with_extension("json.tmp");
+    fs::create_dir(&obstacle).unwrap();
+    ui.invoke_toggle_favorite();
+    assert_eq!(selected_id(&state.ui()).as_deref(), Some("amber"));
+    assert!(state.shared().library.games[0].favorite);
+    fs::remove_dir(obstacle).unwrap();
+    ui.invoke_toggle_favorite();
+    assert!(!import::load_library(&paths::library_path()).unwrap().games[0].favorite);
+}
+
+#[test]
+fn visual_retry() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    crate::art_panel::attach(&ui, &state);
+    ui.set_mode(AppMode::Visuals);
+    let mut session =
+        crate::art_session::visuals_session_for_game(&state.shared().library.games[0]);
+    session.decisions[0] = SlotDecision::None;
+    state.ui_mut().visuals = Some(session);
+    let obstacle = paths::library_path().with_extension("json.tmp");
+    fs::create_dir(&obstacle).unwrap();
+    ui.global::<ArtBridge>().invoke_save();
+    assert!(state.ui().visuals.is_some());
+    assert_eq!(ui.get_mode(), AppMode::Visuals);
+    fs::remove_dir(obstacle).unwrap();
+    ui.global::<ArtBridge>().invoke_save();
+    assert_eq!(
+        import::load_library(&paths::library_path()).unwrap().games[0].cover_mode,
+        arcana::model::ArtMode::None
+    );
+}
+
+#[test]
+fn import_retry_after_each_write() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    crate::onboarding::attach(&ui, &state);
+    state.ui_mut().onboarding.active = true;
+    let ob = ui.global::<crate::OnboardingBridge>();
+    ob.set_open(true);
+    let library = paths::library_path();
+    let settings = paths::settings_path();
+    let imported = row_game("blue", "Blue", false, "");
+    for path in [&library, &settings] {
+        let obstacle = path.with_extension("json.tmp");
+        fs::create_dir(&obstacle).unwrap();
+        import::merge_onboarding_games(&mut state.shared().library, vec![imported.clone()], &[]);
+        ob.invoke_confirm_skip();
+        assert!(ob.get_open());
+        assert!(!state.shared().settings.onboarding_done);
+        assert!(crate::onboarding::needs_setup(
+            &import::load_settings(&settings).unwrap()
+        ));
+        let mut app = state.shared();
+        app.library = import::load_library(&library).unwrap();
+        app.saved_library = app.library.clone();
+        app.settings = import::load_settings(&settings).unwrap();
+        assert_eq!(
+            import::load_library(&library).unwrap().games.len(),
+            if path == &library { 1 } else { 2 }
+        );
+        fs::remove_dir(obstacle).unwrap();
+    }
+    import::merge_onboarding_games(&mut state.shared().library, vec![imported], &[]);
+    ob.invoke_confirm_skip();
+    assert!(!ob.get_open());
+    assert!(import::load_settings(&settings).unwrap().onboarding_done);
+    assert!(!crate::onboarding::needs_setup(
+        &import::load_settings(&settings).unwrap()
+    ));
+    assert_eq!(import::load_library(&library).unwrap().games.len(), 2);
+}
+
+#[test]
+fn failed_visual_save_preserves_previous_bytes() {
+    use arcana::wallpaper::{ArtCandidate, ArtSlot, ArtSource, PreparedArt, RawPixels};
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    crate::art_panel::attach(&ui, &state);
+    ui.set_mode(AppMode::Visuals);
+    fs::create_dir_all(paths::artwork_dir()).unwrap();
+    let logo = paths::artwork_dir().join("amber-logo.png");
+    fs::write(&logo, b"original").unwrap();
+    let mut session =
+        crate::art_session::visuals_session_for_game(&state.shared().library.games[0]);
+    session.decisions[2] = SlotDecision::Custom(ArtCandidate {
+        key: "custom".into(),
+        slot: ArtSlot::Logo,
+        source: ArtSource::Local,
+        badge: String::new(),
+        detail: String::new(),
+        thumb_url: String::new(),
+        full_url: String::new(),
+        is_local: true,
+    });
+    session.settled_hd[2] = Some((
+        "custom".into(),
+        PreparedArt::Logo(RawPixels {
+            bytes: vec![255; 4],
+            width: 1,
+            height: 1,
+            rgba: true,
+        }),
+    ));
+    state.ui_mut().visuals = Some(session);
+    fs::create_dir(paths::library_path().with_extension("json.tmp")).unwrap();
+    ui.global::<ArtBridge>().invoke_save();
+    assert_eq!(fs::read(&logo).unwrap(), b"original");
+}
+
+#[test]
+fn reverse_exits_preserve_launch_order_and_steam_total() {
+    if !isolated() {
+        return;
+    }
+    let (_, state) = fixture();
+    let mut app = state.shared();
+    let now = 1_700_000_000u64;
+    let edge = now - 30 * 86400;
+    app.library.games[0].last_played = (edge + 1).to_string();
+    let mut later = row_game("blue", "Blue", false, "");
+    later.kind = GameKind::Steam;
+    later.playtime_seconds = 600;
+    later.last_played = (now - 10).to_string();
+    app.library.games.push(later);
+    app.save_library().unwrap();
+    save_session(&app.library_path, "blue", 5, now - 10).unwrap();
+    save_session(&app.library_path, "amber", 20, edge + 1).unwrap();
+    let library = import::load_library(&app.library_path).unwrap();
+    let recent = |at| {
+        arcana::model::visible_games(&library.games, &LibraryFilter::RecentlyPlayed, at)
+            .iter()
+            .map(|g| g.id.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(recent(now), ["blue", "amber"]);
+    assert_eq!(recent(now + 1), ["blue"]);
+    assert_eq!(library.games[1].playtime_seconds, 600);
+    assert_eq!(library.games[1].last_session_seconds, 5);
+}

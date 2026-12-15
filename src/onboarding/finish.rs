@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use slint::{ComponentHandle, SharedString};
 
-use arcana::import::{import_faugus_selected, merge_onboarding_games, save_library, save_settings};
+use arcana::import::{import_faugus_selected, merge_onboarding_games, save_settings};
 use arcana::model::{category_names, row_games};
 use arcana::paths;
 use arcana::proton::{compatibility_dirs, list_proton_names, system_proton};
@@ -11,8 +11,7 @@ use arcana::steam_library::InstalledGame;
 use arcana::wallpaper::{extract_icon_accent, load_cover_thumb_rgba_scaled};
 
 use crate::app_state::{
-    now_unix, save_library_noticing, save_settings_noticing, set_notice, string_model,
-    with_app_state, AppState, SendPixelBuf,
+    now_unix, set_notice, string_model, with_app_state, AppState, SendPixelBuf, SharedState,
 };
 use crate::stage::{cover_edge_for_scale, window_viewport_bucket};
 use crate::stage_cache::{
@@ -125,14 +124,27 @@ pub(super) fn install_default_proton(ui: &slint::Weak<MainWindow>, state: &AppSt
     });
 }
 
-pub(super) fn confirm_skip(ui: &MainWindow, state: &AppState) {
+fn complete(app: &mut SharedState) -> Result<(), String> {
+    let pending = paths::data_dir().join(".onboarding-pending");
+    if let Err(error) = std::fs::create_dir_all(paths::data_dir())
+        .and_then(|_| std::fs::write(&pending, b"pending"))
     {
-        let mut app = state.shared();
-        app.settings.onboarding_done = true;
-        save_settings_noticing(ui, &app.settings_path, &app.settings);
-        if !app.library_path.is_file() {
-            save_library_noticing(ui, &app.library_path, &app.library);
-        }
+        app.library = app.saved_library.clone();
+        return Err(error.to_string());
+    }
+    app.save_library()?;
+    let mut settings = app.settings.clone();
+    settings.onboarding_done = true;
+    save_settings(&app.settings_path, &settings)?;
+    app.settings = settings;
+    let _ = std::fs::remove_file(pending);
+    Ok(())
+}
+
+pub(super) fn confirm_skip(ui: &MainWindow, state: &AppState) {
+    if complete(&mut state.shared()).is_err() {
+        set_notice(ui, NoticeKind::Save, None);
+        return;
     }
     state.ui_mut().onboarding.active = false;
     ui.global::<OnboardingBridge>().set_skip_confirm(false);
@@ -180,9 +192,10 @@ pub(super) fn finish(ui: &MainWindow, state: &AppState) {
         if !faugus_ids.is_empty() || !steam_games.is_empty() || has_existing {
             ui_st.onboarding.finishing = true;
         } else {
-            app.settings.onboarding_done = true;
-            save_library_noticing(ui, &app.library_path, &app.library);
-            save_settings_noticing(ui, &app.settings_path, &app.settings);
+            if complete(&mut app).is_err() {
+                set_notice(ui, NoticeKind::Save, None);
+                return;
+            }
             ui_st.onboarding.active = false;
         }
         (
@@ -213,17 +226,21 @@ pub(super) fn finish(ui: &MainWindow, state: &AppState) {
     std::thread::spawn(move || {
         let artwork = paths::artwork_dir();
         let faugus_games = if selected_faugus_ids.is_empty() {
-            Vec::new()
+            Ok(Vec::new())
         } else {
             import_faugus_selected(&paths::faugus_games_json(), &artwork, &selected_faugus_ids)
-                .unwrap_or_default()
         };
 
         let (protons_after, categories, cover_paths, first_fp, pending_art_ids, saved_ok) = {
             let mut app = shared.lock().expect("library");
-            let _ = merge_onboarding_games(&mut app.library, faugus_games, &selected_steam);
-            let _ = arcana::wallpaper::upgrade_local_tiles(&mut app.library, &artwork);
-            let _ = arcana::steam_library::apply_steam_playtime(&mut app.library);
+            let saved_ok = faugus_games
+                .and_then(|games| {
+                    merge_onboarding_games(&mut app.library, games, &selected_steam);
+                    let _ = arcana::wallpaper::upgrade_local_tiles(&mut app.library, &artwork);
+                    let _ = arcana::steam_library::apply_steam_playtime(&mut app.library);
+                    complete(&mut app)
+                })
+                .is_ok();
             let categories = category_names(&app.library.games);
             let extra_protons: Vec<String> = app
                 .library
@@ -239,10 +256,6 @@ pub(super) fn finish(ui: &MainWindow, state: &AppState) {
                     app.protons.push(proton);
                 }
             }
-            app.settings.onboarding_done = true;
-            let saved_ok = save_library(&app.library_path, &app.library).is_ok()
-                && save_settings(&app.settings_path, &app.settings).is_ok();
-
             let visible: Vec<_> = row_games(&app.library.games, &filter, &search, now_unix())
                 .into_iter()
                 .cloned()
@@ -289,7 +302,10 @@ pub(super) fn finish(ui: &MainWindow, state: &AppState) {
             };
             with_app_state(&shared, |state| {
                 if !saved_ok {
+                    state.ui_mut().onboarding.finishing = false;
+                    window.global::<OnboardingBridge>().set_finishing(false);
                     set_notice(&window, NoticeKind::Save, None);
+                    return;
                 }
                 for (path, buf, accent) in decoded_covers {
                     remember_cover(path, buf.into_image(), accent);

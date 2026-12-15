@@ -2,7 +2,7 @@ mod desktop;
 mod faugus;
 mod game_factory;
 mod onboarding_plan;
-mod storage;
+pub(crate) mod storage;
 #[cfg(test)]
 mod tests;
 
@@ -19,4 +19,7 @@ pub use onboarding_plan::{
     filter_steam_candidates, merge_onboarding_games, onboarding_steps, ONBOARDING_STEP_ENV,
     ONBOARDING_STEP_FAUGUS, ONBOARDING_STEP_STEAM, ONBOARDING_STEP_WELCOME,
 };
-pub use storage::{load_library, load_or_import, load_settings, save_library, save_settings};
+pub use storage::{
+    commit_library, load_library, load_or_import, load_settings, save_library, save_settings,
+    update_library,
+};

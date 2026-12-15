@@ -298,4 +298,28 @@ mod tests {
         let missing: HiddenRelock = serde_json::from_str("null").unwrap_or_default();
         assert_eq!(missing, HiddenRelock::LeaveHidden);
     }
+
+    #[test]
+    fn third_failure_near_window_end_survives_settings_reopen() {
+        let start = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let at = |secs| start + Duration::from_secs(secs);
+        let mut tries = PinTries::default();
+        for secs in [0, 120, 290] {
+            tries.note_fail(at(secs));
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("settings.json");
+        let (hidden_pin_fails, hidden_pin_window) = tries.saved();
+        let settings = crate::model::AppSettings {
+            hidden_pin_fails,
+            hidden_pin_window,
+            ..Default::default()
+        };
+        crate::import::save_settings(&path, &settings).unwrap();
+        let saved = crate::import::load_settings(&path).unwrap();
+        let reopened = PinTries::from_saved(saved.hidden_pin_fails, saved.hidden_pin_window);
+        assert!(reopened.blocked(at(290)));
+        assert!(reopened.blocked(at(299)));
+        assert!(!reopened.blocked(at(300)));
+    }
 }

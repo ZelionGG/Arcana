@@ -3,10 +3,9 @@ use std::sync::{Arc, Mutex};
 use slint::ComponentHandle;
 
 use arcana::import;
-use arcana::paths;
 
 use crate::app_state::*;
-use crate::shelf::publish;
+
 use crate::{AppMode, MainWindow, NoticeKind, SettingsBridge, TransferPhase};
 
 fn latest_row(variant: usize) -> Option<arcana::proton_manager::ReleaseRow> {
@@ -241,47 +240,57 @@ pub(crate) fn restore_library(ui: &slint::Weak<MainWindow>, state: &AppState) {
     else {
         return;
     };
-    if let Err(error) = arcana::backup::restore_backup(&file) {
-        eprintln!("{error}");
-        set_notice(&window, NoticeKind::Restore, None);
-        return;
+    {
+        let app = state.shared();
+        if !app.live.is_empty()
+            || app.launching.is_some()
+            || app.install.is_some()
+            || state.ui().onboarding.active
+        {
+            set_notice(&window, NoticeKind::Running, None);
+            return;
+        }
     }
-    let settings = match import::load_settings(&paths::settings_path()) {
-        Ok(settings) => settings,
+    let (library, settings) = match arcana::backup::restore_backup(&file) {
+        Ok(data) => data,
         Err(error) => {
             eprintln!("{error}");
             set_notice(&window, NoticeKind::Restore, None);
             return;
         }
     };
-    let library = match crate::open_library() {
-        Ok((_, library)) => library,
-        Err(error) => {
-            eprintln!("{error}");
-            set_notice(&window, NoticeKind::Restore, None);
-            return;
-        }
-    };
-    let ids: Vec<String> = library.games.iter().map(|game| game.id.clone()).collect();
     {
         let mut shared = state.shared();
+        shared.saved_library = library.clone();
         shared.library = library;
         shared.settings = settings.clone();
+        shared.attempted_auto.clear();
+        shared.loading_art.clear();
+        shared.loader.set_tasks(None, Vec::new());
+        shared.vis_async.cancel_all();
     }
     {
-        let mut ui_st = state.ui_mut();
-        ui_st.selected = 0;
-        ui_st.filter = arcana::model::LibraryFilter::All;
+        let mut ui = state.ui_mut();
+        ui.selected = 0;
+        ui.hidden_unlocked = false;
+        ui.hidden_unlocked_at = None;
+        ui.hidden_pin_tries = arcana::hidden_pin::PinTries::from_saved(
+            settings.hidden_pin_fails,
+            settings.hidden_pin_window,
+        );
     }
-    for id in &ids {
-        crate::stage::invalidate_game_caches(id, &[]);
-    }
+    with_ui_caches(|c| {
+        c.cover_cache.clear();
+        c.detail_lru.clear();
+        c.shown_hero_key = None;
+    });
+    crate::apply_window_settings(&window, &settings);
     crate::gamepad::set_gamepad(settings.gamepad_navigation);
     let _ = import::sync_autostart(&settings);
     crate::tray::apply(&window, state);
     reload_protons(&window, state);
     window.set_mode(AppMode::Shelf);
-    publish(&window, state);
+    crate::shelf::apply_filter(&window, state, 0);
     crate::stage::spawn_wallpapers(ui.clone(), state.clone());
 }
 

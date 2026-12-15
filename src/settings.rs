@@ -279,27 +279,34 @@ fn commit_settings(window: &MainWindow, state: &AppState, write: PinWrite, leave
         }
         PinWrite::SetHash(hash) => next.hidden_pin = hash.clone(),
     }
-    let (fails, win) = {
-        let mut ui_st = state.ui_mut();
-        match &write {
-            PinWrite::Clear | PinWrite::SetHash(_) => {
-                ui_st.hidden_unlocked = false;
-                ui_st.hidden_unlocked_at = None;
-                ui_st.hidden_pin_tries.clear();
-            }
-            PinWrite::Keep => {}
-        }
-        ui_st.hidden_pin_tries.saved()
+    let reset = !matches!(write, PinWrite::Keep);
+    (next.hidden_pin_fails, next.hidden_pin_window) = if reset {
+        (0, 0)
+    } else {
+        state.ui().hidden_pin_tries.saved()
     };
     let (art_changed, has_key) = {
         let mut app = state.shared();
         let art_changed = app.settings.steamgriddb_api_key != next.steamgriddb_api_key
             || app.settings.steamgriddb_nsfw != next.steamgriddb_nsfw;
         let has_key = !next.steamgriddb_api_key.is_empty();
-        next.hidden_pin_fails = fails;
-        next.hidden_pin_window = win;
+        if import::save_settings(&app.settings_path, &next).is_err() {
+            set_notice(window, NoticeKind::Save, None);
+            if reset {
+                window
+                    .global::<SettingsBridge>()
+                    .set_set_hidden_lock(!app.settings.hidden_pin.is_empty());
+            }
+            return;
+        }
         app.settings = next.clone();
-        save_settings_noticing(window, &app.settings_path, &app.settings);
+        if reset {
+            let mut ui = state.ui_mut();
+            ui.hidden_unlocked = false;
+            ui.hidden_unlocked_at = None;
+            ui.hidden_pin_tries.clear();
+        }
+        set_notice(window, NoticeKind::None, None);
         (art_changed, has_key)
     };
     window
@@ -422,8 +429,9 @@ struct AdoptedShortcut {
 }
 
 pub(crate) fn launch_windows_file(path: &std::path::Path) -> Result<(), String> {
+    let _session = arcana::backup::active_session()?;
     let settings = import::load_settings(&paths::settings_path())?;
-    let (library_path, mut library) = crate::open_library()?;
+    let (library_path, _) = crate::open_library()?;
     let name = arcana::proton::proton_name("", &settings.default_proton);
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let prepared = arcana::runtime::prepare(
@@ -440,8 +448,9 @@ pub(crate) fn launch_windows_file(path: &std::path::Path) -> Result<(), String> 
     let mut tools = crate::discover_tools();
     tools.umu = prepared.umu;
     if let Some(adopted) = run_default_file(&settings, &tools, path, &prepared.proton)? {
-        adopt_shortcut(&mut library, &settings, &adopted)?;
-        import::save_library(&library_path, &library)?;
+        import::update_library(&library_path, |latest| {
+            adopt_shortcut(latest, &settings, &adopted)
+        })?;
     }
     Ok(())
 }
@@ -523,6 +532,10 @@ pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &AppSt
     else {
         return;
     };
+    let Ok(session) = arcana::backup::active_session() else {
+        set_notice(&window, NoticeKind::Start, None);
+        return;
+    };
     let settings = draft_settings(&window, state);
     let name = arcana::proton::proton_name("", &settings.default_proton);
     let title = file
@@ -558,6 +571,7 @@ pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &AppSt
             std::thread::spawn(move || {
                 let result = run_default_file(&settings, &tools, &file, &proton);
                 let _ = slint::invoke_from_event_loop(move || {
+                    let _session = session;
                     let Some(window) = ui_worker.upgrade() else {
                         return;
                     };
@@ -565,7 +579,7 @@ pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &AppSt
                         Ok(Some(adopted)) => {
                             let mut app = shared_worker.lock().expect("shared state");
                             if adopt_shortcut(&mut app.library, &settings, &adopted).is_ok() {
-                                save_library_noticing(&window, &app.library_path, &app.library);
+                                save_library_noticing(&window, &mut app);
                             }
                             drop(app);
                             with_app_state(&shared_worker, |state| {

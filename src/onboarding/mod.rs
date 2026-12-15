@@ -26,6 +26,12 @@ pub(super) const FAUGUS_MODE_ALL: i32 = 0;
 pub(super) const FAUGUS_MODE_SELECT: i32 = 1;
 pub(super) const FAUGUS_MODE_FRESH: i32 = 2;
 
+pub(crate) fn needs_setup(settings: &arcana::model::AppSettings) -> bool {
+    !settings.onboarding_done
+        && (!paths::library_path().is_file()
+            || paths::data_dir().join(".onboarding-pending").is_file())
+}
+
 pub(crate) fn start(ui: &MainWindow, state: &AppState) {
     let faugus_entries = peek_faugus_games(&paths::faugus_games_json());
     let faugus_checked = vec![true; faugus_entries.len()];

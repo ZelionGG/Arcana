@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use arcana::import::save_library;
 use arcana::model::{format_last_played, format_session, format_total, shot_row, Game, GameKind};
 use arcana::paths;
 use arcana::wallpaper::{
@@ -101,7 +100,11 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: AppState) {
     let artwork = paths::artwork_dir();
     let steam_cache = paths::steam_library_cache_dir();
     let target_edge = cover_edge_for_scale(scale);
+    let Ok(access) = arcana::backup::artwork_job() else {
+        return;
+    };
     std::thread::spawn(move || {
+        let access = std::sync::Arc::new(access);
         let cache_opt = steam_cache.is_dir().then_some(steam_cache.as_path());
         let key_sig = settings.steamgriddb_api_key.trim().to_string();
         for job in pending {
@@ -131,7 +134,7 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: AppState) {
                 let was_loading = app.loading_art.remove(&id);
                 let changed = arcana::wallpaper::remember_metadata(&mut app.library, &id, fetched);
                 let saved_ok = if changed {
-                    save_library(&app.library_path, &app.library).is_ok()
+                    app.save_library().is_ok()
                 } else {
                     true
                 };
@@ -142,12 +145,15 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: AppState) {
             }
             let shared_cb = shared.clone();
             let ui = ui.clone();
+            let callback_access = access.clone();
             let _ = slint::invoke_from_event_loop(move || {
+                let _access = callback_access;
                 let Some(window) = ui.upgrade() else {
                     return;
                 };
                 if !saved_ok {
                     set_notice(&window, NoticeKind::Save, None);
+                    return;
                 }
                 if did_change {
                     forget_details_for(&id);
@@ -456,26 +462,20 @@ pub(crate) fn spawn_detail_loader(
                     continue;
                 }
                 let ui_handle = ui.clone();
-                let shared_handle = shared.clone();
                 let loader_handle = loader.clone();
                 let _ = slint::invoke_from_event_loop(move || {
-                    let cached = build_cached_detail(decoded);
-                    let id = cached.fp.id.clone();
-                    detail_lru_put(cached.clone());
-                    let Some(window) = ui_handle.upgrade() else {
+                    if loader_handle.generation.load(Ordering::SeqCst) != gen_id {
                         return;
-                    };
-                    with_app_state(&shared_handle, |state| {
-                        let still_selected = loader_handle.generation.load(Ordering::SeqCst)
-                            == gen_id
-                            || selected_id(&state.ui()).as_deref() == Some(id.as_str());
-                        if still_selected {
-                            apply_cached_detail(&window, &cached);
-                        }
-                    });
+                    }
+                    let cached = build_cached_detail(decoded);
+                    detail_lru_put(cached.clone());
+                    if let Some(window) = ui_handle.upgrade() {
+                        apply_cached_detail(&window, &cached);
+                    }
                 });
             }
             Err(prefetch_fp) => {
+                let gen_id = loader.generation.load(Ordering::SeqCst);
                 let Some(decoded) = decode_detail_assets(prefetch_fp, viewport, || {
                     loader.queue.lock().expect("detail queue").primary.is_some()
                 }) else {
@@ -483,7 +483,11 @@ pub(crate) fn spawn_detail_loader(
                 };
                 let ui_handle = ui.clone();
                 let shared_handle = shared.clone();
+                let loader_handle = loader.clone();
                 let _ = slint::invoke_from_event_loop(move || {
+                    if loader_handle.generation.load(Ordering::SeqCst) != gen_id {
+                        return;
+                    }
                     let cached = build_cached_detail(decoded);
                     let fp = cached.fp.clone();
                     detail_lru_put(cached.clone());
@@ -521,7 +525,11 @@ fn clear_shots(ui: &MainWindow) {
     publish_shots(ui, Vec::new(), Vec::new());
 }
 
-pub(crate) fn start_clock(ui: slint::Weak<MainWindow>, state: AppState) -> slint::Timer {
+pub(crate) fn start_clock(
+    ui: slint::Weak<MainWindow>,
+    state: AppState,
+    instance: std::fs::File,
+) -> slint::Timer {
     let timer_state = state;
     let timer_ui = ui;
     let timer = slint::Timer::default();
@@ -531,11 +539,19 @@ pub(crate) fn start_clock(ui: slint::Weak<MainWindow>, state: AppState) -> slint
         Duration::from_secs(1),
         move || {
             if let Some(ui) = timer_ui.upgrade() {
+                if instance.metadata().is_ok_and(|m| m.len() != 0) && instance.set_len(0).is_ok() {
+                    use slint::winit_030::WinitWindowAccessor;
+                    crate::play::reveal_window(&ui, &timer_state);
+                    ui.window().with_winit_window(|window| {
+                        window.set_minimized(false);
+                        window.focus_window();
+                    });
+                }
                 let synced = {
                     let mut shared = timer_state.shared();
                     let changed = steam_playtime.sync(&mut shared.library);
                     if changed {
-                        save_library_noticing(&ui, &shared.library_path, &shared.library);
+                        save_library_noticing(&ui, &mut shared);
                     }
                     changed
                 };

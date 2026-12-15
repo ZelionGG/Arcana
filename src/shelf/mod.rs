@@ -570,7 +570,9 @@ pub(crate) fn toggle_favorite(ui: &MainWindow, state: &AppState) {
             };
             game.favorite = !game.favorite;
             let fav = game.favorite;
-            save_library_noticing(ui, &shared.library_path, &shared.library);
+            if !save_library_noticing(ui, &mut shared) {
+                return;
+            }
             fav
         };
         let mut ui_st = state.ui_mut();

@@ -1170,6 +1170,7 @@ fn row_fade_keeps_departed_tiles_until_the_fade_ends() {
     let state = AppState::new(
         UiState::default(),
         SharedState {
+            saved_library: arcana::model::Library::empty(),
             library_path: library_path.clone(),
             settings_path: library_path.with_extension("settings.json"),
             settings: arcana::model::AppSettings::default(),
@@ -1619,6 +1620,7 @@ fn f_key_toggles_the_favorite() {
     let state = AppState::new(
         UiState::default(),
         SharedState {
+            saved_library: arcana::model::Library::empty(),
             library_path: library_path.clone(),
             settings_path: library_path.with_extension("settings.json"),
             settings: arcana::model::AppSettings::default(),
@@ -1886,3 +1888,5 @@ fn store_badge_renders_colored_svg_in_bottom_right_corner() {
         "expected no Epic badge when logos are hidden"
     );
 }
+
+mod persistence;

@@ -205,25 +205,36 @@ fn run_client_install(
         return Err(ClientError::Cancelled);
     }
     let installer = fetched?;
-    if prefix.exists() {
-        arcana::stores::discard_prefix(prefix);
-    }
-    if let Err(error) = std::fs::create_dir_all(prefix) {
+    with_new_prefix(prefix, || {
+        arcana::stores::launch_installer(
+            client,
+            prefix,
+            &ready.proton,
+            &ready.umu,
+            &installer,
+            refresh,
+            cancel,
+            pgid.as_ref(),
+        )?;
+        let existing = shared.lock().expect("shared state").library.ids();
+        arcana::stores::adopt_client(client, title, prefix, &existing).ok_or(ClientError::Failed)
+    })
+}
+
+fn with_new_prefix(
+    prefix: &Path,
+    install: impl FnOnce() -> Result<Game, ClientError>,
+) -> Result<Game, ClientError> {
+    let parent = prefix.parent().ok_or(ClientError::Prefix)?;
+    if let Err(error) = std::fs::create_dir_all(parent).and_then(|_| std::fs::create_dir(prefix)) {
         eprintln!("{error}");
         return Err(ClientError::Prefix);
     }
-    arcana::stores::launch_installer(
-        client,
-        prefix,
-        &ready.proton,
-        &ready.umu,
-        &installer,
-        refresh,
-        cancel,
-        pgid.as_ref(),
-    )?;
-    let existing = shared.lock().expect("shared state").library.ids();
-    arcana::stores::adopt_client(client, title, prefix, &existing).ok_or(ClientError::Failed)
+    let result = install();
+    if result.is_err() {
+        arcana::stores::discard_prefix(prefix);
+    }
+    result
 }
 
 pub(crate) fn confirm_epic_preview(ui: &slint::Weak<MainWindow>, state: &AppState, source: i32) {
@@ -384,7 +395,6 @@ pub(crate) fn confirm_client(ui: &slint::Weak<MainWindow>, state: &AppState, sou
             &pgid,
         );
         if outcome.is_err() {
-            arcana::stores::discard_prefix(&prefix);
             arcana::stores::discard_installer(client);
         }
         clear_install(&shared_worker, &cancel);
@@ -425,4 +435,23 @@ pub(crate) fn confirm_client(ui: &slint::Weak<MainWindow>, state: &AppState, sou
             }
         });
     });
+}
+
+#[test]
+fn cancelled_install_only_cleans_a_new_prefix() {
+    let root = std::env::temp_dir().join(format!("arcana-install-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let prefix = root.join("client");
+    let cancel = || Err(ClientError::Cancelled);
+    assert!(matches!(
+        with_new_prefix(&prefix, cancel),
+        Err(ClientError::Cancelled)
+    ));
+    assert!(!prefix.exists());
+    std::fs::create_dir(&prefix).unwrap();
+    let save = prefix.join("save");
+    std::fs::write(&save, b"player").unwrap();
+    assert!(with_new_prefix(&prefix, cancel).is_err());
+    assert_eq!(std::fs::read(save).unwrap(), b"player");
+    std::fs::remove_dir_all(root).unwrap();
 }

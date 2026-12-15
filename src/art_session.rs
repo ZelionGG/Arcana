@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::{fs, path::PathBuf};
 
 use arcana::model::{ArtMode, Game, GameKind};
 use arcana::wallpaper::{save_prepared_art, ArtCandidate, ArtSlot, CurrentArtPaths, PreparedArt};
@@ -100,12 +100,60 @@ pub(crate) fn visuals_session_for_game(game: &Game) -> VisualsSession {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct ArtWrites(Vec<(PathBuf, tempfile::TempDir)>);
+
+impl ArtWrites {
+    pub(crate) fn save(&mut self, id: &str, art: &PreparedArt) -> Option<PathBuf> {
+        if id.contains('/') || id.is_empty() {
+            return None;
+        }
+        let dir = arcana::paths::artwork_dir();
+        fs::create_dir_all(&dir).ok()?;
+        let temp = tempfile::tempdir_in(&dir).ok()?;
+        let new = save_prepared_art(id, art, temp.path())?;
+        let live = dir.join(new.file_name()?);
+        if live.is_symlink() {
+            return None;
+        }
+        if live.try_exists().ok()? {
+            if !live.is_file() {
+                return None;
+            }
+            fs::hard_link(&live, temp.path().join("previous")).ok()?;
+        }
+        fs::rename(new, &live).ok()?;
+        self.0.push((live.clone(), temp));
+        Some(live)
+    }
+
+    pub(crate) fn commit(mut self) {
+        self.0.clear();
+    }
+}
+
+impl Drop for ArtWrites {
+    fn drop(&mut self) {
+        for (live, temp) in self.0.drain(..).rev() {
+            let previous = temp.path().join("previous");
+            let restored = if previous.exists() {
+                fs::rename(previous, live)
+            } else {
+                fs::remove_file(live)
+            };
+            if let Err(error) = restored {
+                eprintln!("artwork rollback: {error} {:?}", temp.keep());
+            }
+        }
+    }
+}
+
 pub(crate) fn commit_slot_decisions(
     game: &mut Game,
     decisions: [SlotDecision; 3],
     settled_hd: [Option<(String, PreparedArt)>; 3],
-    artwork_dir: &Path,
-) -> Vec<(ArtSlot, ArtMode, ArtCandidate)> {
+    writes: &mut ArtWrites,
+) -> Option<Vec<(ArtSlot, ArtMode, ArtCandidate)>> {
     let mut deferred = Vec::new();
     for slot in 0..3 {
         let target_slot = slot_from_tab(slot);
@@ -132,11 +180,8 @@ pub(crate) fn commit_slot_decisions(
                     ArtSlot::Logo => game.logo_mode = ArtMode::Auto,
                 }
                 if let Some(cand) = cand_opt {
-                    let saved = hd_opt
-                        .as_ref()
-                        .filter(|(k, _)| k == &cand.key)
-                        .and_then(|(_, prep)| save_prepared_art(&game.id, prep, artwork_dir));
-                    if let Some(path) = saved {
+                    if let Some((_, prep)) = hd_opt.as_ref().filter(|(k, _)| k == &cand.key) {
+                        let path = writes.save(&game.id, prep)?;
                         apply_saved_path(game, target_slot, path);
                     } else {
                         deferred.push((target_slot, ArtMode::Auto, cand.clone()));
@@ -149,11 +194,8 @@ pub(crate) fn commit_slot_decisions(
                     ArtSlot::Banner => game.banner_mode = ArtMode::Custom,
                     ArtSlot::Logo => game.logo_mode = ArtMode::Custom,
                 }
-                let saved = hd_opt
-                    .as_ref()
-                    .filter(|(k, _)| k == &cand.key)
-                    .and_then(|(_, prep)| save_prepared_art(&game.id, prep, artwork_dir));
-                if let Some(path) = saved {
+                if let Some((_, prep)) = hd_opt.as_ref().filter(|(k, _)| k == &cand.key) {
+                    let path = writes.save(&game.id, prep)?;
                     apply_saved_path(game, target_slot, path);
                 } else {
                     deferred.push((target_slot, ArtMode::Custom, cand.clone()));
@@ -161,7 +203,7 @@ pub(crate) fn commit_slot_decisions(
             }
         }
     }
-    deferred
+    Some(deferred)
 }
 
 pub(crate) fn apply_saved_path(game: &mut Game, slot: ArtSlot, path: PathBuf) {

@@ -145,10 +145,19 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &AppState) {
         if edited_title != shown {
             window.global::<SheetBridge>().set_edit_title(shown.into());
         }
-        let shortcut_failed = title_changed && shortcut_refresh_failed(game);
+
         let keep_open = decision.keep_open;
         let running_notice = decision.running_notice;
-        save_library_noticing(&window, &app.library_path, &app.library);
+        if !save_library_noticing(&window, &mut app) {
+            return;
+        }
+        let shortcut_failed = title_changed
+            && app
+                .library
+                .games
+                .iter()
+                .find(|g| g.id == id)
+                .is_some_and(shortcut_refresh_failed);
         (keep_open, running_notice, shortcut_failed)
     };
     let (keep_open, running_notice, shortcut_failed) = decision;
@@ -255,6 +264,10 @@ fn exe_missing(path: &str) -> bool {
     path.is_empty() || !std::path::Path::new(path).is_file()
 }
 
+fn has_removable_prefix(game: &Game) -> bool {
+    !matches!(game.kind, GameKind::Steam | GameKind::Epic) && !game.prefix.trim().is_empty()
+}
+
 fn request_remove(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(window) = ui.upgrade() else {
         return;
@@ -270,9 +283,7 @@ fn request_remove(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(game) = app.library.games.iter().find(|game| game.id == id) else {
         return;
     };
-    let has_prefix = game.kind != GameKind::Steam
-        && game.kind != GameKind::Epic
-        && !game.prefix.trim().is_empty();
+    let has_prefix = has_removable_prefix(game);
     let shared = has_prefix && import::prefix_shared(&app.library.games, &game.prefix, &game.id);
     let path = game.prefix.clone();
     drop(app);
@@ -280,7 +291,7 @@ fn request_remove(ui: &slint::Weak<MainWindow>, state: &AppState) {
     window.global::<SheetBridge>().set_delete_prefix(false);
     window
         .global::<SheetBridge>()
-        .set_delete_has_prefix(has_prefix);
+        .set_delete_has_prefix(has_prefix && !shared);
     window
         .global::<SheetBridge>()
         .set_delete_prefix_shared(shared);
@@ -297,7 +308,7 @@ fn confirm_remove(ui: &slint::Weak<MainWindow>, state: &AppState, drop_prefix: b
     let Some(id) = selected_id(&state.ui()) else {
         return;
     };
-    let removed = {
+    let prefix = {
         let mut app = state.shared();
         if app.live.contains_key(&id) {
             set_notice(&window, NoticeKind::Running, None);
@@ -306,26 +317,30 @@ fn confirm_remove(ui: &slint::Weak<MainWindow>, state: &AppState, drop_prefix: b
         let Some(index) = app.library.games.iter().position(|game| game.id == id) else {
             return;
         };
-        let prefix = app.library.games[index].prefix.clone();
-        app.library.games.remove(index);
-        save_library_noticing(&window, &app.library_path, &app.library);
-        (id, prefix)
+        let game = app.library.games.remove(index);
+        if !save_library_noticing(&window, &mut app) {
+            return;
+        }
+        let delete = drop_prefix
+            && has_removable_prefix(&game)
+            && !import::prefix_shared(&app.library.games, &game.prefix, &id);
+        delete.then(|| std::path::PathBuf::from(game.prefix))
     };
-    let (id, prefix) = removed;
-    let prefix_path = std::path::PathBuf::from(&prefix);
-    let asked = drop_prefix && !prefix.trim().is_empty();
     let cleared = import::forget_game_files(
         &id,
         &paths::artwork_dir(),
         &paths::applications_dir(),
-        asked.then_some(prefix_path.as_path()),
+        prefix.as_deref(),
     );
     window.global::<SheetBridge>().set_delete_ask(false);
     window.set_mode(AppMode::Shelf);
     publish(&window, state);
-    if !cleared {
-        set_notice(&window, NoticeKind::PrefixLeft, None);
-    }
+    let notice = if cleared {
+        NoticeKind::None
+    } else {
+        NoticeKind::CleanupIncomplete
+    };
+    set_notice(&window, notice, None);
 }
 
 fn create_shortcut(ui: &slint::Weak<MainWindow>, state: &AppState) {

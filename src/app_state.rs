@@ -227,6 +227,7 @@ pub(crate) struct LoadedCandUi {
 
 pub(crate) struct LiveSession {
     pub(crate) started: Instant,
+    pub(crate) launched_at: u64,
     pub(crate) pgid: Option<i32>,
     pub(crate) pre_pgid: Option<i32>,
     pub(crate) prev_last_played: String,
@@ -288,6 +289,7 @@ pub(crate) type CachedCoverEntry = (slint::Image, bool, Option<IconAccent>);
 /// Minimal state shared between the UI thread and background worker threads.
 pub(crate) struct SharedState {
     pub(crate) library_path: PathBuf,
+    pub(crate) saved_library: Library,
     pub(crate) settings_path: PathBuf,
     pub(crate) settings: AppSettings,
     pub(crate) attempted_auto: HashSet<(String, String, bool)>,
@@ -448,12 +450,28 @@ pub(crate) enum HiddenPinPending {
     SettingsChange,
 }
 
+pub(crate) fn save_session(
+    path: &Path,
+    id: &str,
+    elapsed: u64,
+    launched_at: u64,
+) -> Result<Library, String> {
+    import::update_library(path, |latest| {
+        if let Some(game) = latest.games.iter_mut().find(|g| g.id == id) {
+            note_session(game, elapsed);
+            if launched_at > game.last_played.parse::<u64>().unwrap_or(0) {
+                game.last_played = launched_at.to_string();
+            }
+        }
+        Ok(())
+    })
+}
+
 pub(crate) fn note_session(game: &mut Game, elapsed: u64) {
     if game.kind != GameKind::Steam {
         game.playtime_seconds += elapsed;
     }
     game.last_session_seconds = elapsed;
-    game.last_played = now_stamp();
 }
 
 pub(crate) fn touch_last_played(library: &mut arcana::model::Library, id: &str) {
@@ -524,10 +542,29 @@ pub(crate) fn open_attached_notice_log(path: &str) {
         .spawn();
 }
 
-pub(crate) fn save_library_noticing(ui: &MainWindow, path: &Path, library: &Library) {
-    if import::save_library(path, library).is_err() {
-        set_notice(ui, NoticeKind::Save, None);
+impl SharedState {
+    pub(crate) fn save_library(&mut self) -> Result<(), String> {
+        match import::commit_library(&self.library_path, &self.saved_library, &self.library) {
+            Ok(saved) => {
+                self.library = saved.clone();
+                self.saved_library = saved;
+                Ok(())
+            }
+            Err(error) => {
+                self.library = self.saved_library.clone();
+                Err(error)
+            }
+        }
     }
+}
+
+pub(crate) fn save_library_noticing(ui: &MainWindow, app: &mut SharedState) -> bool {
+    if let Err(error) = app.save_library() {
+        eprintln!("{error}");
+        set_notice(ui, NoticeKind::Save, None);
+        return false;
+    }
+    true
 }
 
 pub(crate) fn save_settings_noticing(ui: &MainWindow, path: &Path, settings: &AppSettings) {

@@ -448,7 +448,7 @@ export component NoticeBanner inherits Rectangle {
             : root.notice == NoticeKind.install ? @tr("The client was not installed.")
             : root.notice == NoticeKind.download ? @tr("Could not download the installer.")
             : root.notice == NoticeKind.running ? @tr("Stop the game before removing it.")
-            : root.notice == NoticeKind.prefix-left ? @tr("Could not remove the prefix.")
+            : root.notice == NoticeKind.cleanup-incomplete ? @tr("Game removed. Some files could not be deleted.")
             : root.notice == NoticeKind.backup ? @tr("Could not write the backup.")
             : root.notice == NoticeKind.restore ? @tr("Could not restore the backup.")
             : root.notice == NoticeKind.proton-kept ? @tr("This Proton is still in use.")

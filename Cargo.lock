@@ -256,6 +256,7 @@ dependencies = [
  "serde_json",
  "slint",
  "slint-build",
+ "tempfile",
  "ureq",
  "zbus",
 ]

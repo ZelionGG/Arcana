@@ -429,3 +429,47 @@ fn onboarding_filters_and_merges_faugus_subset_and_steam_without_duplicates() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn cleanup_reports_remaining_art_even_without_prefix_removal() {
+    let root = std::env::temp_dir().join(format!("arcana-left-{}", std::process::id()));
+    fs::create_dir_all(root.join("amber-logo.png")).unwrap();
+    let cleared = forget_game_files("amber", &root, &root, None);
+    fs::remove_dir_all(root).unwrap();
+    assert!(!cleared);
+}
+
+#[test]
+fn shared_prefix_includes_aliases() {
+    let root = std::env::temp_dir().join(format!("arcana-alias-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let prefix = root.join("real");
+    fs::create_dir(&prefix).unwrap();
+    let link = root.join("alias");
+    std::os::unix::fs::symlink(&prefix, &link).unwrap();
+    let mut other = sample("other", "/tmp/unused");
+    other.prefix = link.display().to_string();
+    let shared = prefix_shared(&[other], prefix.to_str().unwrap(), "amber");
+    fs::remove_dir_all(root).unwrap();
+    assert!(shared);
+}
+
+#[test]
+fn conflicting_title_and_unreadable_library_are_never_overwritten() {
+    let dir = std::env::temp_dir().join(format!("arcana-conflict-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("library.json");
+    let mut base = Library::empty();
+    base.games.push(sample("amber", ""));
+    let mut draft = base.clone();
+    draft.games[0].title = "Draft".into();
+    let mut external = base.clone();
+    external.games[0].title = "Saved".into();
+    save_library(&path, &external).unwrap();
+    assert!(commit_library(&path, &base, &draft).is_err());
+    assert_eq!(load_library(&path).unwrap(), external);
+    fs::write(&path, "{").unwrap();
+    assert!(commit_library(&path, &base, &draft).is_err());
+    assert_eq!(fs::read_to_string(path).unwrap(), "{");
+    fs::remove_dir_all(dir).unwrap();
+}

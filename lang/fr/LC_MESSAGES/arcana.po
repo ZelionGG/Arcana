@@ -325,8 +325,8 @@ msgstr "Le fichier est introuvable. Le jeu ne pourra pas se lancer."
 msgid "Prefix"
 msgstr "Préfixe"
 
-msgid "Could not remove the prefix."
-msgstr "Impossible de supprimer le préfixe."
+msgid "Game removed. Some files could not be deleted."
+msgstr "Jeu retiré. Certains fichiers n’ont pas pu être supprimés."
 
 msgid "Use a specific Proton"
 msgstr "Utiliser un Proton spécifique"

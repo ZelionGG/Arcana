@@ -325,8 +325,8 @@ msgstr "The file cannot be found. The game will not launch."
 msgid "Prefix"
 msgstr "Prefix"
 
-msgid "Could not remove the prefix."
-msgstr "Could not remove the prefix."
+msgid "Game removed. Some files could not be deleted."
+msgstr "Game removed. Some files could not be deleted."
 
 msgid "Use a specific Proton"
 msgstr "Use a specific Proton"

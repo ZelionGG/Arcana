@@ -688,18 +688,28 @@ pub(crate) fn commit_new_game(ui: &slint::Weak<MainWindow>, state: &AppState, mu
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let session_opt = state.ui_mut().visuals.take();
-    let artwork = paths::artwork_dir();
-    let deferred = if let Some(session) = session_opt {
-        crate::art_panel::commit_slot_decisions(
+    let Ok(_access) = arcana::backup::artwork_job() else {
+        set_notice(&window, NoticeKind::Save, None);
+        return;
+    };
+    let session_opt = state.ui();
+    let mut writes = crate::art_session::ArtWrites::default();
+    let deferred = if let Some(session) = &session_opt.visuals {
+        let Some(deferred) = crate::art_panel::commit_slot_decisions(
             &mut game,
-            session.decisions,
-            session.settled_hd,
-            &artwork,
-        )
+            session.decisions.clone(),
+            session.settled_hd.clone(),
+            &mut writes,
+        ) else {
+            set_notice(&window, NoticeKind::Save, None);
+            window.global::<SheetBridge>().set_add_busy(false);
+            return;
+        };
+        deferred
     } else {
         Vec::new()
     };
+    drop(session_opt);
     let new_id = game.id.clone();
 
     let new_selected = {
@@ -710,23 +720,34 @@ pub(crate) fn commit_new_game(ui: &slint::Weak<MainWindow>, state: &AppState, mu
             game.mangohud = app.settings.default_mangohud;
             game.gamescope = app.settings.default_gamescope;
         }
+        app.library.games.push(game);
+        if !save_library_noticing(&window, &mut app) {
+            window.global::<SheetBridge>().set_add_busy(false);
+            return;
+        }
+        writes.commit();
+        let idx = app
+            .library
+            .games
+            .iter()
+            .position(|g| g.id == new_id)
+            .expect("committed game");
+        let game = &app.library.games[idx];
         if app.settings.auto_create_shortcuts
             && (game.kind == arcana::model::GameKind::Umu
                 || game.kind == arcana::model::GameKind::Native)
         {
             if let Ok(exe) = std::env::current_exe() {
-                let _ = import::write_shortcut(&game, &paths::applications_dir(), &exe);
+                let _ = import::write_shortcut(game, &paths::applications_dir(), &exe);
             }
         }
-        app.library.games.push(game);
-        let idx = app.library.games.len().saturating_sub(1);
         remember_selected_id(&window, &mut app, &new_id);
-        save_library_noticing(&window, &app.library_path, &app.library);
         idx
     };
     {
         let mut ui_st = state.ui_mut();
         ui_st.filter = LibraryFilter::All;
+        ui_st.visuals = None;
         ui_st.selected = new_selected;
     }
     invalidate_game_caches(&new_id, &[]);

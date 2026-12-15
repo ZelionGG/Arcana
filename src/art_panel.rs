@@ -2,12 +2,11 @@ use std::sync::atomic::Ordering;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use arcana::import::save_library;
 use arcana::model::ArtMode;
 use arcana::paths;
 use arcana::wallpaper::{
     blur_hero_rgb, candidate_from_local_file, discover_art_catalog, extract_icon_accent,
-    load_candidate_thumb, load_cover_thumb_rgba_scaled, prepare_candidate_art, save_prepared_art,
+    load_candidate_thumb, load_cover_thumb_rgba_scaled, prepare_candidate_art,
     scale_hero_raw_for_viewport, scale_logo_raw, square_cover_thumb, ArtCandidate, ArtSlot,
     ArtSource, PreparedArt,
 };
@@ -609,14 +608,24 @@ pub(crate) fn spawn_deferred_saves(
     }
     let scale = state.shared().loader.scale();
     let target_edge = cover_edge_for_scale(scale);
-    let artwork = paths::artwork_dir();
     let shared = state.shared.clone();
+    let Ok(access) = arcana::backup::artwork_job() else {
+        return;
+    };
     std::thread::spawn(move || {
+        let access = std::sync::Arc::new(access);
         for (slot, mode, cand) in deferred {
             let Some(prepared) = prepare_candidate_art(&cand) else {
                 continue;
             };
-            let Some(saved) = save_prepared_art(&game_id, &prepared, &artwork) else {
+            let mut writes = crate::art_session::ArtWrites::default();
+            let Some(saved) = writes.save(&game_id, &prepared) else {
+                let weak = ui.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(window) = weak.upgrade() {
+                        set_notice(&window, NoticeKind::Save, None);
+                    }
+                });
                 continue;
             };
             let tile_px = if slot == ArtSlot::Tile {
@@ -629,7 +638,7 @@ pub(crate) fn spawn_deferred_saves(
             } else {
                 Option::None
             };
-            let updated = {
+            let saved_ok = {
                 let mut app = shared.lock().expect("library");
                 let Some(game) = app.library.games.iter_mut().find(|g| g.id == game_id) else {
                     continue;
@@ -640,21 +649,23 @@ pub(crate) fn spawn_deferred_saves(
                     ArtSlot::Logo => game.logo_mode = mode,
                 }
                 apply_saved_path(game, slot, saved);
-                (true, save_library(&app.library_path, &app.library).is_ok())
+                app.save_library().is_ok()
             };
-            let (updated, saved_ok) = updated;
-            if !updated {
-                continue;
+            if saved_ok {
+                writes.commit();
             }
             let ui_clone = ui.clone();
             let shared_clone = shared.clone();
             let gid = game_id.clone();
+            let callback_access = access.clone();
             let _ = slint::invoke_from_event_loop(move || {
+                let _access = callback_access;
                 let Some(window) = ui_clone.upgrade() else {
                     return;
                 };
                 if !saved_ok {
                     set_notice(&window, NoticeKind::Save, None);
+                    return;
                 }
                 invalidate_game_caches(&gid, &[]);
                 if let Some((tpath, buf, acc)) = tile_px {
@@ -674,30 +685,40 @@ fn save_visuals(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let extracted = {
-        let Some(session) = state.ui_mut().visuals.take() else {
-            return;
-        };
-        let Some(gid) = session.target_game_id else {
-            return;
-        };
-        Some((gid, session.decisions, session.settled_hd))
-    };
-    let Some((gid, decisions, settled_hd)) = extracted else {
+    let Ok(_access) = arcana::backup::artwork_job() else {
+        set_notice(&window, NoticeKind::Save, None);
         return;
     };
-    let artwork = paths::artwork_dir();
+    let (gid, decisions, settled_hd) = {
+        let ui = state.ui();
+        let Some(session) = &ui.visuals else {
+            return;
+        };
+        let Some(gid) = session.target_game_id.clone() else {
+            return;
+        };
+        (gid, session.decisions.clone(), session.settled_hd.clone())
+    };
     let (old_cover, new_cover, deferred) = {
         let mut app = state.shared();
         let Some(game) = app.library.games.iter_mut().find(|g| g.id == gid) else {
             return;
         };
         let old_cover = game.cover.clone();
-        let deferred = commit_slot_decisions(game, decisions, settled_hd, &artwork);
+        let mut writes = crate::art_session::ArtWrites::default();
+        let Some(deferred) = commit_slot_decisions(game, decisions, settled_hd, &mut writes) else {
+            app.library = app.saved_library.clone();
+            set_notice(&window, NoticeKind::Save, None);
+            return;
+        };
         let new_cover = game.cover.clone();
-        save_library_noticing(&window, &app.library_path, &app.library);
+        if !save_library_noticing(&window, &mut app) {
+            return;
+        }
+        writes.commit();
         (old_cover, new_cover, deferred)
     };
+    state.ui_mut().visuals = None;
     invalidate_game_caches(&gid, &[&old_cover, &new_cover]);
     purge_visuals_ram(&window, state);
     window.set_draft_stage(false);

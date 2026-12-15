@@ -124,16 +124,17 @@ fn sanitize_file_name(id: &str) -> String {
 
 pub fn prefix_shared(games: &[Game], prefix: &str, except_id: &str) -> bool {
     let needle = normalize_prefix(prefix);
-    if needle.is_empty() {
+    if needle.as_os_str().is_empty() {
         return false;
     }
     games
         .iter()
-        .any(|game| game.id != except_id && normalize_prefix(&game.prefix) == needle)
+        .any(|game| game.id != except_id && normalize_prefix(&game.prefix).starts_with(&needle))
 }
 
-fn normalize_prefix(prefix: &str) -> String {
-    prefix.trim().trim_end_matches(['/', '\\']).to_string()
+fn normalize_prefix(prefix: &str) -> PathBuf {
+    let path = Path::new(prefix.trim().trim_end_matches(['/', '\\']));
+    path.canonicalize().unwrap_or_else(|_| path.to_owned())
 }
 
 pub fn forget_game_files(
@@ -142,6 +143,12 @@ pub fn forget_game_files(
     applications_dir: &Path,
     prefix: Option<&Path>,
 ) -> bool {
+    let mut cleared = true;
+    let mut remove = |path| {
+        if let Err(error) = fs::remove_file(path) {
+            cleared &= error.kind() == std::io::ErrorKind::NotFound;
+        }
+    };
     if plain_id(id) {
         for name in [
             format!("{id}-tile.png"),
@@ -150,19 +157,16 @@ pub fn forget_game_files(
             format!("{id}-background.png"),
             format!("{id}-background.webp"),
         ] {
-            let _ = fs::remove_file(artwork_dir.join(name));
+            remove(artwork_dir.join(name));
         }
         let shortcut = shortcut_path(applications_dir, id);
-        let _ = fs::remove_file(shortcut);
+        remove(shortcut);
     }
-    let Some(prefix) = prefix else {
-        return true;
-    };
-    if prefix.components().count() < 3 {
-        return !prefix.exists();
+    if let Some(prefix) = prefix {
+        crate::stores::discard_prefix(prefix);
+        cleared &= matches!(prefix.try_exists(), Ok(false));
     }
-    crate::stores::discard_prefix(prefix);
-    !prefix.exists()
+    cleared
 }
 
 fn plain_id(id: &str) -> bool {
