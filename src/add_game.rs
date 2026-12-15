@@ -12,10 +12,114 @@ use crate::{
     AppMode, ArtBridge, GameCard, MainWindow, NoticeKind, SheetBridge, SteamOption, StoreBadge,
 };
 
-pub(crate) const SOURCE_STEAM: i32 = 2;
-pub(crate) const SOURCE_EPIC_GAME: i32 = 3;
-pub(crate) const SOURCE_EPIC_LAUNCHER: i32 = 4;
-pub(crate) const SOURCE_FIRST_CLIENT: i32 = 5;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AddKind {
+    Windows,
+    Linux,
+    Steam,
+    EpicGame,
+    EpicLauncher,
+    Client(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct AddForm {
+    pub file: bool,
+    pub runtime: bool,
+    pub catalog: bool,
+    pub catalog_epic: bool,
+    pub installs: bool,
+    pub badge: StoreBadge,
+}
+
+impl Default for AddForm {
+    fn default() -> Self {
+        Self {
+            file: false,
+            runtime: false,
+            catalog: false,
+            catalog_epic: false,
+            installs: false,
+            badge: StoreBadge::None,
+        }
+    }
+}
+
+pub(crate) fn catalog(client_count: usize) -> Vec<AddKind> {
+    let mut kinds = vec![
+        AddKind::Windows,
+        AddKind::Linux,
+        AddKind::Steam,
+        AddKind::EpicGame,
+        AddKind::EpicLauncher,
+    ];
+    kinds.extend((0..client_count).map(AddKind::Client));
+    kinds
+}
+
+pub(crate) fn kind_at(order: &[AddKind], index: i32) -> Option<AddKind> {
+    usize::try_from(index)
+        .ok()
+        .and_then(|index| order.get(index).copied())
+}
+
+pub(crate) fn add_form(kind: AddKind, epic_ready: bool) -> AddForm {
+    match kind {
+        AddKind::Windows => AddForm {
+            file: true,
+            ..AddForm::default()
+        },
+        AddKind::Linux => AddForm {
+            file: true,
+            runtime: true,
+            ..AddForm::default()
+        },
+        AddKind::Steam => AddForm {
+            catalog: true,
+            badge: StoreBadge::Steam,
+            ..AddForm::default()
+        },
+        AddKind::EpicGame => AddForm {
+            catalog: true,
+            catalog_epic: true,
+            badge: StoreBadge::Epic,
+            ..AddForm::default()
+        },
+        AddKind::EpicLauncher => AddForm {
+            installs: !epic_ready,
+            ..AddForm::default()
+        },
+        AddKind::Client(_) => AddForm {
+            installs: true,
+            ..AddForm::default()
+        },
+    }
+}
+
+fn current_kind(source: i32) -> Option<AddKind> {
+    kind_at(&catalog(arcana::stores::clients().len()), source)
+}
+
+fn publish_add_form(ui: &MainWindow, source: i32) {
+    let kind = current_kind(source);
+    let epic_ready = matches!(kind, Some(AddKind::EpicLauncher)) && arcana::epic::handler_present();
+    let form = kind
+        .map(|kind| add_form(kind, epic_ready))
+        .unwrap_or_default();
+    let sheet = ui.global::<SheetBridge>();
+    sheet.set_add_file(form.file);
+    sheet.set_add_runtime(form.runtime);
+    sheet.set_add_catalog(form.catalog);
+    sheet.set_add_catalog_epic(form.catalog_epic);
+    sheet.set_add_installs(form.installs);
+}
+
+pub(crate) fn client_of(source: i32) -> Option<&'static arcana::stores::StoreClient> {
+    match current_kind(source) {
+        Some(AddKind::Client(index)) => arcana::stores::client_at(index),
+        _ => None,
+    }
+}
 
 fn draft_initial(title: &str) -> (SharedString, i32) {
     let trimmed = title.trim();
@@ -71,6 +175,7 @@ pub(crate) fn open_add_panel(ui: &MainWindow, state: &AppState) {
         .set_add_status(SharedString::new());
     ui.global::<SheetBridge>().set_add_busy(busy);
     ui.global::<SheetBridge>().set_add_source(0);
+    publish_add_form(ui, 0);
     ui.global::<SheetBridge>().set_add_runtime_index(0);
     ui.global::<SheetBridge>()
         .set_add_game_arguments(SharedString::new());
@@ -193,30 +298,46 @@ pub(crate) fn handle_title_blur(ui: &MainWindow, state: &AppState) {
     }
 }
 
-fn source_labels(lang: &str) -> Vec<String> {
-    let mut labels = vec![
-        if lang == "fr" {
-            "Exécutable Windows".to_string()
-        } else {
-            "Windows executable".to_string()
-        },
-        if lang == "fr" {
-            "Jeu Linux".to_string()
-        } else {
-            "Linux game".to_string()
-        },
-        "Steam".to_string(),
-        if lang == "fr" {
-            "Jeu Epic".to_string()
-        } else {
-            "Epic game".to_string()
-        },
-        "Epic Games (preview)".to_string(),
-    ];
-    for client in arcana::stores::clients() {
-        labels.push(client.title.to_string());
+fn source_label(kind: AddKind, lang: &str) -> String {
+    let fr = lang == "fr";
+    match kind {
+        AddKind::Windows => {
+            if fr {
+                "Exécutable Windows"
+            } else {
+                "Windows executable"
+            }
+        }
+        AddKind::Linux => {
+            if fr {
+                "Jeu Linux"
+            } else {
+                "Linux game"
+            }
+        }
+        AddKind::Steam => "Steam",
+        AddKind::EpicGame => {
+            if fr {
+                "Jeu Epic"
+            } else {
+                "Epic game"
+            }
+        }
+        AddKind::EpicLauncher => "Epic Games (preview)",
+        AddKind::Client(index) => {
+            return arcana::stores::client_at(index)
+                .map(|client| client.title.to_string())
+                .unwrap_or_default();
+        }
     }
-    labels
+    .to_string()
+}
+
+fn source_labels(lang: &str) -> Vec<String> {
+    catalog(arcana::stores::clients().len())
+        .into_iter()
+        .map(|kind| source_label(kind, lang))
+        .collect()
 }
 
 fn pop_char(text: &mut String) {
@@ -368,63 +489,51 @@ fn fill_picker(ui: &MainWindow, state: &AppState, rows: Vec<SteamRow>) {
     clear_steam_choice(ui);
 }
 
-pub(crate) fn source_store_badge(source: i32) -> StoreBadge {
-    if source == SOURCE_STEAM {
-        StoreBadge::Steam
-    } else if source == SOURCE_EPIC_GAME {
-        StoreBadge::Epic
-    } else {
-        StoreBadge::None
-    }
-}
-
 pub(crate) fn apply_add_source(ui: &MainWindow, state: &AppState, source: i32) {
     let locked_source = state.shared().install.as_ref().map(|slot| slot.source);
     if let Some(locked_source) = locked_source {
         if source != locked_source {
             ui.global::<SheetBridge>().set_add_source(locked_source);
         }
+        publish_add_form(ui, locked_source);
         return;
     }
+    publish_add_form(ui, source);
+    let kind = current_kind(source);
     let mut card = ui.get_draft_card();
-    card.store_badge = source_store_badge(source);
+    card.store_badge = kind
+        .map(|kind| add_form(kind, false).badge)
+        .unwrap_or(StoreBadge::None);
     ui.set_draft_card(card);
     ui.global::<SheetBridge>().set_epic_ready(false);
     ui.global::<SheetBridge>().set_epic_needs_launcher(false);
-    if source == SOURCE_STEAM {
-        load_steam_games(ui, state);
-        return;
-    }
-    if source == SOURCE_EPIC_GAME {
-        load_epic_games(ui, state);
-        return;
-    }
-    if source == SOURCE_EPIC_LAUNCHER {
-        ui.global::<SheetBridge>()
-            .set_epic_ready(arcana::epic::handler_present());
-        if ui.global::<SheetBridge>().get_new_title().trim().is_empty() {
-            handle_edit_new_title(ui, state, arcana::epic::LAUNCHER_TITLE);
+    match kind {
+        Some(AddKind::Steam) => load_steam_games(ui, state),
+        Some(AddKind::EpicGame) => load_epic_games(ui, state),
+        Some(AddKind::EpicLauncher) => {
+            ui.global::<SheetBridge>()
+                .set_epic_ready(arcana::epic::handler_present());
+            if ui.global::<SheetBridge>().get_new_title().trim().is_empty() {
+                handle_edit_new_title(ui, state, arcana::epic::LAUNCHER_TITLE);
+            }
+            set_art_query_quietly(ui, state, arcana::epic::LAUNCHER_TITLE, true);
+            crate::art_panel::set_art_hint(state, None, arcana::epic::LAUNCHER_TITLE);
+            crate::art_panel::start_art_search(ui, state, arcana::epic::LAUNCHER_TITLE.to_string());
         }
-        set_art_query_quietly(ui, state, arcana::epic::LAUNCHER_TITLE, true);
-        crate::art_panel::set_art_hint(state, None, arcana::epic::LAUNCHER_TITLE);
-        crate::art_panel::start_art_search(ui, state, arcana::epic::LAUNCHER_TITLE.to_string());
-        return;
-    }
-    if source >= SOURCE_FIRST_CLIENT {
-        let Some(client) = arcana::stores::client_at((source - SOURCE_FIRST_CLIENT) as usize)
-        else {
-            return;
-        };
-        ui.global::<SheetBridge>().set_new_path(SharedString::new());
-        if ui.global::<SheetBridge>().get_new_title().trim().is_empty() {
-            handle_edit_new_title(ui, state, client.title);
+        Some(AddKind::Client(index)) => {
+            let Some(client) = arcana::stores::client_at(index) else {
+                return;
+            };
+            ui.global::<SheetBridge>().set_new_path(SharedString::new());
+            if ui.global::<SheetBridge>().get_new_title().trim().is_empty() {
+                handle_edit_new_title(ui, state, client.title);
+            }
+            set_art_query_quietly(ui, state, client.title, true);
+            crate::art_panel::set_art_hint(state, None, client.title);
+            crate::art_panel::start_art_search(ui, state, client.title.to_string());
         }
-        set_art_query_quietly(ui, state, client.title, true);
-        crate::art_panel::set_art_hint(state, None, client.title);
-        crate::art_panel::start_art_search(ui, state, client.title.to_string());
-        return;
+        _ => crate::art_panel::set_art_hint(state, None, ""),
     }
-    crate::art_panel::set_art_hint(state, None, "");
 }
 
 fn refill_steam(picks: &mut SteamPicks) {
@@ -489,8 +598,11 @@ pub(crate) fn pick_steam_game(ui: &MainWindow, state: &AppState, index: i32) {
         handle_edit_new_title(ui, state, &row.name);
     }
     set_art_query_quietly(ui, state, &row.name, true);
-    let app_id =
-        (ui.global::<SheetBridge>().get_add_source() == SOURCE_STEAM).then_some(row.app_id);
+    let app_id = matches!(
+        current_kind(ui.global::<SheetBridge>().get_add_source()),
+        Some(AddKind::Steam)
+    )
+    .then_some(row.app_id);
     crate::art_panel::set_art_hint(state, app_id, &row.name);
     crate::art_panel::start_art_search(ui, state, row.name);
 }
@@ -507,18 +619,15 @@ pub(crate) fn confirm_add(ui: &slint::Weak<MainWindow>, state: &AppState) {
         return;
     }
     let source = window.global::<SheetBridge>().get_add_source();
-    if source <= 0 {
-        confirm_exe(ui, state);
-    } else if source == 1 {
-        confirm_linux(ui, state);
-    } else if source == SOURCE_STEAM {
-        confirm_steam(ui, state);
-    } else if source == SOURCE_EPIC_GAME {
-        confirm_epic(ui, state);
-    } else if source == SOURCE_EPIC_LAUNCHER {
-        crate::install_client::confirm_epic_preview(ui, state, source);
-    } else {
-        crate::install_client::confirm_client(ui, state, source);
+    match current_kind(source) {
+        Some(AddKind::Linux) => confirm_linux(ui, state),
+        Some(AddKind::Steam) => confirm_steam(ui, state),
+        Some(AddKind::EpicGame) => confirm_epic(ui, state),
+        Some(AddKind::EpicLauncher) => {
+            crate::install_client::confirm_epic_preview(ui, state, source);
+        }
+        Some(AddKind::Client(_)) => crate::install_client::confirm_client(ui, state, source),
+        Some(AddKind::Windows) | None => confirm_exe(ui, state),
     }
 }
 
@@ -845,9 +954,12 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     sheet.on_pick_exe(move || {
-        let linux = ui_weak
-            .upgrade()
-            .is_some_and(|ui| ui.global::<SheetBridge>().get_add_source() == 1);
+        let linux = ui_weak.upgrade().is_some_and(|ui| {
+            matches!(
+                current_kind(ui.global::<SheetBridge>().get_add_source()),
+                Some(AddKind::Linux)
+            )
+        });
         let lang = ui_state.shared().lang;
         let all_files = arcana::i18n::label(lang, "All files", "Tous les fichiers");
         let mut dialog = rfd::FileDialog::new();
@@ -897,10 +1009,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        linked_art_query, source_store_badge, title_blur_searches, SOURCE_EPIC_GAME,
-        SOURCE_EPIC_LAUNCHER, SOURCE_FIRST_CLIENT, SOURCE_STEAM,
-    };
+    use super::{add_form, catalog, kind_at, linked_art_query, title_blur_searches, AddKind};
     use crate::StoreBadge;
 
     #[test]
@@ -922,13 +1031,71 @@ mod tests {
         assert!(!title_blur_searches(" Baldur ", "Baldur"));
     }
 
+    fn form_at(order: &[AddKind], index: i32, epic_ready: bool) -> super::AddForm {
+        add_form(kind_at(order, index).unwrap(), epic_ready)
+    }
+
     #[test]
-    fn source_store_badge_only_marks_steam_and_epic_games() {
-        assert_eq!(source_store_badge(0), StoreBadge::None);
-        assert_eq!(source_store_badge(1), StoreBadge::None);
-        assert_eq!(source_store_badge(SOURCE_STEAM), StoreBadge::Steam);
-        assert_eq!(source_store_badge(SOURCE_EPIC_GAME), StoreBadge::Epic);
-        assert_eq!(source_store_badge(SOURCE_EPIC_LAUNCHER), StoreBadge::None);
-        assert_eq!(source_store_badge(SOURCE_FIRST_CLIENT), StoreBadge::None);
+    fn reordered_sources_keep_fields_badge_and_action() {
+        let last = arcana::stores::clients().len() - 1;
+        let order = [
+            AddKind::Client(last),
+            AddKind::Windows,
+            AddKind::Linux,
+            AddKind::Steam,
+            AddKind::EpicGame,
+            AddKind::EpicLauncher,
+            AddKind::Client(0),
+        ];
+        let windows = form_at(&order, 1, false);
+        assert!(windows.file && !windows.runtime && !windows.catalog && !windows.installs);
+        assert_eq!(windows.badge, StoreBadge::None);
+
+        let linux = form_at(&order, 2, false);
+        assert!(linux.file && linux.runtime && !linux.installs);
+        assert_eq!(linux.badge, StoreBadge::None);
+
+        let steam = form_at(&order, 3, false);
+        assert!(steam.catalog && !steam.catalog_epic && !steam.installs);
+        assert_eq!(steam.badge, StoreBadge::Steam);
+
+        let epic = form_at(&order, 4, false);
+        assert!(epic.catalog && epic.catalog_epic && !epic.file && !epic.installs);
+        assert_eq!(epic.badge, StoreBadge::Epic);
+
+        let launcher_missing = form_at(&order, 5, false);
+        assert!(launcher_missing.installs && !launcher_missing.file && !launcher_missing.catalog);
+        assert_eq!(launcher_missing.badge, StoreBadge::None);
+        let launcher_ready = form_at(&order, 5, true);
+        assert!(!launcher_ready.installs);
+
+        let first_client = form_at(&order, 6, false);
+        assert!(first_client.installs && !first_client.file && !first_client.catalog);
+        assert_eq!(first_client.badge, StoreBadge::None);
+        let last_client = form_at(&order, 0, true);
+        assert!(last_client.installs && !last_client.catalog);
+        assert_eq!(order[0], AddKind::Client(last));
+        assert_eq!(order[6], AddKind::Client(0));
+    }
+
+    #[test]
+    fn production_catalog_keeps_the_selector_order() {
+        let kinds = catalog(arcana::stores::clients().len());
+        assert_eq!(
+            kinds[..5],
+            [
+                AddKind::Windows,
+                AddKind::Linux,
+                AddKind::Steam,
+                AddKind::EpicGame,
+                AddKind::EpicLauncher,
+            ]
+        );
+        assert_eq!(*kinds.last().unwrap(), AddKind::Client(kinds.len() - 6));
+        assert_eq!(
+            super::source_labels("en").len(),
+            kinds.len(),
+            "labels follow the same catalog as the selector"
+        );
     }
 }

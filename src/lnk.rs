@@ -55,9 +55,10 @@ pub fn parse_lnk_target(bytes: &[u8]) -> Option<String> {
     };
     if unicode > 0 {
         let start = offset + unicode;
-        let units: Vec<u16> = bytes[start..]
-            .chunks_exact(2)
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        let (pairs, _) = bytes[start..].as_chunks::<2>();
+        let units: Vec<u16> = pairs
+            .iter()
+            .map(|pair| u16::from_le_bytes(*pair))
             .take_while(|unit| *unit != 0)
             .collect();
         return String::from_utf16(&units).ok();

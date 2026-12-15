@@ -781,6 +781,32 @@ mod tests {
         assert_eq!(env_value(&plan, "DXVK_HUD"), Some("fps"));
     }
 
+    #[test]
+    fn winecfg_and_winetricks_share_each_prefix() {
+        let proton = Path::new("/protons/GE");
+        let mut default_prefix = umu_game();
+        default_prefix.prefix = "/home/player/Arcana/default".into();
+        default_prefix.id = "default".into();
+        let mut game = umu_game();
+        game.prefix = "/home/player/Faugus/example-game".into();
+        for host in [&default_prefix, &game] {
+            let winecfg = plan_tool(host, proton, &tools(), PrefixTool::Winecfg);
+            let winetricks = plan_tool(host, proton, &tools(), PrefixTool::Winetricks);
+            assert_eq!(
+                env_value(&winecfg, "WINEPREFIX"),
+                Some(host.prefix.as_str())
+            );
+            assert_eq!(
+                env_value(&winetricks, "WINEPREFIX"),
+                env_value(&winecfg, "WINEPREFIX")
+            );
+            assert_eq!(env_value(&winecfg, "PROTONPATH"), Some("/protons/GE"));
+            assert_eq!(env_value(&winetricks, "PROTONPATH"), Some("/protons/GE"));
+            assert!(!winecfg.tracks_session);
+            assert!(!winetricks.tracks_session);
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn stop_process_group_terminates_spawned_tree() {

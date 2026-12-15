@@ -394,7 +394,7 @@ export component SheetScreen inherits Rectangle {
                         model: SheetBridge.add-sources;
                         current-index <=> SheetBridge.add-source;
                     }
-                    if SheetBridge.add-source == 0 || SheetBridge.add-source == 1: VerticalLayout {
+                    if SheetBridge.add-file: VerticalLayout {
                         spacing: 8px;
                         Text { text: @tr("Game file"); color: root.secondary; font-size: 12px; font-weight: 500; }
                         HorizontalLayout {
@@ -422,7 +422,7 @@ export component SheetScreen inherits Rectangle {
                                 clicked => { SheetBridge.pick-exe(); }
                             }
                         }
-                        if SheetBridge.add-source == 1: VerticalLayout {
+                        if SheetBridge.add-runtime: VerticalLayout {
                             spacing: 8px;
                             ComboBox {
                                 model: SheetBridge.runtime-names;
@@ -437,13 +437,13 @@ export component SheetScreen inherits Rectangle {
                             }
                         }
                     }
-                    if SheetBridge.add-source == 2 || SheetBridge.add-source == 3: VerticalLayout {
+                    if SheetBridge.add-catalog: VerticalLayout {
                         spacing: 8px;
                         Text { text: @tr("Installed games"); color: root.secondary; font-size: 12px; font-weight: 500; }
                         SteamSelect {
                             options: SheetBridge.steam-options;
                             library-empty: SheetBridge.steam-empty;
-                            empty-label: SheetBridge.add-source == 3 ? (SheetBridge.epic-needs-launcher ? @tr("The Epic Games Launcher is not installed.") : @tr("No Epic game installed.")) : @tr("No Steam game installed.");
+                            empty-label: SheetBridge.add-catalog-epic ? (SheetBridge.epic-needs-launcher ? @tr("The Epic Games Launcher is not installed.") : @tr("No Epic game installed.")) : @tr("No Steam game installed.");
                             highlight <=> SheetBridge.steam-highlight;
                             filter-text: SheetBridge.steam-filter;
                             chosen-name: SheetBridge.steam-chosen-name;
@@ -629,7 +629,7 @@ export component SheetScreen inherits Rectangle {
                     }
                     DialogButton {
                         label: !root.panel-is-add ? @tr("Save")
-                            : (SheetBridge.add-source == 4 && !SheetBridge.epic-ready) || SheetBridge.add-source >= 5 ? @tr("Install")
+                            : SheetBridge.add-installs ? @tr("Install")
                             : @tr("Add");
                         primary: true;
                         enabled: !SheetBridge.add-busy;

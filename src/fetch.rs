@@ -9,11 +9,17 @@ use slint::ComponentHandle;
 use crate::app_state::set_notice;
 use crate::{AppMode, LaunchBridge, MainWindow, NoticeKind, TransferPhase};
 
-pub(crate) fn show_fetch_fail(window: &MainWindow, fail: FetchFail) {
+pub(crate) fn fetch_fail_notice(fail: FetchFail) -> Option<NoticeKind> {
     match fail {
-        FetchFail::Proton => set_notice(&window, NoticeKind::Proton, None),
-        FetchFail::Umu => set_notice(&window, NoticeKind::Umu, None),
-        FetchFail::Cancelled => {}
+        FetchFail::Proton => Some(NoticeKind::Proton),
+        FetchFail::Umu => Some(NoticeKind::Umu),
+        FetchFail::Cancelled => None,
+    }
+}
+
+pub(crate) fn show_fetch_fail(window: &MainWindow, fail: FetchFail) {
+    if let Some(kind) = fetch_fail_notice(fail) {
+        set_notice(window, kind, None);
     }
 }
 
@@ -55,10 +61,10 @@ pub(crate) fn cancel_fetch() -> Option<AppMode> {
 
 fn fetch_live(gen: u64) -> bool {
     let guard = slot().lock().expect("fetch");
-    match guard.as_ref() {
-        Some(slot) if slot.gen == gen && !slot.cancel.load(Ordering::Relaxed) => true,
-        _ => false,
-    }
+    matches!(
+        guard.as_ref(),
+        Some(slot) if slot.gen == gen && !slot.cancel.load(Ordering::Relaxed)
+    )
 }
 
 pub(crate) fn start(
@@ -244,5 +250,21 @@ impl TransferView {
                 amount: prefix(arcana::model::format_bytes(received)),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fetch_fail_notice, FetchFail};
+    use crate::NoticeKind;
+
+    #[test]
+    fn cancel_is_silent_and_a_missing_tool_is_an_error() {
+        assert_eq!(fetch_fail_notice(FetchFail::Cancelled), None);
+        assert_eq!(
+            fetch_fail_notice(FetchFail::Proton),
+            Some(NoticeKind::Proton)
+        );
+        assert_eq!(fetch_fail_notice(FetchFail::Umu), Some(NoticeKind::Umu));
     }
 }

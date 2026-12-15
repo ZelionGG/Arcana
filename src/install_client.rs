@@ -71,11 +71,9 @@ pub(crate) fn cancel_install(state: &AppState) -> Option<AppMode> {
         .install
         .as_ref()
         .map(|slot| (slot.cancel.clone(), slot.pgid.clone(), slot.previous_mode));
-    let Some((cancel, pgid, previous_mode)) = slot else {
-        return None;
-    };
+    let (cancel, pgid, previous_mode) = slot?;
     cancel.store(true, Ordering::SeqCst);
-    let id = pgid.lock().expect("pgid").clone();
+    let id = *pgid.lock().expect("pgid");
     arcana::launch::stop_process_group(id, None);
     Some(previous_mode)
 }
@@ -333,9 +331,7 @@ pub(crate) fn confirm_client(ui: &slint::Weak<MainWindow>, state: &AppState, sou
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let Some(client) =
-        arcana::stores::client_at((source - crate::add_game::SOURCE_FIRST_CLIENT) as usize)
-    else {
+    let Some(client) = crate::add_game::client_of(source) else {
         return;
     };
     let title = window.global::<SheetBridge>().get_new_title().to_string();

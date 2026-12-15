@@ -129,7 +129,8 @@ fn decode_tray_icon() -> ksni::Icon {
     let cropped = image::imageops::crop_imm(&image, x, y, width, height).to_image();
     let (width, height) = cropped.dimensions();
     let mut data = cropped.into_raw();
-    for pixel in data.chunks_exact_mut(4) {
+    let (pixels, _) = data.as_chunks_mut::<4>();
+    for pixel in pixels {
         pixel.rotate_right(1);
     }
     ksni::Icon {

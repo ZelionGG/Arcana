@@ -1,8 +1,8 @@
 use slint::ComponentHandle;
 
 use arcana::import;
-use arcana::launch::{plan_game_with, plan_tool_with, spawn, PrefixTool};
-use arcana::model::{AppSettings, GameKind, HiddenRelock, StartupCategory, StartupGame};
+use arcana::launch::PrefixTool;
+use arcana::model::{AppSettings, HiddenRelock, StartupCategory, StartupGame};
 use arcana::paths;
 
 use crate::app_state::*;
@@ -335,50 +335,12 @@ fn commit_settings(window: &MainWindow, state: &AppState, write: PinWrite, leave
     }
 }
 
-fn default_game(settings: &AppSettings, path: &str, arguments: &str) -> arcana::model::Game {
-    let prefix = paths::effective_prefix_root(&settings.default_prefix).join("default");
-    arcana::model::Game {
-        id: "default".into(),
-        title: "Default".into(),
-        kind: GameKind::Umu,
-        path: path.into(),
-        prefix: prefix.to_string_lossy().into_owned(),
-        proton: String::new(),
-        umu_game_id: "umu-arcana-default".into(),
-        launch_arguments: String::new(),
-        game_arguments: arguments.into(),
-        pre_launch: String::new(),
-        gamemode: settings.default_gamemode,
-        mangohud: settings.default_mangohud,
-        gamescope: settings.default_gamescope,
-        hidden: false,
-        favorite: false,
-        categories: Vec::new(),
-        cover: String::new(),
-        banner: String::new(),
-        icon: String::new(),
-        logo: String::new(),
-        cover_mode: arcana::model::ArtMode::Auto,
-        banner_mode: arcana::model::ArtMode::Auto,
-        logo_mode: arcana::model::ArtMode::Auto,
-        genres: Vec::new(),
-        release_year: String::new(),
-        screenshots: Vec::new(),
-        trailers: Vec::new(),
-        trailers_checked: false,
-        playtime_seconds: 0,
-        last_session_seconds: 0,
-        last_played: String::new(),
-        runtime: String::new(),
-    }
-}
-
 pub(crate) fn run_default_tool(ui: &slint::Weak<MainWindow>, state: &AppState, tool: PrefixTool) {
     let Some(window) = ui.upgrade() else {
         return;
     };
     let settings = draft_settings(&window, state);
-    let game = default_game(&settings, "", "");
+    let game = crate::file_launch::default_game(&settings, "", "");
     let _ = std::fs::create_dir_all(&game.prefix);
     let name = arcana::proton::proton_name("", &settings.default_proton);
     let ui_done = ui.clone();
@@ -403,123 +365,18 @@ pub(crate) fn run_default_tool(ui: &slint::Weak<MainWindow>, state: &AppState, t
             window.set_mode(outcome.previous_mode);
             let mut tools = shared_done.lock().expect("shared state").tools.clone();
             tools.umu = ready.umu;
-            let plan = plan_tool_with(
+            let defaults = crate::launch_defaults(&settings);
+            crate::tool_launch::spawn_prepared_tool(
+                &window,
                 &game,
                 &ready.proton,
                 &tools,
                 tool,
-                &crate::launch_defaults(&settings),
+                &defaults,
+                false,
             );
-            match spawn(&plan) {
-                Ok(mut spawned) => {
-                    std::thread::spawn(move || {
-                        let _ = spawned.child.wait();
-                    });
-                }
-                Err(_) => set_notice(&window, NoticeKind::Start, plan.log_path.as_deref()),
-            }
         },
     );
-}
-
-struct AdoptedShortcut {
-    prefix: std::path::PathBuf,
-    title: String,
-    exe: std::path::PathBuf,
-}
-
-pub(crate) fn launch_windows_file(path: &std::path::Path) -> Result<(), String> {
-    let _session = arcana::backup::active_session()?;
-    let settings = import::load_settings(&paths::settings_path())?;
-    let (library_path, _) = crate::open_library()?;
-    let name = arcana::proton::proton_name("", &settings.default_proton);
-    let cancel = std::sync::atomic::AtomicBool::new(false);
-    let prepared = arcana::runtime::prepare(
-        &name,
-        arcana::runtime::Prepare {
-            refresh: settings.umu_auto_update,
-            runtimes: true,
-            proton: true,
-        },
-        &cancel,
-        crate::report_fetch,
-    )
-    .map_err(|stop| crate::prepare_error(stop, &name))?;
-    let mut tools = crate::discover_tools();
-    tools.umu = prepared.umu;
-    if let Some(adopted) = run_default_file(&settings, &tools, path, &prepared.proton)? {
-        import::update_library(&library_path, |latest| {
-            adopt_shortcut(latest, &settings, &adopted)
-        })?;
-    }
-    Ok(())
-}
-
-fn run_default_file(
-    settings: &AppSettings,
-    tools: &arcana::launch::ToolPaths,
-    path: &std::path::Path,
-    proton: &std::path::Path,
-) -> Result<Option<AdoptedShortcut>, String> {
-    let ext = path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let (exe, args) = if ext == "reg" {
-        ("regedit".to_string(), path.to_string_lossy().into_owned())
-    } else {
-        (path.to_string_lossy().into_owned(), String::new())
-    };
-    let game = default_game(settings, &exe, &args);
-    let _ = std::fs::create_dir_all(&game.prefix);
-    let defaults = crate::launch_defaults(settings);
-    let plan = plan_game_with(&game, Some(proton), tools, &defaults)?;
-    let prefix = std::path::PathBuf::from(&game.prefix);
-    let before = if settings.auto_create_shortcuts && ext != "reg" {
-        arcana::lnk::list_prefix_shortcuts(&prefix)
-    } else {
-        Vec::new()
-    };
-    let mut spawned = spawn(&plan)?;
-    let _ = spawned.child.wait();
-    if settings.auto_create_shortcuts {
-        if let Some(found) = arcana::lnk::newest_game_exe(&prefix, &before) {
-            return Ok(Some(AdoptedShortcut {
-                prefix,
-                title: found.name,
-                exe: found.target,
-            }));
-        }
-    }
-    Ok(None)
-}
-
-fn adopt_shortcut(
-    library: &mut arcana::model::Library,
-    settings: &AppSettings,
-    adopted: &AdoptedShortcut,
-) -> Result<(), String> {
-    let game = make_adopted_game(library, settings, adopted);
-    let exe_path = std::env::current_exe().map_err(|error| error.to_string())?;
-    let _ = import::write_shortcut(&game, &paths::applications_dir(), &exe_path);
-    library.games.push(game);
-    Ok(())
-}
-
-fn make_adopted_game(
-    library: &arcana::model::Library,
-    settings: &AppSettings,
-    adopted: &AdoptedShortcut,
-) -> arcana::model::Game {
-    let id = arcana::model::unique_id(&arcana::model::slugify(&adopted.title), &library.ids());
-    let mut game = default_game(settings, &adopted.exe.to_string_lossy(), "");
-    game.id = id.clone();
-    game.title = adopted.title.clone();
-    game.prefix = adopted.prefix.to_string_lossy().into_owned();
-    game.proton = String::new();
-    game.umu_game_id = format!("umu-arcana-{id}");
-    game
 }
 
 pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &AppState) {
@@ -569,7 +426,8 @@ pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &AppSt
             let ui_worker = ui_done.clone();
             let shared_worker = shared_done.clone();
             std::thread::spawn(move || {
-                let result = run_default_file(&settings, &tools, &file, &proton);
+                let result =
+                    crate::file_launch::run_default_file(&settings, &tools, &file, &proton);
                 let _ = slint::invoke_from_event_loop(move || {
                     let _session = session;
                     let Some(window) = ui_worker.upgrade() else {
@@ -578,7 +436,13 @@ pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &AppSt
                     match result {
                         Ok(Some(adopted)) => {
                             let mut app = shared_worker.lock().expect("shared state");
-                            if adopt_shortcut(&mut app.library, &settings, &adopted).is_ok() {
+                            if crate::file_launch::adopt_shortcut(
+                                &mut app.library,
+                                &settings,
+                                &adopted,
+                            )
+                            .is_ok()
+                            {
                                 save_library_noticing(&window, &mut app);
                             }
                             drop(app);
@@ -656,37 +520,4 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
                 .set_set_logs_size(arcana::model::format_bytes(0).into());
         }
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{make_adopted_game, AdoptedShortcut};
-    use arcana::model::{AppSettings, Library};
-    use std::path::PathBuf;
-
-    #[test]
-    fn adopting_shortcut_merges_without_overwriting_concurrent_library_edits() {
-        let mut library = Library::empty();
-        let mut existing = arcana::import::new_game(
-            "Hades",
-            std::path::Path::new("/games/hades.exe"),
-            std::path::Path::new("/pfx"),
-            &library.ids(),
-        );
-        existing.favorite = true;
-        library.games.push(existing);
-
-        let adopted = AdoptedShortcut {
-            prefix: PathBuf::from("/pfx/default"),
-            title: "Hades".into(),
-            exe: PathBuf::from("/pfx/default/drive_c/game.exe"),
-        };
-        let game = make_adopted_game(&library, &AppSettings::default(), &adopted);
-        library.games.push(game);
-
-        assert_eq!(library.games.len(), 2);
-        assert!(library.games[0].favorite);
-        assert_eq!(library.games[1].id, "hades-2");
-        assert_eq!(library.games[1].umu_game_id, "umu-arcana-hades-2");
-    }
 }

@@ -757,7 +757,8 @@ pub fn prepare_candidate_art(cand: &ArtCandidate) -> Option<PreparedArt> {
         ArtSlot::Logo => {
             drop(bytes);
             let rgba = img.into_rgba8();
-            if !cand.is_local && !rgba.as_raw().chunks_exact(4).any(|px| px[3] < 245) {
+            let (pixels, _) = rgba.as_raw().as_chunks::<4>();
+            if !cand.is_local && !pixels.iter().any(|px| px[3] < 245) {
                 return None;
             }
             let trimmed = trim_logo_rgba(rgba.as_raw(), rgba.width(), rgba.height())?;

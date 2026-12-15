@@ -561,12 +561,12 @@ pub(crate) fn start_art_search(ui: &MainWindow, state: &AppState, query: String)
 
                 let mut auto_previews: Vec<(usize, LoadedCandUi)> = Vec::new();
                 if let Some(ref mut session) = state.ui_mut().visuals {
-                    for slot in 0..3 {
+                    for (slot, list) in ui_lists.iter().enumerate() {
                         if session.manual_locked[slot] {
                             continue;
                         }
                         if matches!(session.decisions[slot], SlotDecision::Auto(_)) {
-                            let top = ui_lists[slot]
+                            let top = list
                                 .iter()
                                 .find(|e| e.cand.source != ArtSource::Current)
                                 .cloned();

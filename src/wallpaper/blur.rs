@@ -30,10 +30,14 @@ pub(super) fn bleed_transparent_rgb_1px(rgba: &mut image::RgbaImage) {
                     }
                 }
             }
-            if sw > 0 {
-                dst[idx] = ((sr + sw / 2) / sw).min(255) as u8;
-                dst[idx + 1] = ((sg + sw / 2) / sw).min(255) as u8;
-                dst[idx + 2] = ((sb + sw / 2) / sw).min(255) as u8;
+            if let (Some(red), Some(green), Some(blue)) = (
+                (sr + sw / 2).checked_div(sw),
+                (sg + sw / 2).checked_div(sw),
+                (sb + sw / 2).checked_div(sw),
+            ) {
+                dst[idx] = red.min(255) as u8;
+                dst[idx + 1] = green.min(255) as u8;
+                dst[idx + 2] = blue.min(255) as u8;
             }
         }
     }
@@ -52,7 +56,8 @@ pub(super) fn resize_rgba_smooth(
         return out;
     }
     let mut cur = src.clone();
-    for px in cur.chunks_exact_mut(4) {
+    let (chunks, _) = cur.as_chunks_mut::<4>();
+    for px in chunks {
         let a = px[3] as u32;
         px[0] = ((px[0] as u32 * a + 127) / 255) as u8;
         px[1] = ((px[1] as u32 * a + 127) / 255) as u8;
@@ -68,7 +73,8 @@ pub(super) fn resize_rgba_smooth(
     } else {
         cur
     };
-    for px in out.chunks_exact_mut(4) {
+    let (chunks, _) = out.as_chunks_mut::<4>();
+    for px in chunks {
         let a = px[3] as u32;
         if a > 0 && a < 255 {
             px[0] = ((px[0] as u32 * 255 + a / 2) / a).min(255) as u8;
@@ -124,7 +130,7 @@ pub fn blur_hero_rgb(hero: &RawPixels) -> RawPixels {
         };
     }
 
-    let bw = sw.min(320).max(1);
+    let bw = sw.clamp(1, 320);
     let bh = ((sh * bw + sw / 2) / sw).max(1);
     let mut cur = vec![0u8; bw * bh * 3];
 
@@ -151,10 +157,14 @@ pub fn blur_hero_rgb(hero: &RawPixels) -> RawPixels {
                 sy += sy_step;
             }
             let out_idx = (by * bw + bx) * 3;
-            if count > 0 {
-                cur[out_idx] = (r / count) as u8;
-                cur[out_idx + 1] = (g / count) as u8;
-                cur[out_idx + 2] = (b / count) as u8;
+            if let (Some(red), Some(green), Some(blue)) = (
+                r.checked_div(count),
+                g.checked_div(count),
+                b.checked_div(count),
+            ) {
+                cur[out_idx] = red as u8;
+                cur[out_idx + 1] = green as u8;
+                cur[out_idx + 2] = blue as u8;
             }
         }
     }

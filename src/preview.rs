@@ -59,9 +59,7 @@ impl PreviewPlayer {
     pub(crate) fn toggle_pause(&self) -> Option<bool> {
         let replay = {
             let guard = self.running.lock().expect("preview");
-            let Some(running) = guard.as_ref() else {
-                return None;
-            };
+            let running = guard.as_ref()?;
             if running.buffering.load(Ordering::SeqCst) {
                 return None;
             }
@@ -221,9 +219,7 @@ impl PreviewPlayer {
                 let Ok(element) = args.get(1)?.get::<gst::Element>() else {
                     return None;
                 };
-                let Some(factory) = element.factory() else {
-                    return None;
-                };
+                let factory = element.factory()?;
                 // The older hlsdemux has no bitrate bounds and stalls the
                 // picture on a live switch. Only the v2 demuxers can change
                 // rung between fragments.
@@ -514,7 +510,7 @@ fn variants_from_playlist(text: &str) -> Vec<Variant> {
             });
         }
     }
-    variants.sort_by(|a, b| b.height.cmp(&a.height));
+    variants.sort_by_key(|variant| std::cmp::Reverse(variant.height));
     variants
 }
 

@@ -19,6 +19,7 @@ use super::sources::{
 };
 use super::{MetadataJob, CRISP_HERO_HEIGHT, TILE_SAVE_EDGE};
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn save_best_banner(
     id: &str,
     title: &str,
@@ -334,6 +335,7 @@ fn fetch_steamgriddb_tile(
     None
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn fetch_best_logo(
     id: &str,
     title: &str,
@@ -406,7 +408,8 @@ fn save_logo_bytes(dest: &Path, bytes: &[u8]) -> bool {
         return false;
     }
     let rgba = img.to_rgba8();
-    if !rgba.as_raw().chunks_exact(4).any(|px| px[3] < 245) {
+    let (pixels, _) = rgba.as_raw().as_chunks::<4>();
+    if !pixels.iter().any(|px| px[3] < 245) {
         return false;
     }
     let capped = if rgba.width() > 840 || rgba.height() > 336 {

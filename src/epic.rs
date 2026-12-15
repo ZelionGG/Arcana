@@ -267,8 +267,10 @@ pub fn read_installs(
         let Some(parsed) = accept_line(row, titles) else {
             continue;
         };
-        let exe = (parsed.platform.eq_ignore_ascii_case("linux"))
-            .then(|| parsed.launch_executable.as_deref())
+        let exe = parsed
+            .platform
+            .eq_ignore_ascii_case("linux")
+            .then_some(parsed.launch_executable.as_deref())
             .flatten();
         if !installed(&parsed.dir, exe) {
             continue;

@@ -1,7 +1,7 @@
 use slint::ComponentHandle;
 
 use arcana::import;
-use arcana::launch::{plan_tool_with, spawn, PrefixTool};
+use arcana::launch::PrefixTool;
 use arcana::model::{Game, GameKind};
 use arcana::paths;
 
@@ -31,7 +31,7 @@ fn open_options(ui: &MainWindow, state: &AppState) {
     ui.global::<SheetBridge>().set_edit_proton_custom(custom);
     ui.global::<SheetBridge>().set_edit_proton_index(index);
     ui.global::<SheetBridge>()
-        .set_runtime_names(string_model(&crate::add_game::runtime_labels(&app.lang)));
+        .set_runtime_names(string_model(&crate::add_game::runtime_labels(app.lang)));
     ui.global::<SheetBridge>()
         .set_edit_runtime_index(crate::add_game::runtime_index(&game.runtime));
     ui.global::<SheetBridge>().set_edit_gamemode(game.gamemode);
@@ -420,16 +420,15 @@ fn run_tool(ui: &slint::Weak<MainWindow>, state: &AppState, tool: PrefixTool) {
                 (crate::launch_defaults(&app.settings), app.tools.clone())
             };
             tools.umu = ready.umu;
-            let plan = plan_tool_with(&game, &ready.proton, &tools, tool, &defaults);
-            match spawn(&plan) {
-                Ok(mut spawned) => {
-                    set_notice(&window, NoticeKind::None, None);
-                    std::thread::spawn(move || {
-                        let _ = spawned.child.wait();
-                    });
-                }
-                Err(_) => set_notice(&window, NoticeKind::Start, plan.log_path.as_deref()),
-            }
+            crate::tool_launch::spawn_prepared_tool(
+                &window,
+                &game,
+                &ready.proton,
+                &tools,
+                tool,
+                &defaults,
+                true,
+            );
         },
     );
 }

@@ -4,8 +4,7 @@ use std::time::{Duration, Instant};
 use slint::ComponentHandle;
 
 use arcana::epic::{
-    epic_counts_playtime, epic_game_is_running, epic_restores_last_played, stop_epic_game,
-    wait_epic_session, EpicSessionEnd, EpicWaitControl,
+    epic_game_is_running, stop_epic_game, wait_epic_session, EpicSessionEnd, EpicWaitControl,
 };
 use arcana::launch::{
     any_steam_game_running, is_umu_exe_running, kill_marked_processes, plan_game_with,
@@ -14,6 +13,7 @@ use arcana::launch::{
 };
 use arcana::model::GameKind;
 use arcana::runtime::{game_prepare, GamePrepare};
+use arcana::session::{session_decision, SessionEnd};
 use arcana::steam_library::any_steam_update_running;
 
 use crate::app_state::*;
@@ -245,7 +245,7 @@ fn begin_launch(
                 app.launching = Some(overlay.clone());
                 yield_pad_to_game(&app);
                 let auto_close = app.settings.auto_close_on_launch;
-                save_library_noticing(&window, &mut app);
+                save_library_noticing(window, &mut app);
                 auto_close
             };
             if hide_on_launch {
@@ -255,8 +255,8 @@ fn begin_launch(
                 .global::<LaunchBridge>()
                 .set_launching_title(game.title.clone().into());
             window.set_mode(AppMode::Launching);
-            refresh_card_running(&window, state, &id);
-            let _ = sync_detail_meta(&window, state);
+            refresh_card_running(window, state, &id);
+            let _ = sync_detail_meta(window, state);
             spawn_launch_watcher(overlay, ui.clone(), state.shared.clone());
             if tracks && is_steam {
                 let app_id = game.path.clone();
@@ -374,8 +374,7 @@ fn spawn_launch_watcher(
                 return;
             }
             let store_launch = overlay.is_steam || overlay.is_epic;
-            let exited_early = !store_launch && !app.live.contains_key(&overlay.id);
-            exited_early
+            !store_launch && !app.live.contains_key(&overlay.id)
         };
 
         let elapsed = overlay.shown_at.elapsed();
@@ -499,6 +498,25 @@ fn watch_steam_game(
     });
 }
 
+fn classify_session(
+    failed_start: bool,
+    cancelled: bool,
+    steam_end: Option<SteamSessionEnd>,
+    epic_end: Option<EpicSessionEnd>,
+) -> SessionEnd {
+    if failed_start {
+        SessionEnd::FailedBeforeStart
+    } else if matches!(steam_end, Some(SteamSessionEnd::TimedOut)) {
+        SessionEnd::SteamTimedOut
+    } else if let Some(end) = epic_end {
+        SessionEnd::Epic(end)
+    } else if cancelled || matches!(steam_end, Some(SteamSessionEnd::Cancelled { .. })) {
+        SessionEnd::Cancelled
+    } else {
+        SessionEnd::Exited
+    }
+}
+
 fn session_failed_to_start(
     overlay: Option<&LaunchOverlay>,
     cancelled: bool,
@@ -563,15 +581,18 @@ fn finish_session(
                 let log_path = overlay.as_ref().and_then(|cur| cur.log_path.clone());
                 let failed_start =
                     session_failed_to_start(overlay.as_ref(), session.cancelled, exe_running);
-                let steam_timed_out = matches!(steam_end, Some(SteamSessionEnd::TimedOut));
-                let epic_restore = epic_end.is_some_and(epic_restores_last_played);
-                let count_epic = epic_end.is_none_or(epic_counts_playtime);
-                if failed_start || steam_timed_out || epic_restore {
+                let decision = session_decision(classify_session(
+                    failed_start,
+                    session.cancelled,
+                    steam_end,
+                    epic_end,
+                ));
+                if decision.restore_date {
                     if let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) {
                         game.last_played = session.prev_last_played;
                     }
                     save_library_noticing(&window, &mut app);
-                } else if !session.cancelled && count_epic {
+                } else if !session.cancelled && decision.record {
                     let elapsed = session.started.elapsed().as_secs();
                     match save_session(&app.library_path, &id, elapsed, session.launched_at) {
                         Ok(saved) => {

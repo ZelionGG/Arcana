@@ -401,9 +401,10 @@ impl AppState {
     }
 }
 
+type ActiveUi = (Rc<RefCell<UiState>>, Rc<RefCell<UiCaches>>);
+
 thread_local! {
-    static ACTIVE_UI: RefCell<Option<(Rc<RefCell<UiState>>, Rc<RefCell<UiCaches>>)>> =
-        const { RefCell::new(None) };
+    static ACTIVE_UI: RefCell<Option<ActiveUi>> = const { RefCell::new(None) };
 }
 
 pub(crate) fn install_ui_thread_state(ui: Rc<RefCell<UiState>>, caches: Rc<RefCell<UiCaches>>) {
@@ -637,5 +638,62 @@ mod tests {
         assert_eq!(primary, Some((hero, false)));
         assert_eq!(queue.prefetch, vec![neighbor, hidden]);
         assert_eq!(loader.generation.load(Ordering::SeqCst), generation);
+    }
+
+    fn settle(
+        game: &mut arcana::model::Game,
+        previous: &str,
+        elapsed: u64,
+        launched_at: u64,
+        end: arcana::session::SessionEnd,
+    ) {
+        let decision = arcana::session::session_decision(end);
+        if decision.restore_date {
+            game.last_played = previous.to_string();
+        } else if decision.record {
+            super::note_session(game, elapsed);
+            if launched_at > game.last_played.parse::<u64>().unwrap_or(0) {
+                game.last_played = launched_at.to_string();
+            }
+        }
+    }
+
+    #[test]
+    fn session_end_records_once_and_keeps_a_favorite() {
+        use arcana::model::GameKind;
+        use arcana::session::SessionEnd;
+
+        let mut native = arcana::import::new_linux_game(
+            "Amber",
+            std::path::Path::new("/bin/true"),
+            "disable-runtime",
+            "",
+            &std::collections::HashSet::new(),
+        );
+        native.favorite = true;
+        native.last_played = "10".into();
+        settle(&mut native, "10", 7, 40, SessionEnd::Exited);
+        settle(&mut native, "10", 13, 20, SessionEnd::Exited);
+        assert_eq!(native.playtime_seconds, 20);
+        assert_eq!(native.last_session_seconds, 13);
+        assert_eq!(native.last_played, "40");
+        assert!(native.favorite);
+        settle(&mut native, "10", 5, 50, SessionEnd::FailedBeforeStart);
+        assert_eq!(native.playtime_seconds, 20);
+        assert_eq!(native.last_played, "10");
+        settle(&mut native, "10", 5, 60, SessionEnd::Cancelled);
+        assert_eq!(native.playtime_seconds, 20);
+        assert_eq!(native.last_played, "10");
+
+        let mut steam = native.clone();
+        steam.kind = GameKind::Steam;
+        steam.playtime_seconds = 600;
+        steam.last_played = "10".into();
+        settle(&mut steam, "10", 5, 30, SessionEnd::Exited);
+        settle(&mut steam, "10", 9, 80, SessionEnd::SteamTimedOut);
+        assert_eq!(steam.playtime_seconds, 600);
+        assert_eq!(steam.last_session_seconds, 5);
+        assert_eq!(steam.last_played, "10");
+        assert!(steam.favorite);
     }
 }

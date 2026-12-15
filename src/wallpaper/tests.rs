@@ -718,7 +718,8 @@ fn premultiplied_logo_downscale_preserves_white_edges_and_blur_hero_downsamples(
     let scaled = scale_logo_raw(raw, 100, 40);
     assert_eq!(scaled.width, 100);
     assert_eq!(scaled.height, 30);
-    for px in scaled.bytes.chunks_exact(4) {
+    let (pixels, _) = scaled.bytes.as_chunks::<4>();
+    for px in pixels {
         if px[3] > 20 {
             assert!(
                 px[0] >= 245 && px[1] >= 245 && px[2] >= 245,

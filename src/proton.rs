@@ -129,10 +129,14 @@ mod tests {
         let system = root.join("proton-cachyos-slr");
         std::fs::create_dir_all(&system).unwrap();
 
-        let resolved = resolve_proton("Proton-CachyOS Latest", &[tools.clone()], Some(&system));
+        let resolved = resolve_proton(
+            "Proton-CachyOS Latest",
+            std::slice::from_ref(&tools),
+            Some(&system),
+        );
         assert_eq!(resolved, Some(tools.join("Proton-CachyOS Latest")));
         assert_eq!(
-            resolve_proton(SYSTEM_PROTON, &[tools.clone()], Some(&system)),
+            resolve_proton(SYSTEM_PROTON, std::slice::from_ref(&tools), Some(&system)),
             Some(system.clone())
         );
 

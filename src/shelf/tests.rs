@@ -810,11 +810,14 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
         panel_px.b > panel_px.r + 20,
         "expected blue hero tint through translucent side-panel, got {panel_px:?}"
     );
+}
 
-    // 17. Cinematic vignette + reading scrims on pure white hero keep center-right bright
-    // while darkening top rail-title band and bottom-left metadata pocket; F11 resize buckets cleanly.
+#[test]
+fn white_hero_keeps_a_bright_center_and_buckets_the_viewport() {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().expect("window");
+    ui.window().set_size(PhysicalSize::new(1360, 800));
     ui.set_mode(AppMode::Shelf);
-    advance_ms(300);
     let mut white_hero = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(16, 16);
     for px in white_hero.make_mut_slice() {
         *px = slint::Rgb8Pixel::new(255, 255, 255);
@@ -831,6 +834,8 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
     });
 
     advance_ms(16);
+    let sw = TEST_WIN.with(|slot| slot.borrow().clone().expect("software window"));
+    let mut fb = vec![slint::Rgb8Pixel::new(0, 0, 0); 1360 * 800];
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);
     });
@@ -1045,7 +1050,7 @@ fn filter_bar_overflow_scrolls_drags_and_reveals_active_chip() {
     assert_eq!(ui.get_clamped_filter_scroll(), 0.0);
     assert!(ui.get_show_filter_right());
     picked.set(-1);
-    let right_x = ui.get_filter_nudge_right_x() as f32;
+    let right_x = ui.get_filter_nudge_right_x();
     ui.window().dispatch_event(WindowEvent::PointerMoved {
         position: LogicalPosition::new(right_x, 30.0),
     });
@@ -1066,7 +1071,7 @@ fn filter_bar_overflow_scrolls_drags_and_reveals_active_chip() {
     assert_eq!(ui.get_filter_index(), 0);
     assert_eq!(picked.get(), -1, "chevron click must not select a chip");
     assert!(ui.get_show_filter_left());
-    let left_x = ui.get_filter_nudge_left_x() as f32;
+    let left_x = ui.get_filter_nudge_left_x();
     ui.window().dispatch_event(WindowEvent::PointerMoved {
         position: LogicalPosition::new(left_x, 30.0),
     });

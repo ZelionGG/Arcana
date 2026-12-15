@@ -274,7 +274,7 @@ pub fn installed_games(steam_roots: &[PathBuf]) -> Vec<InstalledGame> {
             });
         }
     }
-    games.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    games.sort_by_key(|game| game.name.to_lowercase());
     games
 }
 
@@ -591,19 +591,19 @@ mod tests {
         std::fs::write(classic.join("570_icon.jpg"), b"icon").unwrap();
         std::fs::write(nested.join("icon.jpg"), b"icon").unwrap();
 
-        let dota = library_icon("570", &[root.clone()]).unwrap();
+        let dota = library_icon("570", std::slice::from_ref(&root)).unwrap();
         assert!(dota.ends_with("570_icon.jpg"));
-        let cs = library_icon("730", &[root.clone()]).unwrap();
+        let cs = library_icon("730", std::slice::from_ref(&root)).unwrap();
         assert!(cs.ends_with("icon.jpg"));
-        assert!(library_icon("1", &[root.clone()]).is_none());
-        assert!(library_icon("../570", &[root.clone()]).is_none());
+        assert!(library_icon("1", std::slice::from_ref(&root)).is_none());
+        assert!(library_icon("../570", std::slice::from_ref(&root)).is_none());
 
         let astroneer = root.join("appcache/librarycache/361420");
         std::fs::create_dir_all(astroneer.join("deadbeef")).unwrap();
         write_png(astroneer.join("header.png"), 460, 215);
         write_png(astroneer.join("wide.png"), 1920, 620);
         write_png(astroneer.join("deadbeef/icon-square.png"), 256, 256);
-        let icon = library_icon("361420", &[root.clone()]).unwrap();
+        let icon = library_icon("361420", std::slice::from_ref(&root)).unwrap();
         assert!(icon.ends_with("icon-square.png"));
 
         let _ = std::fs::remove_dir_all(&root);
@@ -651,7 +651,7 @@ mod tests {
         "#;
         let minutes = playtime_minutes_from_vdf(text);
         assert_eq!(minutes.get("3393110").copied(), Some(3256));
-        assert!(minutes.get("5").is_none());
+        assert!(!minutes.contains_key("5"));
     }
 
     #[test]
@@ -663,7 +663,7 @@ mod tests {
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("localconfig.vdf"), sample_vdf("3393110", minutes)).unwrap();
         }
-        let minutes = playtime_minutes(&[root.clone()]);
+        let minutes = playtime_minutes(std::slice::from_ref(&root));
         assert_eq!(minutes.get("3393110").copied(), Some(15));
         let _ = std::fs::remove_dir_all(&root);
     }

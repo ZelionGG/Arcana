@@ -12,6 +12,7 @@ pub mod paths;
 pub mod proton;
 pub mod proton_manager;
 pub mod runtime;
+pub mod session;
 pub mod steam_library;
 pub mod stores;
 pub mod wallpaper;

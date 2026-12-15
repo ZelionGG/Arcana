@@ -65,7 +65,7 @@ impl PinTries {
         let Some(left) = self.wait_remaining(now) else {
             return 0;
         };
-        ((left.as_secs() + 59) / 60).max(1) as i32
+        left.as_secs().div_ceil(60).max(1) as i32
     }
 
     fn wait_remaining(&self, now: SystemTime) -> Option<Duration> {

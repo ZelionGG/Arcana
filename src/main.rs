@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use slint::ComponentHandle;
 
-use arcana::epic::{epic_counts_playtime, wait_epic_session, EpicWaitControl};
+use arcana::epic::{wait_epic_session, EpicWaitControl};
 use arcana::import::{self, load_or_import};
 use arcana::launch::{
     any_steam_game_running, plan_game_with, shutdown_steam, spawn, steam_client_is_running,
@@ -14,6 +14,7 @@ use arcana::model::{category_names, filter_chip_index, startup_focus, AppSetting
 use arcana::paths::{self, which};
 use arcana::proton::{compatibility_dirs, list_proton_names, system_proton};
 use arcana::runtime::{self, FetchEvent, PrepareStop};
+use arcana::session::{session_decision, SessionEnd};
 use arcana::steam_library::any_steam_update_running;
 
 use app_state::{
@@ -26,6 +27,7 @@ mod app_state;
 mod art_panel;
 mod art_session;
 mod fetch;
+mod file_launch;
 mod gamepad;
 mod hidden_lock;
 mod install_client;
@@ -39,6 +41,7 @@ mod settings;
 mod shelf;
 mod stage;
 mod stage_cache;
+mod tool_launch;
 mod tray;
 
 slint::include_modules!();
@@ -60,7 +63,7 @@ fn main() {
         }
     }
     if let Some(file) = args.iter().find(|arg| is_windows_file(arg)) {
-        if let Err(error) = settings::launch_windows_file(std::path::Path::new(file)) {
+        if let Err(error) = file_launch::launch_windows_file(std::path::Path::new(file)) {
             eprintln!("{error}");
             std::process::exit(1);
         }
@@ -178,8 +181,7 @@ fn headless_launch(id: &str) -> Result<i32, String> {
     let launched_at = now_unix();
     let started = Instant::now();
     let mut spawned = spawn(&plan)?;
-    let mut skip_note = false;
-    let code = if game.kind == GameKind::Steam {
+    let (code, end) = if game.kind == GameKind::Steam {
         let adopt = !steam_client_is_running();
         let end = wait_steam_session(&game.path, || {
             let _ = spawned.child.try_wait();
@@ -194,33 +196,39 @@ fn headless_launch(id: &str) -> Result<i32, String> {
         {
             shutdown_steam(&tools.steam);
         }
-        if matches!(end, SteamSessionEnd::TimedOut) {
-            skip_note = true;
-            1
-        } else {
-            0
-        }
+        let code = match end {
+            SteamSessionEnd::TimedOut => 1,
+            _ => 0,
+        };
+        let session_end = match end {
+            SteamSessionEnd::TimedOut => SessionEnd::SteamTimedOut,
+            SteamSessionEnd::Exited => SessionEnd::Exited,
+            SteamSessionEnd::Cancelled { .. } | SteamSessionEnd::Aborted => SessionEnd::Cancelled,
+        };
+        (code, session_end)
     } else if game.kind == GameKind::Epic {
         let end = wait_epic_session(&game.path, || {
             let _ = spawned.child.try_wait();
             EpicWaitControl::Continue
         });
         let _ = spawned.child.try_wait();
-        if epic_counts_playtime(end) {
+        let session_end = SessionEnd::Epic(end);
+        let code = if session_decision(session_end).record {
             0
         } else {
-            skip_note = true;
             1
-        }
+        };
+        (code, session_end)
     } else {
-        spawned
+        let code = spawned
             .child
             .wait()
             .map_err(|error| error.to_string())?
             .code()
-            .unwrap_or(1)
+            .unwrap_or(1);
+        (code, SessionEnd::Exited)
     };
-    if !skip_note {
+    if session_decision(end).record {
         let elapsed = started.elapsed().as_secs();
         app_state::save_session(&library_path, id, elapsed, launched_at)?;
     }

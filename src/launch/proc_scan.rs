@@ -78,7 +78,7 @@ fn process_comm_is(pid: i32, expected: &str) -> bool {
         let Ok(comm) = fs::read_to_string(format!("/proc/{pid}/comm")) else {
             return false;
         };
-        return comm.trim() == expected;
+        comm.trim() == expected
     }
     #[cfg(not(unix))]
     {

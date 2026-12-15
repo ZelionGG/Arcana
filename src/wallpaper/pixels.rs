@@ -33,7 +33,7 @@ pub fn prepare_stage_hero_rgb(img: image::DynamicImage) -> RawPixels {
     if w > HERO_MAX_W || h > HERO_MAX_H {
         return cap_hero_rgb(img, HERO_MAX_W, HERO_MAX_H);
     }
-    if w >= MIN_WIDTH && h >= 600 && h < 1080 {
+    if w >= MIN_WIDTH && (600..1080).contains(&h) {
         let scale_h = 1240.0 / (h as f32);
         let scale_w = (HERO_MAX_W as f32) / (w as f32);
         let scale = scale_h.min(scale_w).min(2.0);
@@ -103,7 +103,7 @@ pub fn prepare_stage_hero_rgb_for_viewport(
         };
     }
     let ceil_h = (((viewport_h.max(360) as f32) * 1.15).round() as u32).clamp(360, HERO_MAX_H);
-    if w >= MIN_WIDTH && h >= 600 && h < 1080 && h < ceil_h {
+    if w >= MIN_WIDTH && (600..1080).contains(&h) && h < ceil_h {
         let desired_h = ceil_h.min(1240);
         let scale_h = (desired_h as f32) / (h as f32);
         let scale_w = (HERO_MAX_W as f32) / (w as f32);
@@ -367,7 +367,8 @@ pub fn square_cover_thumb(img: image::DynamicImage, max_edge: u32) -> RawPixels 
     if scaled.color().has_alpha() {
         let rgba = scaled.into_rgba8();
         let (width, height) = (rgba.width(), rgba.height());
-        let any_transparent = rgba.as_raw().chunks_exact(4).any(|px| px[3] < 255);
+        let (pixels, _) = rgba.as_raw().as_chunks::<4>();
+        let any_transparent = pixels.iter().any(|px| px[3] < 255);
         if any_transparent {
             RawPixels {
                 bytes: rgba.into_raw(),
@@ -524,7 +525,8 @@ pub fn inlay_screenshot_rgba_scaled(
     let (w, h) = (fitted.width() as usize, fitted.height() as usize);
     let fitted_raw = fitted.as_raw();
     let mut rgb = Vec::with_capacity(w * h);
-    for px in fitted_raw.chunks_exact(3) {
+    let (pixels, _) = fitted_raw.as_chunks::<3>();
+    for px in pixels {
         rgb.push([px[0], px[1], px[2]]);
     }
 

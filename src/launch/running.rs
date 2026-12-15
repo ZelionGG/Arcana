@@ -347,18 +347,20 @@ mod tests {
                 .expect("clock")
                 .as_nanos()
         );
-        let mut marked = Command::new("sleep")
-            .arg("30")
-            .env("ARCANAID", &marker)
-            .spawn()
-            .expect("spawn marked sleep");
-        let mut other = Command::new("sleep")
-            .arg("30")
-            .env("ARCANAID", format!("{marker}-other"))
-            .spawn()
-            .expect("spawn other sleep");
-        let _keep_marked = KillChild(marked.id());
-        let _keep_other = KillChild(other.id());
+        let mut marked = KillChild::new(
+            Command::new("sleep")
+                .arg("30")
+                .env("ARCANAID", &marker)
+                .spawn()
+                .expect("spawn marked sleep"),
+        );
+        let mut other = KillChild::new(
+            Command::new("sleep")
+                .arg("30")
+                .env("ARCANAID", format!("{marker}-other"))
+                .spawn()
+                .expect("spawn other sleep"),
+        );
         let marked_id = marked.id();
 
         let seen = wait_until(Duration::from_secs(2), || {
@@ -621,8 +623,7 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
     #[cfg(unix)]
     #[test]
     fn a_live_steam_game_is_still_running_until_that_process_is_gone() {
-        let game = spawn_steam_launch("13370");
-        let _keep_game = KillChild(game.id());
+        let _keep_game = KillChild::new(spawn_steam_launch("13370"));
         assert!(
             wait_until(Duration::from_secs(2), || {
                 !steam_game_pids("13370").is_empty()
@@ -638,8 +639,7 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
     #[cfg(unix)]
     #[test]
     fn steam_launch_reaper_keeps_the_session_without_counting_as_the_game() {
-        let reaper = spawn_steam_reaper("13371");
-        let _keep = KillChild(reaper.id());
+        let _keep = KillChild::new(spawn_steam_reaper("13371"));
         assert!(
             wait_until(Duration::from_secs(2), || steam_launch_is_alive("13371")),
             "the SteamLaunch reaper was not visible"
@@ -671,11 +671,12 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
         fs::write(&pid_file, "1\n").expect("pid file");
         assert!(!steam_pid_is_live(&pid_file));
 
-        let other = Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .expect("spawn sleep");
-        let _keep_other = KillChild(other.id());
+        let other = KillChild::new(
+            Command::new("sleep")
+                .arg("30")
+                .spawn()
+                .expect("spawn sleep"),
+        );
         fs::write(&pid_file, format!("{}\n", other.id())).expect("pid file");
         assert!(
             !steam_pid_is_live(&pid_file),
@@ -683,23 +684,14 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
         );
 
         let bin = dir.join("steam");
-        fs::copy("/bin/sleep", &bin)
-            .or_else(|_| fs::copy("/usr/bin/sleep", &bin))
-            .expect("copy sleep as steam");
-        let mut steam = Command::new(&bin);
-        steam.process_group(0).arg("30");
-        let mut steam = steam.spawn().expect("spawn steam comm");
-        let _keep_steam = KillChild(steam.id());
+        let mut steam = KillChild::new(spawn_copied_sleep(&bin));
         fs::write(&pid_file, format!("{}\n", steam.id())).expect("pid file");
         assert!(
             wait_until(Duration::from_secs(2), || steam_pid_is_live(&pid_file)),
             "a live steam pid was not recognized"
         );
 
-        unsafe {
-            libc::kill(steam.id() as i32, libc::SIGKILL);
-        }
-        let _ = steam.wait();
+        steam.reap();
         assert!(!steam_pid_is_live(&pid_file));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -707,16 +699,17 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
     #[cfg(unix)]
     #[test]
     fn steam_game_is_running_sees_only_that_app() {
-        let shader = Command::new("sleep")
-            .arg("40")
-            .env("SteamGameId", "12200")
-            .env(
-                "STEAM_COMPAT_DATA_PATH",
-                "/home/player/.local/share/Steam/steamapps/compatdata/0",
-            )
-            .spawn()
-            .expect("spawn shader job");
-        let _keep_shader = KillChild(shader.id());
+        let shader = KillChild::new(
+            Command::new("sleep")
+                .arg("40")
+                .env("SteamGameId", "12200")
+                .env(
+                    "STEAM_COMPAT_DATA_PATH",
+                    "/home/player/.local/share/Steam/steamapps/compatdata/0",
+                )
+                .spawn()
+                .expect("spawn shader job"),
+        );
         let shader_visible = wait_until(Duration::from_secs(2), || {
             spawned_process_has_env(shader.id(), "SteamGameId=12200")
         });
@@ -726,10 +719,8 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
             "a shader pre-cache process must not dismiss the loader"
         );
 
-        let game = spawn_steam_launch("12200");
-        let other = spawn_steam_launch("122001");
-        let _keep_game = KillChild(game.id());
-        let _keep_other = KillChild(other.id());
+        let _keep_game = KillChild::new(spawn_steam_launch("12200"));
+        let _keep_other = KillChild::new(spawn_steam_launch("122001"));
 
         assert!(
             wait_until(Duration::from_secs(2), || steam_game_is_running("12200")),
@@ -740,6 +731,30 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
             "the other game process was not visible"
         );
         assert!(!steam_game_is_running("1220"));
+    }
+
+    #[cfg(unix)]
+    fn spawn_copied_sleep(bin: &std::path::Path) -> std::process::Child {
+        fs::copy("/bin/sleep", bin)
+            .or_else(|_| fs::copy("/usr/bin/sleep", bin))
+            .expect("copy sleep as steam");
+        if let Ok(file) = fs::File::open(bin) {
+            let _ = file.sync_all();
+        }
+        let mut last = String::new();
+        for _ in 0..8 {
+            let mut cmd = Command::new(bin);
+            cmd.process_group(0).arg("30");
+            match cmd.spawn() {
+                Ok(child) => return child,
+                Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    last = error.to_string();
+                    std::thread::sleep(Duration::from_millis(30));
+                }
+                Err(error) => panic!("spawn steam comm: {error}"),
+            }
+        }
+        panic!("spawn steam comm: {last}");
     }
 
     #[cfg(unix)]
@@ -765,15 +780,39 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
     }
 
     #[cfg(unix)]
-    struct KillChild(u32);
+    struct KillChild(Option<std::process::Child>);
+
+    #[cfg(unix)]
+    impl KillChild {
+        fn new(child: std::process::Child) -> Self {
+            Self(Some(child))
+        }
+
+        fn id(&self) -> u32 {
+            self.0.as_ref().expect("live child").id()
+        }
+
+        fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+            self.0.as_mut().expect("live child").try_wait()
+        }
+
+        fn reap(&mut self) {
+            let Some(mut child) = self.0.take() else {
+                return;
+            };
+            let id = child.id() as i32;
+            unsafe {
+                let _ = libc::killpg(id, libc::SIGKILL);
+                let _ = libc::kill(id, libc::SIGKILL);
+            }
+            let _ = child.wait();
+        }
+    }
 
     #[cfg(unix)]
     impl Drop for KillChild {
         fn drop(&mut self) {
-            unsafe {
-                let _ = libc::killpg(self.0 as i32, libc::SIGKILL);
-                let _ = libc::kill(self.0 as i32, libc::SIGKILL);
-            }
+            self.reap();
         }
     }
 

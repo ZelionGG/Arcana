@@ -45,6 +45,7 @@ mod linux {
         });
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn listen_signal(
         connect: fn() -> zbus::Result<zbus::blocking::Connection>,
         dest: &'static str,

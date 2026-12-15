@@ -172,6 +172,7 @@ fn shelf_tile(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn install_shelf(
     ui: &MainWindow,
     old_ids: &[String],

@@ -209,6 +209,7 @@ pub fn discard_installer(client: &StoreClient) {
     let _ = std::fs::remove_dir_all(installer_dir(client));
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn launch_installer(
     client: &StoreClient,
     prefix: &Path,
@@ -357,7 +358,7 @@ fn settle_ea(prefix: &Path) {
             versions.push(name.to_string());
         }
     }
-    versions.sort_by(|left, right| version_key(left).cmp(&version_key(right)));
+    versions.sort_by_key(|name| version_key(name));
     let Some(latest) = versions.last() else {
         return;
     };
@@ -391,7 +392,7 @@ mod tests {
     #[test]
     fn refuses_a_steam_app_and_a_store_client_already_present() {
         let steam = new_steam_game("Dota 2", "570", &HashSet::new());
-        assert!(steam_taken(&[steam.clone()], "570"));
+        assert!(steam_taken(std::slice::from_ref(&steam), "570"));
         assert!(!steam_taken(&[steam], "730"));
 
         let client = client_id("battle").unwrap();

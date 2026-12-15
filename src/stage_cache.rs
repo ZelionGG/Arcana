@@ -83,10 +83,9 @@ pub(crate) fn hidden_prefetch_fingerprints(games: &[Game]) -> Vec<AssetFingerpri
         .collect()
 }
 
-fn decode_cover_batch(
-    missing: &[String],
-    target_edge: u32,
-) -> Vec<(String, Option<(SendPixelBuf, Option<IconAccent>)>)> {
+type DecodedCover = (String, Option<(SendPixelBuf, Option<IconAccent>)>);
+
+fn decode_cover_batch(missing: &[String], target_edge: u32) -> Vec<DecodedCover> {
     let workers = missing.len().min(4);
     let chunk_size = missing.len().div_ceil(workers);
     std::thread::scope(|scope| {
@@ -115,7 +114,7 @@ fn decode_cover_batch(
     })
 }
 
-fn store_decoded_covers(decoded: Vec<(String, Option<(SendPixelBuf, Option<IconAccent>)>)>) {
+fn store_decoded_covers(decoded: Vec<DecodedCover>) {
     with_ui_caches(|c| {
         for (path, loaded) in decoded {
             let entry = if let Some((buf, acc)) = loaded {

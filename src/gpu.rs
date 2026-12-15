@@ -103,7 +103,7 @@ pub fn env_for(gpu: &Gpu) -> Vec<(String, String)> {
     let mut env = vec![
         (
             "DRI_PRIME".into(),
-            format!("pci-{}", gpu.slot.replace(':', "_").replace('.', "_")),
+            format!("pci-{}", gpu.slot.replace([':', '.'], "_")),
         ),
         (
             "MESA_VK_DEVICE_SELECT".into(),

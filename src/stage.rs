@@ -278,6 +278,30 @@ fn sync_tick(ui: &MainWindow, state: &AppState) {
     ui.set_current_total(format_total(game.playtime_seconds + live_secs).into());
 }
 
+struct HeroMeta {
+    locked: bool,
+    steam: bool,
+    native: bool,
+    running: bool,
+    favorite: bool,
+    confirming: bool,
+    session_seconds: u64,
+    total: u64,
+}
+
+fn hero_meta(game: &Game, live_elapsed: Option<u64>, confirming: bool) -> HeroMeta {
+    HeroMeta {
+        locked: game.is_locked(),
+        steam: game.kind == GameKind::Steam || game.kind == GameKind::Epic,
+        native: game.kind == GameKind::Native,
+        running: live_elapsed.is_some(),
+        favorite: game.favorite,
+        confirming: live_elapsed.is_some() && confirming,
+        session_seconds: live_elapsed.unwrap_or(game.last_session_seconds),
+        total: game.playtime_seconds + live_elapsed.unwrap_or(0),
+    }
+}
+
 pub(crate) fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game> {
     let (id, confirming_for) = {
         let ui_st = state.ui();
@@ -317,8 +341,7 @@ pub(crate) fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game
         .as_ref()
         .map(|(cid, at)| cid == &game.id && at.elapsed() < STOP_CONFIRM_WINDOW)
         .unwrap_or(false);
-    let session_seconds = live.unwrap_or(game.last_session_seconds);
-    let total = game.playtime_seconds + live.unwrap_or(0);
+    let meta = hero_meta(&game, live, confirming);
     let genres = if !game.genres.is_empty() {
         &game.genres
     } else {
@@ -327,15 +350,15 @@ pub(crate) fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game
     let scale = ui.window().scale_factor();
     let (_, _, accent) = cached_cover_with_accent(&game.cover, scale);
     ui.set_current_title(game.title.clone().into());
-    ui.set_current_locked(game.is_locked());
-    ui.set_current_steam(game.kind == GameKind::Steam || game.kind == GameKind::Epic);
-    ui.set_current_native(game.kind == GameKind::Native);
-    ui.set_current_running(live.is_some());
-    ui.set_current_favorite(game.favorite);
-    ui.set_confirm_stop(live.is_some() && confirming);
+    ui.set_current_locked(meta.locked);
+    ui.set_current_steam(meta.steam);
+    ui.set_current_native(meta.native);
+    ui.set_current_running(meta.running);
+    ui.set_current_favorite(meta.favorite);
+    ui.set_confirm_stop(meta.confirming);
     apply_play_accent(ui, accent);
-    ui.set_current_session(format_session(session_seconds, live.is_some()).into());
-    ui.set_current_total(format_total(total).into());
+    ui.set_current_session(format_session(meta.session_seconds, meta.running).into());
+    ui.set_current_total(format_total(meta.total).into());
     ui.set_current_last_played(format_last_played(&game.last_played, now_unix(), lang).into());
     ui.set_current_release_year(game.release_year.clone().into());
     ui.set_current_genres(string_model(genres));
@@ -794,4 +817,50 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState, loader: Arc<DetailLoader
             sync_selection(&ui, &ui_state, true);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hero_meta;
+    use arcana::model::GameKind;
+
+    fn game(kind: GameKind) -> arcana::model::Game {
+        let mut game = arcana::import::new_linux_game(
+            "Amber",
+            std::path::Path::new("/bin/true"),
+            "disable-runtime",
+            "",
+            &std::collections::HashSet::new(),
+        );
+        game.kind = kind;
+        game.favorite = true;
+        game.playtime_seconds = 100;
+        game.last_session_seconds = 4;
+        game
+    }
+
+    #[test]
+    fn hero_meta_uses_the_live_clock_without_a_window() {
+        let native = game(GameKind::Native);
+        let idle = hero_meta(&native, None, true);
+        assert!(!idle.running);
+        assert!(!idle.confirming);
+        assert!(idle.native);
+        assert!(!idle.steam);
+        assert!(idle.favorite);
+        assert_eq!(idle.session_seconds, 4);
+        assert_eq!(idle.total, 100);
+
+        let live = hero_meta(&native, Some(9), true);
+        assert!(live.running && live.confirming);
+        assert_eq!(live.session_seconds, 9);
+        assert_eq!(live.total, 109);
+
+        let steam = game(GameKind::Steam);
+        let steam_meta = hero_meta(&steam, Some(3), false);
+        assert!(steam_meta.steam);
+        assert!(!steam_meta.native);
+        assert!(!steam_meta.confirming);
+        assert_eq!(steam_meta.total, 103);
+    }
 }

@@ -7,7 +7,7 @@ pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
 }
 
 pub(super) fn tile_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
-    if bytes.len() >= 22 && &bytes[0..4] == &[0, 0, 1, 0] {
+    if bytes.len() >= 22 && bytes[0..4] == [0, 0, 1, 0] {
         return ico_best_dimensions(bytes);
     }
     image_size(bytes).or_else(|| {
@@ -20,7 +20,7 @@ pub(super) fn tile_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
 }
 
 fn ico_best_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
-    if bytes.len() < 22 || &bytes[0..4] != &[0, 0, 1, 0] {
+    if bytes.len() < 22 || bytes[0..4] != [0, 0, 1, 0] {
         return None;
     }
     let count = u16::from_le_bytes([bytes[4], bytes[5]]) as usize;
@@ -69,7 +69,7 @@ fn ico_best_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
 }
 
 pub fn decode_best_icon_bytes(bytes: &[u8]) -> Option<image::DynamicImage> {
-    if bytes.len() >= 22 && &bytes[0..4] == &[0, 0, 1, 0] {
+    if bytes.len() >= 22 && bytes[0..4] == [0, 0, 1, 0] {
         let count = u16::from_le_bytes([bytes[4], bytes[5]]) as usize;
         if let Some(dir_end) = 6usize.checked_add(count.checked_mul(16)?) {
             if count > 0 && dir_end <= bytes.len() {
@@ -178,7 +178,7 @@ fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
             continue;
         }
         let marker = bytes[index + 1];
-        if matches!(marker, 0xC0 | 0xC1 | 0xC2) {
+        if matches!(marker, 0xC0..=0xC2) {
             let height = u16::from_be_bytes([bytes[index + 5], bytes[index + 6]]) as u32;
             let width = u16::from_be_bytes([bytes[index + 7], bytes[index + 8]]) as u32;
             return Some((width, height));
