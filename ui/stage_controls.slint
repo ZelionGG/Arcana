@@ -1,13 +1,19 @@
+import { ButtonFocus } from "chrome.slint";
+import { Palette, Controls } from "theme.slint";
+
 export component HeartButton inherits Rectangle {
     in property <bool> filled: false;
     in property <string> game-id;
     callback clicked();
+    forward-focus: keys;
+    accessible-role: button;
+    accessible-label: @tr("Favorite");
 
     property <bool> shown: false;
     property <bool> smooth: false;
     property <float> press: touch.pressed ? 0.96 : 1;
-    property <color> ink: root.shown ? #c43838 : #efe9de;
-    property <color> body: root.shown ? #c43838 : #00000000;
+    property <color> ink: root.shown ? Palette.danger : Palette.cream;
+    property <color> body: root.shown ? Palette.danger : Palette.clear;
 
     public function play() {
         root.smooth = true;
@@ -23,11 +29,11 @@ export component HeartButton inherits Rectangle {
         easing: cubic-bezier(0.22, 1, 0.36, 1);
         enabled: root.smooth;
     }
-    animate press { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate press { duration: Controls.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
 
     width: 40px;
-    height: 40px;
-    border-radius: 20px;
+    height: Controls.height;
+    border-radius: Controls.pill-radius;
     border-width: 0px;
     drop-shadow-blur: 8px;
     drop-shadow-color: #00000055;
@@ -35,7 +41,7 @@ export component HeartButton inherits Rectangle {
     background: touch.has-hover ? #282623db : #161619cc;
     transform-origin: { x: self.width / 2, y: self.height / 2 };
     transform-scale: root.press;
-    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate background { duration: Controls.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     Path {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
@@ -52,6 +58,11 @@ export component HeartButton inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+
+    keys := ButtonFocus {
+        border-radius: root.border-radius;
+        activate => { root.clicked(); }
+    }
 }
 
 export component PrimaryStageButton inherits Rectangle {
@@ -59,22 +70,26 @@ export component PrimaryStageButton inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> running: false;
     in property <bool> confirming: false;
-    in property <color> bg: #efe9de;
-    in property <color> hover-bg: #f7f4ee;
-    in property <color> fg: #19191b;
+    in property <color> bg: Palette.cream;
+    in property <color> hover-bg: Palette.cream-hover;
+    in property <color> fg: Palette.ink;
     callback clicked();
+    forward-focus: keys;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
 
     property <color> active-bg: root.running
         ? (root.confirming
             ? (touch.has-hover ? #e03535 : #cf2a2a)
-            : (touch.has-hover ? #d64545 : #c43838))
+            : (touch.has-hover ? Palette.danger-hover : Palette.danger))
         : (touch.has-hover && root.enabled ? root.hover-bg : root.bg);
-    property <color> active-fg: root.running ? #efe9de : root.fg;
+    property <color> active-fg: root.running ? Palette.cream : root.fg;
     property <float> press: touch.pressed && root.enabled ? 0.96 : 1;
 
-    height: 40px;
+    height: Controls.height;
     min-width: 120px;
-    border-radius: 20px;
+    border-radius: Controls.pill-radius;
     transform-origin: { x: self.width / 2, y: self.height / 2 };
     transform-scale: root.press;
     border-width: root.running ? (root.confirming ? 1.5px : 1px) : 0px;
@@ -85,7 +100,7 @@ export component PrimaryStageButton inherits Rectangle {
     opacity: root.enabled ? 1 : 0.45;
     background: self.active-bg;
     animate background, border-color { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-    animate press { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate press { duration: Controls.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
 
     HorizontalLayout {
         padding-left: 20px;
@@ -113,5 +128,11 @@ export component PrimaryStageButton inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
+    }
+
+    keys := ButtonFocus {
+        border-radius: root.border-radius;
+        enabled: root.enabled;
+        activate => { root.clicked(); }
     }
 }

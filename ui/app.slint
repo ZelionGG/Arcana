@@ -46,6 +46,8 @@ export component MainWindow inherits Window {
     in-out property <[string]> extra-filters;
     in-out property <NoticeKind> notice: NoticeKind.none;
     in-out property <string> notice-log: "";
+    out property <string> notice-text: notice-banner.label;
+    out property <bool> notice-log-linked: notice-banner.log-linked;
     in-out property <string> current-clock: "";
 
     in-out property <string> current-title: "";
@@ -779,7 +781,7 @@ export component MainWindow inherits Window {
         release-keys => { keys.focus(); }
     }
 
-    NoticeBanner {
+    notice-banner := NoticeBanner {
         x: (parent.width - self.width) / 2;
         notice <=> root.notice;
         notice-log <=> root.notice-log;

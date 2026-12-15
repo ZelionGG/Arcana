@@ -1,0 +1,221 @@
+use super::*;
+
+#[test]
+fn return_is_routed_once_to_the_active_surface() {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().expect("window");
+    let plays = std::rc::Rc::new(std::cell::Cell::new(0i32));
+    let seen = plays.clone();
+    ui.on_play(move || seen.set(seen.get() + 1));
+
+    ui.set_library_empty(false);
+    ui.set_cards(ModelRc::new(VecModel::from(vec![sample_card(0)])));
+    let enter: SharedString = slint::platform::Key::Return.into();
+    ui.set_mode(AppMode::Options);
+    ui.window().dispatch_event(WindowEvent::KeyPressed {
+        text: enter.clone(),
+    });
+    ui.window().dispatch_event(WindowEvent::KeyReleased {
+        text: enter.clone(),
+    });
+    assert_eq!(plays.get(), 0, "Return in a panel must not launch");
+    ui.set_mode(AppMode::Shelf);
+    ui.window().dispatch_event(WindowEvent::KeyPressed {
+        text: enter.clone(),
+    });
+    ui.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: enter });
+    assert_eq!(plays.get(), 1, "Return on the shelf launches once");
+    let search: SharedString = "s".into();
+    ui.window().dispatch_event(WindowEvent::KeyPressed {
+        text: search.clone(),
+    });
+    ui.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: search });
+    advance_ms(16);
+    assert!(ui.get_search_open(), "S opens search");
+    assert!(
+        !ui.get_window_focused(),
+        "the search field takes focus, so the shelf shortcut does not also run"
+    );
+    let enter_again: SharedString = slint::platform::Key::Return.into();
+    ui.window().dispatch_event(WindowEvent::KeyPressed {
+        text: enter_again.clone(),
+    });
+    ui.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: enter_again });
+    assert_eq!(
+        plays.get(),
+        2,
+        "Return in the search field launches once, through the field"
+    );
+}
+
+#[test]
+fn notice_text_and_log_links_follow_the_selected_message() {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().unwrap();
+    let labels = [
+        (NoticeKind::None, ""),
+        (NoticeKind::Proton, "This Proton was not found."),
+        (NoticeKind::Umu, "umu-run is not installed."),
+        (NoticeKind::Start, "Could not start the game."),
+        (NoticeKind::Shortcut, "Shortcut created."),
+        (NoticeKind::Missing, "The game file is not available."),
+        (NoticeKind::ShortcutFail, "Could not write the shortcut."),
+        (NoticeKind::NeedFile, "Choose the game file first."),
+        (NoticeKind::Prefix, "Could not create the prefix."),
+        (
+            NoticeKind::Duplicate,
+            "This game is already in the library.",
+        ),
+        (NoticeKind::NeedSteam, "Choose a Steam game."),
+        (NoticeKind::NeedEpic, "Choose an Epic game."),
+        (NoticeKind::Install, "The client was not installed."),
+        (NoticeKind::Download, "Could not download the installer."),
+        (NoticeKind::Running, "Stop the game before removing it."),
+        (
+            NoticeKind::CleanupIncomplete,
+            "Game removed. Some files could not be deleted.",
+        ),
+        (NoticeKind::Backup, "Could not write the backup."),
+        (NoticeKind::Restore, "Could not restore the backup."),
+        (NoticeKind::ProtonKept, "This Proton is still in use."),
+        (
+            NoticeKind::Paths,
+            "Stop the game before changing its file or prefix.",
+        ),
+        (NoticeKind::Save, "Could not save the library."),
+    ];
+    let _ = slint::select_bundled_translation("en");
+    for (kind, text) in labels {
+        ui.set_notice(kind);
+        ui.set_notice_log(SharedString::new());
+        assert_eq!(ui.get_notice_text().as_str(), text);
+        assert!(!ui.get_notice_log_linked());
+    }
+    ui.set_notice_log("/tmp/arcana-missing.log".into());
+    assert!(ui.get_notice_log_linked());
+    let _ = slint::select_bundled_translation("fr");
+    ui.set_notice(NoticeKind::Save);
+    assert_eq!(
+        ui.get_notice_text().as_str(),
+        "Impossible d'enregistrer la bibliothèque."
+    );
+    let _ = slint::select_bundled_translation("en");
+    ui.set_notice(NoticeKind::None);
+}
+
+fn snapshot(ui: &MainWindow) -> slint::SharedPixelBuffer<slint::Rgba8Pixel> {
+    advance_ms(16);
+    advance_ms(800);
+    ui.window().take_snapshot().unwrap()
+}
+
+#[test]
+fn reference_screens_hold_in_both_languages_and_sizes() {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().unwrap();
+    for lang in ["fr", "en"] {
+        slint::select_bundled_translation(lang).unwrap();
+        for (w, h) in [(1280usize, 720usize), (1360, 800)] {
+            ui.window().set_size(PhysicalSize::new(w as u32, h as u32));
+            let (cx, cy) = (w / 2, h / 2);
+            let check = |frame: &slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+                         name: &str,
+                         (x, y, width, height),
+                         min: usize,
+                         color: fn(&slint::Rgba8Pixel) -> bool| {
+                let hits: usize = frame
+                    .as_slice()
+                    .chunks_exact(w)
+                    .skip(y)
+                    .take(height)
+                    .map(|row| row[x..x + width].iter().filter(|p| color(p)).count())
+                    .sum();
+                assert!(
+                    hits >= min,
+                    "{lang} {w} {name}: {hits} pixels, expected at least {min}"
+                );
+            };
+            let bright = |p: &slint::Rgba8Pixel| p.r > 170 && p.g > 160 && p.b > 140;
+            let red = |p: &slint::Rgba8Pixel| p.r > 150 && p.g < 90 && p.b < 90;
+            ui.set_library_empty(true);
+            ui.set_cards(ModelRc::new(VecModel::from(Vec::new())));
+            let empty = snapshot(&ui);
+            check(
+                &empty,
+                "empty title",
+                (cx - 240, cy - 50, 480, 65),
+                250,
+                bright,
+            );
+            check(&empty, "add tile", (65, 100, 54, 60), 20, bright);
+            ui.set_library_empty(false);
+            ui.set_cards(ModelRc::new(VecModel::from(vec![sample_card(0)])));
+            ui.set_current_title("Amber".into());
+            let shelf = snapshot(&ui);
+            check(&shelf, "selected tile", (180, 80, 120, 120), 8000, red);
+            check(&shelf, "play", (32, h - 195, 120, 90), 1700, bright);
+            for mode in [AppMode::Options, AppMode::Add, AppMode::Settings] {
+                ui.set_mode(mode);
+                let frame = snapshot(&ui);
+                let x = if mode == AppMode::Settings {
+                    28
+                } else {
+                    w - 452
+                };
+                check(&frame, "panel heading", (x, 20, 280, 50), 100, bright);
+                check(&frame, "panel fields", (x, 70, 410, 180), 50, bright);
+                check(
+                    &frame,
+                    "primary action",
+                    (w - 140, h - 76, 125, 65),
+                    900,
+                    bright,
+                );
+                if mode == AppMode::Settings {
+                    check(
+                        &frame,
+                        "second column",
+                        (cx + 10, 84, 420, 120),
+                        100,
+                        bright,
+                    );
+                }
+            }
+            ui.set_mode(AppMode::Shelf);
+            ui.global::<HiddenPinBridge>().set_open(true);
+            ui.global::<HiddenPinBridge>().set_wrong(true);
+            let pin = snapshot(&ui);
+            for i in 0..4 {
+                check(
+                    &pin,
+                    "incorrect PIN box",
+                    (cx - 92 + i * 48, cy - 140, 40, 130),
+                    55,
+                    red,
+                );
+            }
+            ui.global::<HiddenPinBridge>().set_wrong(false);
+            ui.global::<HiddenPinBridge>().set_open(false);
+            ui.global::<OnboardingBridge>().set_open(true);
+            let welcome = snapshot(&ui);
+            check(
+                &welcome,
+                "gold mark",
+                (cx - 100, cy - 190, 200, 180),
+                100,
+                |p| p.r > 210 && p.g > 110 && p.b < 100,
+            );
+            check(
+                &welcome,
+                "get started",
+                (cx - 110, cy + 35, 220, 130),
+                4000,
+                bright,
+            );
+            ui.global::<OnboardingBridge>().set_open(false);
+        }
+    }
+}

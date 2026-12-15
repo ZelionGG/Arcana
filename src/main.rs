@@ -14,7 +14,7 @@ use arcana::model::{category_names, filter_chip_index, startup_focus, AppSetting
 use arcana::paths::{self, which};
 use arcana::proton::{compatibility_dirs, list_proton_names, system_proton};
 use arcana::runtime::{self, FetchEvent, PrepareStop};
-use arcana::session::{session_decision, SessionEnd};
+use arcana::session::{session_decision, SessionDecision, SessionEnd};
 use arcana::steam_library::any_steam_update_running;
 
 use app_state::{
@@ -213,7 +213,7 @@ fn headless_launch(id: &str) -> Result<i32, String> {
         });
         let _ = spawned.child.try_wait();
         let session_end = SessionEnd::Epic(end);
-        let code = if session_decision(session_end).record {
+        let code = if session_decision(session_end) == SessionDecision::Record {
             0
         } else {
             1
@@ -228,7 +228,7 @@ fn headless_launch(id: &str) -> Result<i32, String> {
             .unwrap_or(1);
         (code, SessionEnd::Exited)
     };
-    if session_decision(end).record {
+    if session_decision(end) == SessionDecision::Record {
         let elapsed = started.elapsed().as_secs();
         app_state::save_session(&library_path, id, elapsed, launched_at)?;
     }

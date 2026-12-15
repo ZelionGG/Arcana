@@ -13,7 +13,7 @@ use arcana::launch::{
 };
 use arcana::model::GameKind;
 use arcana::runtime::{game_prepare, GamePrepare};
-use arcana::session::{session_decision, SessionEnd};
+use arcana::session::{session_decision, SessionDecision, SessionEnd};
 use arcana::steam_library::any_steam_update_running;
 
 use crate::app_state::*;
@@ -587,12 +587,12 @@ fn finish_session(
                     steam_end,
                     epic_end,
                 ));
-                if decision.restore_date {
+                if decision == SessionDecision::RestoreDate {
                     if let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) {
                         game.last_played = session.prev_last_played;
                     }
                     save_library_noticing(&window, &mut app);
-                } else if !session.cancelled && decision.record {
+                } else if !session.cancelled && decision == SessionDecision::Record {
                     let elapsed = session.started.elapsed().as_secs();
                     match save_session(&app.library_path, &id, elapsed, session.launched_at) {
                         Ok(saved) => {

@@ -1,10 +1,11 @@
+import { Palette } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 
 // Fluent draws a purple underline and paints switches with the accent color.
 // These fields keep that behavior and use the app ink instead.
 component FieldIcon inherits Rectangle {
     in property <string> commands;
-    in property <color> glyph: #cfc8bc;
+    in property <color> glyph: Palette.muted;
     callback clicked();
 
     width: 16px;
@@ -52,7 +53,7 @@ export component LineEdit inherits Rectangle {
     forward-focus: input;
     border-radius: 8px;
     border-width: 1px;
-    border-color: root.warn ? #f0a04a : (root.has-focus ? #efe9de : #ffffff14);
+    border-color: root.warn ? Palette.warn : (root.has-focus ? Palette.cream : Palette.hairline);
     background: root.has-focus ? #1e1e1eb3 : #ffffff0f;
     accessible-role: text-input;
     accessible-enabled: root.enabled;
@@ -130,8 +131,8 @@ export component LineEdit inherits Rectangle {
                     width: max(parent.width - self.text-cursor-width, self.preferred-width);
                     height: 100%;
                     vertical-alignment: center;
-                    color: #efe9de;
-                    selection-background-color: #efe9de;
+                    color: Palette.cream;
+                    selection-background-color: Palette.cream;
                     selection-foreground-color: #000000;
                     single-line: true;
                     enabled: root.enabled;
@@ -184,7 +185,7 @@ export component TextArea inherits Rectangle {
     forward-focus: input;
     border-radius: 8px;
     border-width: 1px;
-    border-color: root.has-focus ? #efe9de : #ffffff14;
+    border-color: root.has-focus ? Palette.cream : Palette.hairline;
     background: root.has-focus ? #1e1e1eb3 : #ffffff0f;
     accessible-role: text-input;
     accessible-enabled: root.enabled;
@@ -253,8 +254,8 @@ export component TextArea inherits Rectangle {
                 width: parent.width;
                 height: max(scroll.visible-height, self.preferred-height);
                 vertical-alignment: top;
-                color: #efe9de;
-                selection-background-color: #efe9de;
+                color: Palette.cream;
+                selection-background-color: Palette.cream;
                 selection-foreground-color: #000000;
                 single-line: false;
                 wrap: word-wrap;
@@ -274,8 +275,8 @@ export component CheckBoxMark inherits Rectangle {
     height: 18px;
     border-radius: 5px;
     border-width: 1.5px;
-    border-color: root.checked ? #efe9de : #ffffff36;
-    background: root.checked ? #efe9de : #00000000;
+    border-color: root.checked ? Palette.cream : #ffffff36;
+    background: root.checked ? Palette.cream : Palette.clear;
     animate background, border-color { duration: 120ms; }
 
     if root.checked: Path {
@@ -285,8 +286,8 @@ export component CheckBoxMark inherits Rectangle {
         height: 12px;
         viewbox-width: 24;
         viewbox-height: 24;
-        fill: #00000000;
-        stroke: #19191b;
+        fill: Palette.clear;
+        stroke: Palette.ink;
         stroke-width: 3.2px;
         stroke-line-cap: round;
         stroke-line-join: round;
@@ -299,7 +300,7 @@ export component Switch inherits Rectangle {
     out property <bool> has-focus: keys.has-focus;
     callback toggled();
 
-    private property <color> rail-on: touch.pressed ? #efe9decc : touch.has-hover ? #efe9dee6 : #efe9de;
+    private property <color> rail-on: touch.pressed ? #efe9decc : touch.has-hover ? #efe9dee6 : Palette.cream;
 
     preferred-width: 40px;
     preferred-height: 20px;
@@ -357,7 +358,7 @@ export component Switch inherits Rectangle {
             height: parent.height + 2px;
             border-radius: 11px;
             border-width: 1px;
-            border-color: #efe9de;
+            border-color: Palette.cream;
         }
 
         touch := TouchArea {
@@ -395,7 +396,7 @@ component MenuRow inherits Rectangle {
         width: 3px;
         height: 16px;
         border-radius: 2px;
-        background: #efe9de;
+        background: Palette.cream;
     }
 
     Text {
@@ -403,7 +404,7 @@ component MenuRow inherits Rectangle {
         width: parent.width - 28px;
         height: 100%;
         text: root.label;
-        color: #efe9de;
+        color: Palette.cream;
         vertical-alignment: center;
         overflow: elide;
         accessible-role: none;
@@ -429,8 +430,8 @@ export component ComboBox inherits Rectangle {
     forward-focus: keys;
     border-radius: 8px;
     border-width: 1px;
-    border-color: root.has-focus ? #efe9de : #ffffff14;
-    background: touch.pressed ? #ffffff0a : touch.has-hover ? #ffffff14 : #ffffff0f;
+    border-color: root.has-focus ? Palette.cream : Palette.hairline;
+    background: touch.pressed ? #ffffff0a : touch.has-hover ? Palette.hairline : #ffffff0f;
     accessible-role: combobox;
     accessible-value: root.label;
 
@@ -452,7 +453,7 @@ export component ComboBox inherits Rectangle {
             horizontal-stretch: 1;
             vertical-alignment: center;
             text: root.label;
-            color: #efe9de;
+            color: Palette.cream;
             overflow: elide;
             accessible-role: none;
         }
@@ -467,9 +468,9 @@ export component ComboBox inherits Rectangle {
                 height: 12px;
                 viewbox-width: 12;
                 viewbox-height: 12;
-                stroke: #cfc8bc;
+                stroke: Palette.muted;
                 stroke-width: 1.4px;
-                fill: #00000000;
+                fill: Palette.clear;
                 commands: "M1.5 4.5 L6 8.5 L10.5 4.5";
             }
         }
@@ -549,10 +550,10 @@ export component ComboBox inherits Rectangle {
             Rectangle {
                 width: 100%;
                 height: 100%;
-                background: #19191b;
+                background: Palette.ink;
                 border-radius: 7px;
                 border-width: 1px;
-                border-color: #ffffff14;
+                border-color: Palette.hairline;
                 drop-shadow-blur: 16px;
                 drop-shadow-offset-y: 8px;
                 drop-shadow-color: #00000042;

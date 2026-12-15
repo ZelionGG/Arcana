@@ -1,3 +1,4 @@
+import { Palette, Controls } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { CheckBoxMark } from "fields.slint";
 import { ArtTab } from "types.slint";
@@ -21,15 +22,52 @@ export struct SteamOption {
 // Lucide Path drops the round cap on the 0.01 dot; resvg keeps it.
 export component WarnMark inherits Image {
     source: @image-url("../assets/circle-alert.svg");
-    colorize: #f0a04a;
+    colorize: Palette.warn;
     image-fit: contain;
+}
+
+// Only the visual overlay spans the control. Keep the keyboard scope out of the pointer hit area.
+export component ButtonFocus inherits Rectangle {
+    in property <bool> enabled: true;
+    callback activate();
+    forward-focus: keyboard;
+    width: 100%;
+    height: 100%;
+    border-width: 2px;
+    border-color: keyboard.has-focus && root.enabled ? Palette.cream : Palette.clear;
+    if keyboard.has-focus && root.enabled: Rectangle {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        border-width: 1px;
+        border-radius: max(0px, root.border-radius - 2px);
+        border-color: Palette.ink;
+    }
+    keyboard := FocusScope {
+        x: 0px;
+        width: 0px;
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if root.enabled && (event.text == Key.Return || event.text == Key.Space) {
+                root.activate();
+                accept
+            } else {
+                reject
+            }
+        }
+    }
 }
 
 export component SheetClose inherits Rectangle {
     callback clicked();
 
     width: 20px;
-    height: 40px;
+    height: Controls.height;
+    forward-focus: keys;
+    accessible-role: button;
+    accessible-label: @tr("Close");
 
     Path {
         y: (parent.height - self.height) / 2;
@@ -37,8 +75,8 @@ export component SheetClose inherits Rectangle {
         height: 20px;
         viewbox-width: 24;
         viewbox-height: 24;
-        fill: #00000000;
-        stroke: close-touch.has-hover ? #efe9de : #cfc8bc;
+        fill: Palette.clear;
+        stroke: close-touch.has-hover ? Palette.cream : Palette.muted;
         stroke-width: 2.4px;
         stroke-line-cap: round;
         commands: "M4 4 L20 20 M20 4 L4 20";
@@ -47,9 +85,14 @@ export component SheetClose inherits Rectangle {
     close-touch := TouchArea {
         x: -10px;
         width: 40px;
-        height: 40px;
+        height: Controls.height;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+
+    keys := ButtonFocus {
+        border-radius: 6px;
+        activate => { root.clicked(); }
     }
 }
 
@@ -58,23 +101,31 @@ export component Chip inherits Rectangle {
     in property <string> label;
     in property <bool> active;
     callback clicked();
+    forward-focus: keys;
+    accessible-role: button;
+    accessible-label: root.label;
     height: 28px;
     border-radius: 14px;
-    background: active ? #efe9de : (touch.has-hover ? #efe9de1f : #00000000);
-    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    background: active ? Palette.cream : (touch.has-hover ? Palette.cream-wash : Palette.clear);
+    animate background { duration: Controls.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     HorizontalLayout {
         padding-left: 12px;
         padding-right: 12px;
         alignment: center;
         Text {
             text: root.label;
-            color: active ? #19191b : #efe9dee6;
+            color: active ? Palette.ink : #efe9dee6;
             font-size: 14px;
             font-weight: 500;
             vertical-alignment: center;
         }
     }
     touch := TouchArea { clicked => { root.clicked(); } }
+
+    keys := ButtonFocus {
+        border-radius: root.border-radius;
+        activate => { root.clicked(); }
+    }
 }
 
 
@@ -82,10 +133,14 @@ export component StageButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
     callback clicked();
+    forward-focus: keys;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
     property <float> press: touch.pressed && root.enabled ? 0.96 : 1;
-    height: 40px;
+    height: Controls.height;
     min-width: 112px;
-    border-radius: 20px;
+    border-radius: Controls.pill-radius;
     border-width: 0px;
     drop-shadow-blur: 8px;
     drop-shadow-color: #00000055;
@@ -94,15 +149,15 @@ export component StageButton inherits Rectangle {
     background: touch.has-hover && root.enabled ? #282623db : #161619cc;
     transform-origin: { x: self.width / 2, y: self.height / 2 };
     transform-scale: root.press;
-    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-    animate press { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate background { duration: Controls.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate press { duration: Controls.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     HorizontalLayout {
         padding-left: 24px;
         padding-right: 24px;
         alignment: center;
         Text {
             text: root.label;
-            color: #efe9de;
+            color: Palette.cream;
             font-size: 14px;
             font-weight: 500;
             vertical-alignment: center;
@@ -113,14 +168,20 @@ export component StageButton inherits Rectangle {
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
+
+    keys := ButtonFocus {
+        border-radius: root.border-radius;
+        enabled: root.enabled;
+        activate => { root.clicked(); }
+    }
 }
 
 
 export component LaunchSpinner inherits Rectangle {
-    in property <color> accent: #efe9de;
+    in property <color> accent: Palette.cream;
     width: 44px;
     height: 44px;
-    background: #00000000;
+    background: Palette.clear;
 
     Rectangle {
         width: 100%;
@@ -128,7 +189,7 @@ export component LaunchSpinner inherits Rectangle {
         border-radius: 22px;
         border-width: 3px;
         border-color: #efe9de22;
-        background: #00000000;
+        background: Palette.clear;
     }
 
     arc := Path {
@@ -146,7 +207,7 @@ export component LaunchSpinner inherits Rectangle {
         viewbox-y: 0;
         viewbox-width: 100;
         viewbox-height: 100;
-        fill: #00000000;
+        fill: Palette.clear;
         stroke: root.accent;
         stroke-width: 3px;
         stroke-line-cap: round;
@@ -178,30 +239,34 @@ export component DialogButton inherits Rectangle {
     in property <bool> danger: false;
     in property <bool> quiet: false;
     callback clicked();
+    forward-focus: keys;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
     property <float> press: touch.pressed && root.enabled ? 0.96 : 1;
-    height: 40px;
-    border-radius: 10px;
+    height: Controls.height;
+    border-radius: Controls.dialog-radius;
     border-width: primary || danger ? 0px : 1px;
     border-color: #efe9de14;
     opacity: root.enabled ? 1 : 0.45;
     background: root.danger
         ? (touch.pressed ? #6e2e2e : touch.has-hover ? #a34444 : #8d3838)
         : root.primary
-            ? (touch.pressed ? #d9d3c8 : touch.has-hover ? #f7f4ee : #efe9de)
+            ? (touch.pressed ? #d9d3c8 : touch.has-hover ? Palette.cream-hover : Palette.cream)
             : root.quiet
-                ? (touch.pressed ? #ffffff12 : touch.has-hover ? #ffffff0a : #00000000)
+                ? (touch.pressed ? #ffffff12 : touch.has-hover ? #ffffff0a : Palette.clear)
                 : (touch.pressed ? #1a1a1c : touch.has-hover ? #2e2e31 : #232325);
     transform-origin: { x: self.width / 2, y: self.height / 2 };
     transform-scale: root.press;
-    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-    animate press { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate background { duration: Controls.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate press { duration: Controls.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
         alignment: center;
         Text {
             text: root.label;
-            color: root.primary && root.enabled ? #19191b : #efe9de;
+            color: root.primary && root.enabled ? Palette.ink : Palette.cream;
             font-size: 14px;
             font-weight: 500;
             vertical-alignment: center;
@@ -211,6 +276,12 @@ export component DialogButton inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
+    }
+
+    keys := ButtonFocus {
+        border-radius: root.border-radius;
+        enabled: root.enabled;
+        activate => { root.clicked(); }
     }
 }
 
@@ -224,7 +295,7 @@ export component ArtThumbCard inherits Rectangle {
     border-radius: 12px;
     background: root.picked ? #292826 : (touch.has-hover ? #232326 : #1b1b1e);
     border-width: root.picked ? 2px : 1px;
-    border-color: root.picked ? #efe9de : (touch.has-hover ? #efe9de40 : #efe9de14);
+    border-color: root.picked ? Palette.cream : (touch.has-hover ? #efe9de40 : #efe9de14);
     animate background, border-color { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
 
     VerticalLayout {
@@ -270,7 +341,7 @@ export component ArtThumbCard inherits Rectangle {
                     width: 100%;
                     height: 100%;
                     text: root.item.badge;
-                    color: #efe9de;
+                    color: Palette.cream;
                     font-size: 10px;
                     font-weight: 600;
                     horizontal-alignment: center;
@@ -307,7 +378,7 @@ export component SteamMark inherits Rectangle {
     height: 18px;
     border-radius: 4px;
     clip: true;
-    background: #19191b;
+    background: Palette.ink;
 
     if root.has-icon: Image {
         width: 100%;
@@ -322,7 +393,7 @@ export component SteamMark inherits Rectangle {
         text: root.mark;
         font-size: 9px;
         font-weight: 600;
-        color: #efe9de;
+        color: Palette.cream;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -345,7 +416,7 @@ export component SteamMenuRow inherits Rectangle {
         width: 3px;
         height: 16px;
         border-radius: 2px;
-        background: #efe9de;
+        background: Palette.cream;
     }
 
     SteamMark {
@@ -361,7 +432,7 @@ export component SteamMenuRow inherits Rectangle {
         width: parent.width - 50px;
         height: 100%;
         text: root.option.name;
-        color: #efe9de;
+        color: Palette.cream;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -398,8 +469,8 @@ export component SteamSelect inherits Rectangle {
     forward-focus: field-keys;
     border-radius: 8px;
     border-width: 1px;
-    border-color: root.has-focus ? #efe9de : #ffffff14;
-    background: touch.pressed ? #ffffff0a : touch.has-hover ? #ffffff14 : #ffffff0f;
+    border-color: root.has-focus ? Palette.cream : Palette.hairline;
+    background: touch.pressed ? #ffffff0a : touch.has-hover ? Palette.hairline : #ffffff0f;
     accessible-role: combobox;
     accessible-value: root.closed-text;
 
@@ -420,7 +491,7 @@ export component SteamSelect inherits Rectangle {
         height: 100%;
         vertical-alignment: center;
         text: root.closed-text;
-        color: root.filled ? #efe9de : #bcb5a8;
+        color: root.filled ? Palette.cream : #bcb5a8;
         overflow: elide;
     }
 
@@ -435,9 +506,9 @@ export component SteamSelect inherits Rectangle {
             height: 12px;
             viewbox-width: 12;
             viewbox-height: 12;
-            stroke: #cfc8bc;
+            stroke: Palette.muted;
             stroke-width: 1.4px;
-            fill: #00000000;
+            fill: Palette.clear;
             commands: "M1.5 4.5 L6 8.5 L10.5 4.5";
         }
     }
@@ -526,10 +597,10 @@ export component SteamSelect inherits Rectangle {
             Rectangle {
                 width: 100%;
                 height: 100%;
-                background: #19191b;
+                background: Palette.ink;
                 border-radius: 7px;
                 border-width: 1px;
-                border-color: #ffffff14;
+                border-color: Palette.hairline;
                 drop-shadow-blur: 16px;
                 drop-shadow-offset-y: 8px;
                 drop-shadow-color: #00000042;
@@ -547,7 +618,7 @@ export component SteamSelect inherits Rectangle {
                         width: parent.width - 24px;
                         height: 100%;
                         text: root.filter-text == "" ? @tr("Find") : root.filter-text;
-                        color: root.filter-text == "" ? #bcb5a8 : #efe9de;
+                        color: root.filter-text == "" ? #bcb5a8 : Palette.cream;
                         vertical-alignment: center;
                         overflow: elide;
                     }
@@ -594,17 +665,17 @@ export component SettingsCard inherits Rectangle {
     in property <string> title;
     horizontal-stretch: 1;
     vertical-stretch: 0;
-    background: #19191b;
+    background: Palette.ink;
     border-radius: 16px;
     border-width: 1px;
-    border-color: #ffffff14;
+    border-color: Palette.hairline;
 
     VerticalLayout {
         padding: 20px;
         spacing: 18px;
         Text {
             text: root.title;
-            color: #efe9de;
+            color: Palette.cream;
             font-size: 16px;
             font-weight: 500;
         }
@@ -620,7 +691,7 @@ export component FieldBlock inherits VerticalLayout {
     vertical-stretch: 0;
     Text {
         text: root.label;
-        color: #cfc8bc;
+        color: Palette.muted;
         font-size: 13px;
     }
     @children
@@ -641,7 +712,7 @@ export component Keycap inherits Rectangle {
         alignment: center;
         Text {
             text: root.label;
-            color: #19191b;
+            color: Palette.ink;
             font-size: 11px;
             font-weight: 500;
             vertical-alignment: center;
@@ -653,17 +724,23 @@ export component Keycap inherits Rectangle {
 export component ToggleRow inherits Rectangle {
     in property <string> label;
     in-out property <bool> checked;
-    min-height: 40px;
+    min-height: Controls.height;
     horizontal-stretch: 1;
     vertical-stretch: 0;
     accessible-role: checkbox;
+    accessible-label: root.label;
     accessible-checkable: true;
     accessible-checked <=> root.checked;
+    forward-focus: keys;
+
+    function toggle() {
+        root.checked = !root.checked;
+    }
 
     TouchArea {
         width: 100%;
         height: 100%;
-        clicked => { root.checked = !root.checked; }
+        clicked => { root.toggle(); }
 
         HorizontalLayout {
             width: 100%;
@@ -674,11 +751,16 @@ export component ToggleRow inherits Rectangle {
             CheckBoxMark { checked: root.checked; }
             Text {
                 text: root.label;
-                color: #cfc8bc;
+                color: Palette.muted;
                 font-size: 13px;
                 vertical-alignment: center;
                 wrap: word-wrap;
             }
         }
+    }
+
+    keys := ButtonFocus {
+        border-radius: 6px;
+        activate => { root.toggle(); }
     }
 }

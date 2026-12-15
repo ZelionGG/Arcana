@@ -505,14 +505,11 @@ pub(crate) fn apply_add_source(ui: &MainWindow, state: &AppState, source: i32) {
         .map(|kind| add_form(kind, false).badge)
         .unwrap_or(StoreBadge::None);
     ui.set_draft_card(card);
-    ui.global::<SheetBridge>().set_epic_ready(false);
     ui.global::<SheetBridge>().set_epic_needs_launcher(false);
     match kind {
         Some(AddKind::Steam) => load_steam_games(ui, state),
         Some(AddKind::EpicGame) => load_epic_games(ui, state),
         Some(AddKind::EpicLauncher) => {
-            ui.global::<SheetBridge>()
-                .set_epic_ready(arcana::epic::handler_present());
             if ui.global::<SheetBridge>().get_new_title().trim().is_empty() {
                 handle_edit_new_title(ui, state, arcana::epic::LAUNCHER_TITLE);
             }

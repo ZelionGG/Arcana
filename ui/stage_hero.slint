@@ -1,5 +1,7 @@
 import { Keycap, StageButton, WarnMark } from "chrome.slint";
+import { NoticeCopy, NoticeLabel } from "notice.slint";
 import { HeartButton, PrimaryStageButton } from "stage_controls.slint";
+import { Palette } from "theme.slint";
 import { AppMode, GameCard, NoticeKind } from "types.slint";
 import { LaunchBridge } from "bridges.slint";
 
@@ -407,13 +409,15 @@ export component NoticeBanner inherits Rectangle {
     in-out property <NoticeKind> notice;
     in-out property <string> notice-log: "";
     callback open-log(string);
-    property <bool> error: root.notice != NoticeKind.none && root.notice != NoticeKind.shortcut;
+    out property <string> label: NoticeCopy.label(root.notice);
+    out property <bool> log-linked: root.notice-log != "";
+    property <bool> error: NoticeCopy.is-error(root.notice);
 
     visible: root.notice != NoticeKind.none;
     y: 52px;
     height: 32px;
     width: notice-label.preferred-width + 32px;
-    background: root.error ? (touch.has-hover ? #d64545 : #c43838) : (touch.has-hover ? #f7f4ee : #efe9de);
+    background: root.error ? (touch.has-hover ? Palette.danger-hover : Palette.danger) : (touch.has-hover ? Palette.cream-hover : Palette.cream);
     border-radius: 8px;
 
     changed notice => {
@@ -432,38 +436,18 @@ export component NoticeBanner inherits Rectangle {
         }
     }
 
-    notice-label := Text {
+    notice-label := NoticeLabel {
         x: 16px;
-        text: root.notice == NoticeKind.proton ? @tr("This Proton was not found.")
-            : root.notice == NoticeKind.umu ? @tr("umu-run is not installed.")
-            : root.notice == NoticeKind.start ? @tr("Could not start the game.")
-            : root.notice == NoticeKind.shortcut ? @tr("Shortcut created.")
-            : root.notice == NoticeKind.missing ? @tr("The game file is not available.")
-            : root.notice == NoticeKind.shortcut-fail ? @tr("Could not write the shortcut.")
-            : root.notice == NoticeKind.need-file ? @tr("Choose the game file first.")
-            : root.notice == NoticeKind.prefix ? @tr("Could not create the prefix.")
-            : root.notice == NoticeKind.duplicate ? @tr("This game is already in the library.")
-            : root.notice == NoticeKind.need-steam ? @tr("Choose a Steam game.")
-            : root.notice == NoticeKind.need-epic ? @tr("Choose an Epic game.")
-            : root.notice == NoticeKind.install ? @tr("The client was not installed.")
-            : root.notice == NoticeKind.download ? @tr("Could not download the installer.")
-            : root.notice == NoticeKind.running ? @tr("Stop the game before removing it.")
-            : root.notice == NoticeKind.cleanup-incomplete ? @tr("Game removed. Some files could not be deleted.")
-            : root.notice == NoticeKind.backup ? @tr("Could not write the backup.")
-            : root.notice == NoticeKind.restore ? @tr("Could not restore the backup.")
-            : root.notice == NoticeKind.proton-kept ? @tr("This Proton is still in use.")
-            : root.notice == NoticeKind.paths ? @tr("Stop the game before changing its file or prefix.")
-            : root.notice == NoticeKind.save ? @tr("Could not save the library.")
-            : "";
-        color: root.error ? #efe9de : #19191b;
+        notice: root.notice;
+        color: root.error ? Palette.cream : Palette.ink;
         font-size: 13px;
         vertical-alignment: center;
     }
 
     touch := TouchArea {
-        mouse-cursor: pointer;
+        mouse-cursor: root.log-linked ? pointer : default;
         clicked => {
-            if root.notice-log != "" {
+            if root.log-linked {
                 root.open-log(root.notice-log);
             }
             root.notice = NoticeKind.none;

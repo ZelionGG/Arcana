@@ -1,6 +1,7 @@
 import { DialogButton } from "chrome.slint";
+import { NoticeCopy, NoticeLabel } from "notice.slint";
+import { Palette } from "theme.slint";
 import { NoticeKind } from "types.slint";
-import { NoticeLabel } from "notice.slint";
 
 export component NoticeModal inherits Rectangle {
     in property <NoticeKind> notice;
@@ -8,7 +9,8 @@ export component NoticeModal inherits Rectangle {
     callback close();
     callback open-logs();
 
-    property <bool> error: root.notice != NoticeKind.none && root.notice != NoticeKind.shortcut;
+    property <bool> error: NoticeCopy.is-error(root.notice);
+    out property <bool> log-linked: root.log-path != "";
 
     width: 100%;
     height: 100%;
@@ -49,7 +51,7 @@ export component NoticeModal inherits Rectangle {
 
                 NoticeLabel {
                     notice: root.notice;
-                    color: #c43838;
+                    color: Palette.danger;
                     font-size: 16px;
                     font-weight: 500;
                     wrap: word-wrap;
@@ -60,7 +62,7 @@ export component NoticeModal inherits Rectangle {
                     spacing: 12px;
                     alignment: stretch;
 
-                    if root.log-path != "": TouchArea {
+                    if root.log-linked: TouchArea {
                         mouse-cursor: pointer;
                         clicked => { root.open-logs(); }
                         Text {

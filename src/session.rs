@@ -12,32 +12,21 @@ pub enum SessionEnd {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SessionDecision {
-    /// Write playtime and keep the launch date.
-    pub record: bool,
-    /// Put the previous launch date back. A user cancel restores immediately
-    /// and must not be written again when the process actually exits.
-    pub restore_date: bool,
+pub enum SessionDecision {
+    Record,
+    RestoreDate,
+    Ignore,
 }
 
 pub fn session_decision(end: SessionEnd) -> SessionDecision {
     match end {
-        SessionEnd::Exited => SessionDecision {
-            record: true,
-            restore_date: false,
-        },
-        SessionEnd::FailedBeforeStart | SessionEnd::SteamTimedOut => SessionDecision {
-            record: false,
-            restore_date: true,
-        },
-        SessionEnd::Cancelled => SessionDecision {
-            record: false,
-            restore_date: false,
-        },
-        SessionEnd::Epic(end) => SessionDecision {
-            record: epic_counts_playtime(end),
-            restore_date: epic_restores_last_played(end),
-        },
+        SessionEnd::Exited => SessionDecision::Record,
+        SessionEnd::FailedBeforeStart | SessionEnd::SteamTimedOut => SessionDecision::RestoreDate,
+        // Cancellation already restored the date when requested.
+        SessionEnd::Cancelled => SessionDecision::Ignore,
+        SessionEnd::Epic(end) if epic_counts_playtime(end) => SessionDecision::Record,
+        SessionEnd::Epic(end) if epic_restores_last_played(end) => SessionDecision::RestoreDate,
+        SessionEnd::Epic(_) => SessionDecision::Ignore,
     }
 }
 
@@ -45,57 +34,25 @@ pub fn session_decision(end: SessionEnd) -> SessionDecision {
 mod tests {
     use super::*;
 
-    fn decision(end: SessionEnd) -> SessionDecision {
-        session_decision(end)
-    }
-
     #[test]
-    fn exit_records_and_keeps_the_launch_date() {
-        let decision = decision(SessionEnd::Exited);
-        assert!(decision.record);
-        assert!(!decision.restore_date);
-    }
-
-    #[test]
-    fn failure_before_start_and_steam_timeout_roll_the_date_back() {
-        for end in [SessionEnd::FailedBeforeStart, SessionEnd::SteamTimedOut] {
-            let decision = decision(end);
-            assert!(!decision.record);
-            assert!(decision.restore_date);
+    fn each_end_has_one_persistence_action() {
+        use SessionDecision::{Ignore, Record, RestoreDate};
+        use SessionEnd::*;
+        for (end, expected) in [
+            (Exited, Record),
+            (FailedBeforeStart, RestoreDate),
+            (SteamTimedOut, RestoreDate),
+            (Cancelled, Ignore),
+            (Epic(EpicSessionEnd::Exited), Record),
+            (Epic(EpicSessionEnd::LauncherClosed), RestoreDate),
+            (
+                Epic(EpicSessionEnd::Cancelled { seen_game: false }),
+                RestoreDate,
+            ),
+            (Epic(EpicSessionEnd::Cancelled { seen_game: true }), Ignore),
+            (Epic(EpicSessionEnd::Aborted), Ignore),
+        ] {
+            assert_eq!(session_decision(end), expected, "{end:?}");
         }
-    }
-
-    #[test]
-    fn cancel_records_nothing_and_leaves_the_immediate_restore_alone() {
-        let decision = decision(SessionEnd::Cancelled);
-        assert!(!decision.record);
-        assert!(!decision.restore_date);
-    }
-
-    #[test]
-    fn epic_counts_only_a_seen_exit_and_restores_the_other_visible_ends() {
-        let exited = decision(SessionEnd::Epic(EpicSessionEnd::Exited));
-        assert!(exited.record);
-        assert!(!exited.restore_date);
-
-        let closed = decision(SessionEnd::Epic(EpicSessionEnd::LauncherClosed));
-        assert!(!closed.record);
-        assert!(closed.restore_date);
-
-        let unseen = decision(SessionEnd::Epic(EpicSessionEnd::Cancelled {
-            seen_game: false,
-        }));
-        assert!(!unseen.record);
-        assert!(unseen.restore_date);
-
-        let seen = decision(SessionEnd::Epic(EpicSessionEnd::Cancelled {
-            seen_game: true,
-        }));
-        assert!(!seen.record);
-        assert!(!seen.restore_date);
-
-        let aborted = decision(SessionEnd::Epic(EpicSessionEnd::Aborted));
-        assert!(!aborted.record);
-        assert!(!aborted.restore_date);
     }
 }

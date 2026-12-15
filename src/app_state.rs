@@ -640,60 +640,39 @@ mod tests {
         assert_eq!(loader.generation.load(Ordering::SeqCst), generation);
     }
 
-    fn settle(
-        game: &mut arcana::model::Game,
-        previous: &str,
-        elapsed: u64,
-        launched_at: u64,
-        end: arcana::session::SessionEnd,
-    ) {
-        let decision = arcana::session::session_decision(end);
-        if decision.restore_date {
-            game.last_played = previous.to_string();
-        } else if decision.record {
-            super::note_session(game, elapsed);
-            if launched_at > game.last_played.parse::<u64>().unwrap_or(0) {
-                game.last_played = launched_at.to_string();
-            }
-        }
-    }
-
     #[test]
-    fn session_end_records_once_and_keeps_a_favorite() {
-        use arcana::model::GameKind;
-        use arcana::session::SessionEnd;
-
-        let mut native = arcana::import::new_linux_game(
+    fn saving_sessions_preserves_newer_launch_dates_favorites_and_steam_totals() {
+        use arcana::{
+            import,
+            model::{GameKind, Library},
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.json");
+        let mut native = import::new_linux_game(
             "Amber",
-            std::path::Path::new("/bin/true"),
+            Path::new("/bin/true"),
             "disable-runtime",
             "",
-            &std::collections::HashSet::new(),
+            &Default::default(),
         );
         native.favorite = true;
-        native.last_played = "10".into();
-        settle(&mut native, "10", 7, 40, SessionEnd::Exited);
-        settle(&mut native, "10", 13, 20, SessionEnd::Exited);
+        let mut steam = native.clone();
+        steam.kind = GameKind::Steam;
+        steam.id = "steam".into();
+        steam.playtime_seconds = 600;
+        let mut library = Library::empty();
+        library.games = vec![native.clone(), steam];
+        import::save_library(&path, &library).unwrap();
+        super::save_session(&path, &native.id, 7, 40).unwrap();
+        super::save_session(&path, &native.id, 13, 20).unwrap();
+        super::save_session(&path, "steam", 5, 30).unwrap();
+        let saved = import::load_library(&path).unwrap();
+        let native = &saved.games[0];
         assert_eq!(native.playtime_seconds, 20);
         assert_eq!(native.last_session_seconds, 13);
         assert_eq!(native.last_played, "40");
         assert!(native.favorite);
-        settle(&mut native, "10", 5, 50, SessionEnd::FailedBeforeStart);
-        assert_eq!(native.playtime_seconds, 20);
-        assert_eq!(native.last_played, "10");
-        settle(&mut native, "10", 5, 60, SessionEnd::Cancelled);
-        assert_eq!(native.playtime_seconds, 20);
-        assert_eq!(native.last_played, "10");
-
-        let mut steam = native.clone();
-        steam.kind = GameKind::Steam;
-        steam.playtime_seconds = 600;
-        steam.last_played = "10".into();
-        settle(&mut steam, "10", 5, 30, SessionEnd::Exited);
-        settle(&mut steam, "10", 9, 80, SessionEnd::SteamTimedOut);
-        assert_eq!(steam.playtime_seconds, 600);
-        assert_eq!(steam.last_session_seconds, 5);
-        assert_eq!(steam.last_played, "10");
-        assert!(steam.favorite);
+        assert_eq!(saved.games[1].playtime_seconds, 600);
+        assert_eq!(saved.games[1].last_session_seconds, 5);
     }
 }

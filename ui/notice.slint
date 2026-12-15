@@ -1,26 +1,36 @@
 import { NoticeKind } from "types.slint";
 
+export global NoticeCopy {
+    public pure function label(kind: NoticeKind) -> string {
+        kind == NoticeKind.proton ? @tr("This Proton was not found.")
+            : kind == NoticeKind.umu ? @tr("umu-run is not installed.")
+            : kind == NoticeKind.start ? @tr("Could not start the game.")
+            : kind == NoticeKind.shortcut ? @tr("Shortcut created.")
+            : kind == NoticeKind.missing ? @tr("The game file is not available.")
+            : kind == NoticeKind.shortcut-fail ? @tr("Could not write the shortcut.")
+            : kind == NoticeKind.need-file ? @tr("Choose the game file first.")
+            : kind == NoticeKind.prefix ? @tr("Could not create the prefix.")
+            : kind == NoticeKind.duplicate ? @tr("This game is already in the library.")
+            : kind == NoticeKind.need-steam ? @tr("Choose a Steam game.")
+            : kind == NoticeKind.need-epic ? @tr("Choose an Epic game.")
+            : kind == NoticeKind.install ? @tr("The client was not installed.")
+            : kind == NoticeKind.download ? @tr("Could not download the installer.")
+            : kind == NoticeKind.running ? @tr("Stop the game before removing it.")
+            : kind == NoticeKind.cleanup-incomplete ? @tr("Game removed. Some files could not be deleted.")
+            : kind == NoticeKind.backup ? @tr("Could not write the backup.")
+            : kind == NoticeKind.restore ? @tr("Could not restore the backup.")
+            : kind == NoticeKind.proton-kept ? @tr("This Proton is still in use.")
+            : kind == NoticeKind.paths ? @tr("Stop the game before changing its file or prefix.")
+            : kind == NoticeKind.save ? @tr("Could not save the library.")
+            : ""
+    }
+
+    public pure function is-error(kind: NoticeKind) -> bool {
+        kind != NoticeKind.none && kind != NoticeKind.shortcut
+    }
+}
+
 export component NoticeLabel inherits Text {
     in property <NoticeKind> notice;
-    text: root.notice == NoticeKind.proton ? @tr("This Proton was not found.")
-        : root.notice == NoticeKind.umu ? @tr("umu-run is not installed.")
-        : root.notice == NoticeKind.start ? @tr("Could not start the game.")
-        : root.notice == NoticeKind.shortcut ? @tr("Shortcut created.")
-        : root.notice == NoticeKind.missing ? @tr("The game file is not available.")
-        : root.notice == NoticeKind.shortcut-fail ? @tr("Could not write the shortcut.")
-        : root.notice == NoticeKind.need-file ? @tr("Choose the game file first.")
-        : root.notice == NoticeKind.prefix ? @tr("Could not create the prefix.")
-        : root.notice == NoticeKind.duplicate ? @tr("This game is already in the library.")
-        : root.notice == NoticeKind.need-steam ? @tr("Choose a Steam game.")
-        : root.notice == NoticeKind.need-epic ? @tr("Choose an Epic game.")
-        : root.notice == NoticeKind.install ? @tr("The client was not installed.")
-        : root.notice == NoticeKind.download ? @tr("Could not download the installer.")
-        : root.notice == NoticeKind.running ? @tr("Stop the game before removing it.")
-        : root.notice == NoticeKind.cleanup-incomplete ? @tr("Game removed. Some files could not be deleted.")
-        : root.notice == NoticeKind.backup ? @tr("Could not write the backup.")
-        : root.notice == NoticeKind.restore ? @tr("Could not restore the backup.")
-        : root.notice == NoticeKind.proton-kept ? @tr("This Proton is still in use.")
-        : root.notice == NoticeKind.paths ? @tr("Stop the game before changing its file or prefix.")
-        : root.notice == NoticeKind.save ? @tr("Could not save the library.")
-        : "";
+    text: NoticeCopy.label(root.notice);
 }
