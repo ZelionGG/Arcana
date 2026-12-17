@@ -247,6 +247,7 @@ dependencies = [
  "gstreamer",
  "gstreamer-app",
  "gstreamer-video",
+ "i-slint-core",
  "image",
  "ksni",
  "libc",

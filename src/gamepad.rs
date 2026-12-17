@@ -2,14 +2,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use slint::ComponentHandle;
+use slint::platform::{Key, WindowEvent};
+use slint::{ComponentHandle, Model};
 
 use crate::app_state::{set_notice, with_app_state, AppState, SharedState};
 use crate::play::toggle_fullscreen;
 use crate::shelf::{shift_filter, toggle_favorite};
 use crate::{
-    AppMode, ArtBridge, HiddenPinBridge, LaunchBridge, MainWindow, NoticeKind, OnboardingBridge,
-    SettingsBridge, SheetBridge,
+    AppMode, HiddenPinBridge, MainWindow, NoticeKind, OnboardingBridge, SettingsBridge, SheetBridge,
 };
 
 static GAMEPAD_ON: AtomicBool = AtomicBool::new(true);
@@ -61,15 +61,25 @@ pub(crate) fn sync_window_active(ui: &MainWindow) {
 pub(crate) enum PadAction {
     Left,
     Right,
+    ReleaseRow,
     Up,
     Down,
     Confirm,
     Back,
     Options,
     Favorite,
+    Settings,
     Fullscreen,
     FilterPrev,
     FilterNext,
+}
+
+pub(crate) fn pad_active() -> bool {
+    accepts_pad(
+        GAMEPAD_ON.load(Ordering::Relaxed),
+        WINDOW_ACTIVE.load(Ordering::Acquire),
+        GAME_IN_FRONT.load(Ordering::Acquire),
+    )
 }
 
 pub(crate) fn spawn_gamepad(ui: &MainWindow, shared: Arc<Mutex<SharedState>>) {
@@ -79,50 +89,87 @@ pub(crate) fn spawn_gamepad(ui: &MainWindow, shared: Arc<Mutex<SharedState>>) {
         let Ok(mut gilrs) = gilrs::Gilrs::new() else {
             return;
         };
+        let mut horizontal = None;
         let mut last_stick = Instant::now() - Duration::from_secs(1);
         loop {
-            while let Some(gilrs::Event { event, .. }) = gilrs.next_event() {
+            while let Some(gilrs::Event { id, event, .. }) = gilrs.next_event() {
                 let action = match event {
-                    gilrs::EventType::ButtonPressed(button, _) => match button {
-                        gilrs::Button::DPadLeft => Some(PadAction::Left),
-                        gilrs::Button::DPadRight => Some(PadAction::Right),
+                    gilrs::EventType::ButtonPressed(button, code) => match button {
+                        gilrs::Button::DPadLeft | gilrs::Button::DPadRight => {
+                            let right = button == gilrs::Button::DPadRight;
+                            horizontal = Some((id, code, right));
+                            Some(if right {
+                                PadAction::Right
+                            } else {
+                                PadAction::Left
+                            })
+                        }
                         gilrs::Button::DPadUp => Some(PadAction::Up),
                         gilrs::Button::DPadDown => Some(PadAction::Down),
                         gilrs::Button::South => Some(PadAction::Confirm),
                         gilrs::Button::East => Some(PadAction::Back),
                         gilrs::Button::West => Some(PadAction::Options),
                         gilrs::Button::North => Some(PadAction::Favorite),
+                        gilrs::Button::Select => Some(PadAction::Settings),
                         gilrs::Button::Start => Some(PadAction::Fullscreen),
                         gilrs::Button::LeftTrigger => Some(PadAction::FilterPrev),
                         gilrs::Button::RightTrigger => Some(PadAction::FilterNext),
                         _ => None,
                     },
-                    gilrs::EventType::AxisChanged(gilrs::Axis::LeftStickX, value, _) => {
+                    gilrs::EventType::ButtonReleased(_, code)
+                        if horizontal
+                            .is_some_and(|(device, source, _)| (device, source) == (id, code)) =>
+                    {
+                        horizontal = None;
+                        Some(PadAction::ReleaseRow)
+                    }
+                    gilrs::EventType::Disconnected
+                        if horizontal.is_some_and(|(device, ..)| device == id) =>
+                    {
+                        horizontal = None;
+                        Some(PadAction::ReleaseRow)
+                    }
+                    gilrs::EventType::AxisChanged(gilrs::Axis::LeftStickX, value, code) => {
+                        let right = value > 0.;
+                        if value.abs() < 0.4
+                            && horizontal
+                                .is_some_and(|(device, source, _)| (device, source) == (id, code))
+                        {
+                            horizontal = None;
+                            Some(PadAction::ReleaseRow)
+                        } else if value.abs() >= 0.55 && horizontal != Some((id, code, right)) {
+                            horizontal = Some((id, code, right));
+                            Some(if right {
+                                PadAction::Right
+                            } else {
+                                PadAction::Left
+                            })
+                        } else {
+                            None
+                        }
+                    }
+                    gilrs::EventType::AxisChanged(gilrs::Axis::LeftStickY, value, _) => {
                         if value.abs() < 0.55 || last_stick.elapsed() < Duration::from_millis(220) {
                             None
                         } else {
                             last_stick = Instant::now();
-                            Some(if value < 0.0 {
-                                PadAction::Left
+                            Some(if value > 0. {
+                                PadAction::Up
                             } else {
-                                PadAction::Right
+                                PadAction::Down
                             })
                         }
                     }
                     _ => None,
                 };
                 if let Some(action) = action {
-                    if !accepts_pad(
-                        GAMEPAD_ON.load(Ordering::Relaxed),
-                        WINDOW_ACTIVE.load(Ordering::Acquire),
-                        GAME_IN_FRONT.load(Ordering::Acquire),
-                    ) {
+                    if !pad_active() && !matches!(action, PadAction::ReleaseRow) {
                         continue;
                     }
                     let ui = ui.clone();
                     let shared = shared.clone();
                     let _ = slint::invoke_from_event_loop(move || {
-                        with_app_state(&shared, |state| apply_pad(&ui, state, action));
+                        dispatch_queued_pad(&ui, &shared, action);
                     });
                 }
             }
@@ -130,6 +177,17 @@ pub(crate) fn spawn_gamepad(ui: &MainWindow, shared: Arc<Mutex<SharedState>>) {
             std::thread::sleep(Duration::from_millis(16));
         }
     });
+}
+
+// Focus can change after the polling thread has queued the button.
+pub(crate) fn dispatch_queued_pad(
+    ui: &slint::Weak<MainWindow>,
+    shared: &Arc<Mutex<SharedState>>,
+    action: PadAction,
+) {
+    if pad_active() || matches!(action, PadAction::ReleaseRow) {
+        with_app_state(shared, |state| apply_pad(ui, state, action));
+    }
 }
 
 fn apply_onboarding_pad(
@@ -176,7 +234,7 @@ fn apply_onboarding_pad(
 fn apply_pin_pad(pin: &HiddenPinBridge<'_>, action: PadAction) {
     match action {
         PadAction::Back => pin.invoke_cancel(),
-        _ if pin.get_busy() => {}
+        _ if pin.get_busy() || pin.get_wait_min() > 0 => {}
         PadAction::Left => pin.invoke_move(-1, 0),
         PadAction::Right => pin.invoke_move(1, 0),
         PadAction::Up => pin.invoke_move(0, -1),
@@ -186,39 +244,34 @@ fn apply_pin_pad(pin: &HiddenPinBridge<'_>, action: PadAction) {
     }
 }
 
+pub(crate) fn send_key(ui: &MainWindow, key: Key) {
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+    ui.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+}
+
 fn apply_mode_pad(ui: &MainWindow, state: &AppState, action: PadAction) {
+    let shelf = ui.get_mode() == AppMode::Shelf;
+    let row = shelf && ui.get_window_focused();
     match action {
+        PadAction::Back => send_key(ui, Key::Escape),
+        PadAction::Left if row => ui.invoke_step_game(-1, true),
+        PadAction::Right if row => ui.invoke_step_game(1, true),
+        PadAction::ReleaseRow => {}
+        PadAction::Up if row => send_key(ui, Key::Backtab),
+        PadAction::Down if row => send_key(ui, Key::Tab),
+        PadAction::Left => crate::navigation::step(ui, -1, 0),
+        PadAction::Right => crate::navigation::step(ui, 1, 0),
+        PadAction::Up => crate::navigation::step(ui, 0, -1),
+        PadAction::Down => crate::navigation::step(ui, 0, 1),
+        PadAction::Confirm if ui.get_search_focused() => {}
+        PadAction::Confirm if row => ui.invoke_activate_shelf(),
+        PadAction::Confirm => send_key(ui, Key::Return),
+        _ if !shelf || ui.get_search_focused() => {}
         PadAction::Fullscreen => toggle_fullscreen(ui, state),
-        PadAction::Back => match ui.get_mode() {
-            AppMode::Launching => ui.global::<LaunchBridge>().invoke_cancel_launch(),
-            AppMode::Shelf => {
-                if ui.get_confirm_stop() {
-                    ui.invoke_cancel_confirm_stop();
-                }
-            }
-            _ => ui.invoke_close_panel(),
-        },
-        PadAction::Left if ui.get_mode() == AppMode::Shelf => {
-            ui.invoke_select(ui.get_selected() - 1)
-        }
-        PadAction::Right if ui.get_mode() == AppMode::Shelf => {
-            ui.invoke_select(ui.get_selected() + 1)
-        }
-        PadAction::Left | PadAction::Right | PadAction::Up | PadAction::Down => {}
-        PadAction::Confirm => match ui.get_mode() {
-            AppMode::Options => ui.global::<SheetBridge>().invoke_save_options(),
-            AppMode::Add => ui.global::<SheetBridge>().invoke_confirm_add(),
-            AppMode::Shots => ui.invoke_close_panel(),
-            AppMode::Settings => ui.global::<SettingsBridge>().invoke_save_settings(),
-            AppMode::Visuals => ui.global::<ArtBridge>().invoke_save(),
-            AppMode::Launching => {}
-            AppMode::Shelf => ui.invoke_activate_shelf(),
-        },
-        PadAction::Options => {
-            if ui.get_mode() == AppMode::Shelf {
-                ui.invoke_request_options();
-            }
-        }
+        PadAction::Settings => ui.invoke_request_settings(),
+        PadAction::Options => ui.invoke_request_options(),
         PadAction::Favorite => toggle_favorite(ui, state),
         PadAction::FilterPrev => shift_filter(ui, state, -1),
         PadAction::FilterNext => shift_filter(ui, state, 1),
@@ -229,15 +282,11 @@ pub(crate) fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: 
     let Some(ui) = ui.upgrade() else {
         return;
     };
-    let ob = ui.global::<OnboardingBridge>();
-    if !ui.get_window_focused() && ui.get_mode() != AppMode::Settings {
-        // The shortcut scope lost focus to the search field. One press gives
-        // the keyboard back. The action waits for the next press.
-        if ob.get_open() && ob.get_search_focused() {
-            ui.set_onboarding_restore_keys(true);
-        }
+    if matches!(action, PadAction::ReleaseRow) {
+        ui.invoke_release_pad();
         return;
     }
+    let ob = ui.global::<OnboardingBridge>();
     let settings = ui.global::<SettingsBridge>();
     if settings.get_archive_phase() == crate::ArchivePhase::Confirm {
         match action {
@@ -256,6 +305,10 @@ pub(crate) fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: 
         return;
     }
     if ob.get_open() {
+        if ob.get_search_focused() {
+            ui.set_onboarding_restore_keys(true);
+            return;
+        }
         apply_onboarding_pad(&ui, &ob, state, action);
         return;
     }
@@ -286,6 +339,22 @@ pub(crate) fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: 
         if matches!(action, PadAction::Back) {
             set_notice(&ui, NoticeKind::None, None);
         }
+        return;
+    }
+    if ui.get_mode() == AppMode::Add && matches!(action, PadAction::Options) {
+        let sheet = ui.global::<SheetBridge>();
+        if !sheet.get_add_editing() {
+            sheet.set_add_art_open(!sheet.get_add_art_open());
+        }
+        return;
+    }
+    if ui.get_mode() == AppMode::Shelf
+        && ui.get_search_focused()
+        && ui.get_search_active()
+        && ui.get_cards().row_count() == 0
+        && matches!(action, PadAction::Confirm)
+    {
+        ui.invoke_close_search();
         return;
     }
     apply_mode_pad(&ui, state, action);

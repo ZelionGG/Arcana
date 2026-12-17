@@ -1,0 +1,499 @@
+use super::*;
+use crate::gamepad::{apply_pad, PadAction};
+use crate::test_home::isolated;
+use slint::platform::Key;
+
+fn settle(ui: &MainWindow) {
+    advance_ms(16);
+    advance_ms(800);
+    ui.window().take_snapshot().unwrap();
+}
+
+fn press(ui: &MainWindow, k: Key) {
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: k.into() });
+    ui.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: k.into() });
+    advance_ms(16);
+}
+
+#[test]
+fn pad_confirmation_never_submits_an_unfocused_panel() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    ui.global::<SheetBridge>()
+        .on_save_options(|| panic!("unexpected save"));
+    ui.global::<SheetBridge>()
+        .on_confirm_add(|| panic!("unexpected add"));
+    ui.global::<SettingsBridge>()
+        .on_save_settings(|| panic!("unexpected settings save"));
+    ui.global::<ArtBridge>()
+        .on_save(|| panic!("unexpected artwork save"));
+    for mode in [
+        AppMode::Options,
+        AppMode::Add,
+        AppMode::Settings,
+        AppMode::Visuals,
+    ] {
+        ui.set_mode(mode);
+        settle(&ui);
+        apply_pad(&ui.as_weak(), &state, PadAction::Confirm);
+        ui.set_mode(AppMode::Shelf);
+        settle(&ui);
+    }
+}
+
+#[test]
+fn pad_back_dismisses_one_layer_at_a_time() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    crate::art_panel::attach(&ui, &state);
+    super::attach(&ui, &state);
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    let back = || apply_pad(&ui.as_weak(), &state, PadAction::Back);
+    ui.set_mode(AppMode::Options);
+    let sheet = ui.global::<SheetBridge>();
+    sheet.set_delete_ask(true);
+    settle(&ui);
+    back();
+    assert!(!sheet.get_delete_ask());
+    assert_eq!(ui.get_mode(), AppMode::Options);
+    settle(&ui);
+    apply_pad(&ui.as_weak(), &state, PadAction::Confirm);
+    assert!(sheet.get_delete_ask(), "focus returned to Remove");
+    settle(&ui);
+    apply_pad(&ui.as_weak(), &state, PadAction::Confirm);
+    assert!(!sheet.get_delete_ask(), "No is selected by default");
+    assert_eq!(ui.get_mode(), AppMode::Options);
+    settle(&ui);
+    back();
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
+    settle(&ui);
+    ui.set_library_empty(false);
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: "s".into() });
+    ui.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: "s".into() });
+    assert!(ui.get_search_open());
+    advance_ms(16);
+    apply_pad(&ui.as_weak(), &state, PadAction::Favorite);
+    apply_pad(&ui.as_weak(), &state, PadAction::Options);
+    assert!(state.shared().library.games[0].favorite);
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
+    back();
+    assert!(!ui.get_search_open());
+    settle(&ui);
+    assert!(ui.get_window_focused());
+}
+
+#[test]
+fn pad_and_keyboard_share_settings_focus_and_pin_priority() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    super::attach(&ui, &state);
+    crate::hidden_lock::attach(&ui, &state);
+    crate::settings::attach(&ui, &state);
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    let pad = |action| apply_pad(&ui.as_weak(), &state, action);
+    pad(PadAction::Settings);
+    settle(&ui);
+    assert_eq!(ui.get_mode(), AppMode::Settings);
+    let settings = ui.global::<SettingsBridge>();
+    pad(PadAction::Right);
+    pad(PadAction::Confirm);
+    assert_eq!(settings.get_tab(), 1);
+    settle(&ui);
+    crate::hidden_lock::open_modal(&ui, &state);
+    settle(&ui);
+    let pin = ui.global::<HiddenPinBridge>();
+    pad(PadAction::FilterNext);
+    assert_eq!(settings.get_tab(), 1);
+    pad(PadAction::Up);
+    pad(PadAction::Confirm);
+    assert_eq!(pin.get_digits(), "8");
+    pin.set_wait_min(1);
+    pad(PadAction::Left);
+    pad(PadAction::Confirm);
+    assert_eq!(pin.get_pad(), 7);
+    assert_eq!(pin.get_digits(), "8");
+    pad(PadAction::Back);
+    assert!(!pin.get_open());
+    assert_eq!(ui.get_mode(), AppMode::Settings);
+    press(&ui, Key::RightArrow);
+    pad(PadAction::Confirm);
+    assert_eq!(settings.get_tab(), 2);
+}
+
+#[test]
+fn queued_pad_rechecks_focus_and_stop_can_be_cancelled() {
+    use crate::gamepad::{dispatch_queued_pad, set_game_running, set_window_active};
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    crate::play::attach(&ui, &state);
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    ui.set_search_open(true);
+    ui.set_current_running(true);
+    ui.set_confirm_stop(true);
+    let deliver = || dispatch_queued_pad(&ui.as_weak(), &state.shared, PadAction::Back);
+    set_window_active(false);
+    deliver();
+    assert!(ui.get_confirm_stop());
+    set_window_active(true);
+    set_game_running(true);
+    deliver();
+    assert!(ui.get_confirm_stop());
+    set_game_running(false);
+    deliver();
+    assert!(!ui.get_confirm_stop());
+    assert!(ui.get_search_open());
+}
+
+#[test]
+fn typing_in_options_does_not_trigger_shelf_shortcuts() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    super::attach(&ui, &state);
+    crate::art_panel::attach(&ui, &state);
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    ui.set_mode(AppMode::Options);
+    settle(&ui);
+    let pad = |action| apply_pad(&ui.as_weak(), &state, action);
+    pad(PadAction::Down);
+    pad(PadAction::Right); // Title spans the row.
+    for c in ["s", "f", "o", "v", "q", "e"] {
+        ui.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: c.into() });
+        ui.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: c.into() });
+    }
+    pad(PadAction::Favorite);
+    pad(PadAction::Confirm);
+    assert_eq!(ui.global::<SheetBridge>().get_edit_title(), "sfovqe");
+    press(&ui, Key::DownArrow);
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: "g".into() });
+    ui.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: "g".into() });
+    assert_eq!(ui.global::<SheetBridge>().get_edit_path(), "g");
+    assert_eq!(ui.get_mode(), AppMode::Options);
+    assert!(!ui.get_search_open());
+    assert!(state.shared().library.games[0].favorite);
+    pad(PadAction::Back);
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
+    assert_eq!(state.shared().library.games[0].title, "Amber");
+}
+
+#[test]
+fn returning_to_the_shelf_restores_the_button_that_opened_the_panel() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    super::attach(&ui, &state);
+    crate::art_panel::attach(&ui, &state);
+    crate::add_game::attach(&ui, &state);
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    publish(&ui, &state);
+    settle(&ui);
+    let pad = |action| apply_pad(&ui.as_weak(), &state, action);
+    pad(PadAction::Down);
+    pad(PadAction::Confirm);
+    assert_eq!(ui.get_mode(), AppMode::Add);
+    settle(&ui);
+    pad(PadAction::Back);
+    settle(&ui);
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
+    pad(PadAction::Confirm);
+    assert_eq!(ui.get_mode(), AppMode::Add);
+}
+
+#[test]
+fn artwork_shortcut_leaves_the_add_title_alone() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    ui.set_mode(AppMode::Add);
+    settle(&ui);
+    let sheet = ui.global::<SheetBridge>();
+    for _ in 0..10 {
+        press(&ui, Key::Tab);
+        if sheet.get_add_editing() {
+            break;
+        }
+    }
+    assert!(sheet.get_add_editing());
+    apply_pad(&ui.as_weak(), &state, PadAction::Options);
+    assert!(!sheet.get_add_art_open());
+    assert!(sheet.get_add_editing());
+}
+
+#[test]
+fn settings_directions_follow_rows_and_columns() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    super::attach(&ui, &state);
+    crate::settings::attach(&ui, &state);
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    let pad = |action| apply_pad(&ui.as_weak(), &state, action);
+    pad(PadAction::Settings);
+    let settings = ui.global::<SettingsBridge>();
+    for (width, height) in [(1280, 720), (1360, 800)] {
+        ui.window().set_size(PhysicalSize::new(width, height));
+        settle(&ui);
+        let before = settings.get_set_gamepad();
+        let language = settings.get_set_language();
+        pad(PadAction::Down); // Language
+        pad(PadAction::Right); // Open on
+        pad(PadAction::Right); // already at the right edge
+        pad(PadAction::Down); // Category
+        pad(PadAction::Down); // System tray
+        let tray = settings.get_set_tray();
+        pad(PadAction::Confirm);
+        assert_ne!(settings.get_set_tray(), tray);
+        pad(PadAction::Confirm);
+        pad(PadAction::Up);
+        pad(PadAction::Up);
+        pad(PadAction::Left);
+        press(&ui, Key::DownArrow);
+        pad(PadAction::Confirm);
+        assert_ne!(settings.get_set_gamepad(), before);
+        assert_eq!(settings.get_set_language(), language);
+        assert_eq!(settings.get_tab(), 0);
+        pad(PadAction::Confirm);
+        pad(PadAction::Up);
+        pad(PadAction::Up);
+    }
+}
+
+#[test]
+fn options_scroll_to_the_last_field_before_the_footer() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    ui.window().set_size(PhysicalSize::new(1280, 720));
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    ui.set_mode(AppMode::Options);
+    settle(&ui);
+    let sheet = ui.global::<SheetBridge>();
+    let pad = |action| apply_pad(&ui.as_weak(), &state, action);
+    pad(PadAction::Down);
+    pad(PadAction::Down);
+    pad(PadAction::Right);
+    let count = Rc::new(std::cell::Cell::new(0));
+    let calls = count.clone();
+    sheet.on_pick_game_exe(move || calls.set(calls.get() + 1));
+    pad(PadAction::Confirm);
+    assert_eq!(count.get(), 1);
+    pad(PadAction::Left);
+    for _ in 0..10 {
+        pad(PadAction::Down);
+        settle(&ui);
+    }
+    pad(PadAction::Confirm);
+    assert!(sheet.get_edit_hidden());
+    assert_eq!(ui.get_mode(), AppMode::Options);
+}
+
+#[test]
+fn pad_vertical_moves_stay_inside_an_open_dropdown() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    crate::settings::attach(&ui, &state);
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    let pad = |action| apply_pad(&ui.as_weak(), &state, action);
+    pad(PadAction::Settings);
+    let settings = ui.global::<SettingsBridge>();
+    settings.set_set_language(0);
+    settle(&ui);
+    pad(PadAction::Down);
+    pad(PadAction::Confirm);
+    settle(&ui);
+    pad(PadAction::Right);
+    assert_eq!(settings.get_set_language(), 0);
+    pad(PadAction::Down);
+    assert_eq!(settings.get_set_language(), 1);
+    pad(PadAction::Back);
+    assert_eq!(ui.get_mode(), AppMode::Settings);
+}
+
+#[test]
+fn reverse_tab_from_close_reaches_the_footer_without_an_invisible_stop() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    crate::art_panel::attach(&ui, &state);
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    ui.set_mode(AppMode::Options);
+    settle(&ui);
+    press(&ui, Key::Backtab);
+    assert!(!ui.get_window_focused());
+    apply_pad(&ui.as_weak(), &state, PadAction::Left);
+    apply_pad(&ui.as_weak(), &state, PadAction::Confirm);
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
+}
+
+#[test]
+fn the_add_tile_and_the_game_row_are_horizontal_neighbors() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    super::attach(&ui, &state);
+    state
+        .shared()
+        .library
+        .games
+        .push(row_game("blue", "Blue", false, ""));
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    publish(&ui, &state);
+    settle(&ui);
+    let pad = |action| apply_pad(&ui.as_weak(), &state, action);
+    press(&ui, Key::Tab);
+    assert!(!ui.get_window_focused());
+    pad(PadAction::Right);
+    assert!(
+        ui.get_window_focused(),
+        "Right from + must reach the current game"
+    );
+    assert_eq!(ui.get_selected(), 0);
+    pad(PadAction::Right);
+    assert_eq!(ui.get_selected(), 1);
+    press(&ui, Key::LeftArrow);
+    assert_eq!(ui.get_selected(), 0);
+    pad(PadAction::Left);
+    assert!(!ui.get_window_focused());
+    press(&ui, Key::RightArrow);
+    press(&ui, Key::RightArrow);
+    assert_eq!(ui.get_selected(), 1);
+    pad(PadAction::Left);
+    assert_eq!(ui.get_selected(), 0);
+}
+
+#[test]
+fn holding_a_row_key_repeats_until_release_or_the_last_game() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    super::attach(&ui, &state);
+    for title in ["Blue", "Crimson", "Dune", "Echo", "Frost"] {
+        state
+            .shared()
+            .library
+            .games
+            .push(row_game(title, title, false, ""));
+    }
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    publish(&ui, &state);
+    settle(&ui);
+    let down = |key: Key| {
+        ui.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: key.into() })
+    };
+    let up = |key: Key| {
+        ui.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: key.into() })
+    };
+    down(Key::RightArrow);
+    assert_eq!(ui.get_selected(), 1);
+    advance_ms(16);
+    advance_ms(220);
+    assert_eq!(ui.get_selected(), 1);
+    advance_ms(160);
+    assert_eq!(ui.get_selected(), 2);
+    ui.window().dispatch_event(WindowEvent::KeyPressRepeated {
+        text: Key::RightArrow.into(),
+    });
+    assert_eq!(ui.get_selected(), 2);
+    advance_ms(150);
+    assert_eq!(ui.get_selected(), 3);
+    up(Key::RightArrow);
+    advance_ms(500);
+    assert_eq!(ui.get_selected(), 3);
+    down(Key::LeftArrow);
+    for _ in 0..10 {
+        advance_ms(150);
+    }
+    up(Key::LeftArrow);
+    assert_eq!(ui.get_selected(), 0);
+    assert!(ui.get_window_focused());
+    press(&ui, Key::RightArrow);
+    advance_ms(600);
+    assert_eq!(ui.get_selected(), 1);
+}
+
+#[test]
+fn pad_hold_stops_on_release_focus_loss_and_panel_entry() {
+    use crate::gamepad::set_window_active;
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    super::attach(&ui, &state);
+    for title in ["Blue", "Crimson", "Dune", "Echo", "Frost"] {
+        state
+            .shared()
+            .library
+            .games
+            .push(row_game(title, title, false, ""));
+    }
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    set_window_active(true);
+    publish(&ui, &state);
+    settle(&ui);
+    let pad = |action| apply_pad(&ui.as_weak(), &state, action);
+    pad(PadAction::Right);
+    advance_ms(16);
+    advance_ms(360);
+    assert_eq!(ui.get_selected(), 2);
+    pad(PadAction::ReleaseRow);
+    advance_ms(500);
+    assert_eq!(ui.get_selected(), 2);
+    pad(PadAction::Right);
+    advance_ms(16);
+    set_window_active(false);
+    advance_ms(400);
+    set_window_active(true);
+    advance_ms(400);
+    assert_eq!(ui.get_selected(), 3);
+    pad(PadAction::Left);
+    advance_ms(16);
+    ui.set_mode(AppMode::Options);
+    settle(&ui);
+    ui.set_mode(AppMode::Shelf);
+    settle(&ui);
+    assert_eq!(ui.get_selected(), 2);
+}

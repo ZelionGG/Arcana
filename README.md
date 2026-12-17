@@ -57,8 +57,30 @@ Running Arcana also adds Arcana itself to the application menu.
 - When adding a game, Arcana selects artwork automatically. Expand **Artwork** to change the icon, background or logo. Esc or the controller’s Back action collapses the section and keeps your choices. You can add the game while artwork is loading.
 - Search artwork for the icon, the background, and the logo. Take a result from Steam, Xbox, or SteamGridDB, pick a local file, or leave the slot on automatic or none.
 - Save a SteamGridDB API key, and allow NSFW icons from that source.
-- Press Tab to move between focusable controls. A two-tone outline marks the focused button or checkbox. Press Enter or Space to activate it.
-- Use a controller to move along the row, play, open options, mark a favorite, go back, switch filter, and toggle fullscreen. Arcana ignores the controller while its window is in the background, and once a game is on screen.
+
+## Keyboard and controller
+
+| Action | Keyboard | Controller |
+| --- | --- | --- |
+| Move along the game row | Left / Right | D-pad or left stick |
+| Move between rows | Up / Down | Up / Down |
+| Move across a row or between Settings columns | Left / Right | Left / Right |
+| Activate the outlined button | Enter or Space | South (A) |
+| Go back one step | Esc | East (B) |
+| Open game options or toggle artwork while adding a game | O on the game row, Enter on the Artwork header | West (X) |
+| Toggle favorite | F | North (Y) |
+| Switch library filter | Q / E | LB / RB |
+| Open Settings | Ctrl+, | Select |
+| Switch Settings tab | Ctrl+Tab / Ctrl+Shift+Tab | RB / LB |
+| Toggle fullscreen from the library | F11 | Start |
+
+Press Right from **+** to focus the selected game. Tap Left or Right to move one game, or hold the arrow key, D-pad or left stick to keep scrolling. Scrolling stops at the first or last game. Press Left again on the first game to return to **+**.
+
+A two-tone outline marks the focused button. On a controller, press Down from the game row to reach the controls and East to return. In a panel, the focus stays put at the edge of a row. Open a dropdown before using Up and Down to change its value.
+
+Tab and Shift+Tab still move through controls in order. Left and Right move the text cursor. Up and Down also move the cursor in multiline fields. Use a keyboard to type. System file and folder pickers follow your desktop’s controls and may require a keyboard or mouse.
+
+Arcana ignores controller input while its window is in the background or a game is on screen.
 
 ## Build it yourself
 

@@ -638,6 +638,12 @@ pub(crate) fn refresh_card_running(ui: &MainWindow, state: &AppState, game_id: &
 }
 
 pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
+    let weak = ui.as_weak();
+    ui.on_pad_active(crate::gamepad::pad_active);
+    ui.on_step_focus(move |dx, dy| {
+        weak.upgrade()
+            .is_some_and(|ui| crate::navigation::keyboard_step(&ui, dx, dy))
+    });
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_select(move |index| {

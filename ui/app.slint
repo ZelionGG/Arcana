@@ -64,7 +64,7 @@ export component MainWindow inherits Window {
     in-out property <color> play-bg: #efe9de;
     in-out property <color> play-hover-bg: #f7f4ee;
     in-out property <color> play-fg: #19191b;
-    out property <bool> window-focused: keys.has-focus;
+    out property <bool> window-focused: keys.has-focus || shelf-layer.row-focused;
     in-out property <string> current-session: "—";
     in-out property <string> current-total: "0 s";
     in-out property <string> current-last-played: "—";
@@ -100,6 +100,8 @@ export component MainWindow inherits Window {
 
     callback request-options();
     callback request-add();
+    callback step-focus(int, int) -> bool;
+    out property <bool> search-focused: search-field.has-focus;
     callback request-settings();
     callback request-visuals();
     callback close-panel();
@@ -341,6 +343,55 @@ export component MainWindow inherits Window {
         return accept;
     }
 
+    callback pad-active() -> bool;
+    property <int> held-direction;
+    property <bool> held-by-pad;
+    property <duration> held-since;
+    property <duration> repeat-interval: 350ms;
+    property <bool> row-active: root.mode == AppMode.shelf && root.window-focused
+        && !OnboardingBridge.open && !HiddenPinBridge.open && root.cards.length > 0;
+    changed row-active => {
+        if !root.row-active { root.held-direction = 0; }
+    }
+
+    public function release-pad() {
+        if root.held-by-pad { root.held-direction = 0; }
+    }
+
+    row-repeat := Timer {
+        running: root.held-direction != 0 && root.row-active;
+        interval: root.repeat-interval;
+        triggered => {
+            let next = root.selected + root.held-direction;
+            let elapsed = animation-tick() - root.held-since;
+            if !root.row-active || root.held-direction == 0 || next < 0 || next >= root.cards.length
+                    || (root.held-by-pad && !root.pad-active()) {
+                root.held-direction = 0;
+            } else if elapsed < 350ms {
+                // A tick from the previous direction can still be queued on reversal.
+                root.repeat-interval = 350ms - elapsed;
+            } else {
+                root.repeat-interval = 130ms;
+                root.select(next);
+            }
+        }
+    }
+
+    public function step-game(dir: int, pad: bool) {
+        root.held-direction = 0;
+        if root.cards.length == 0 { return; }
+        if dir < 0 && root.selected == 0 && root.clamped-scroll == 0px {
+            shelf-layer.focus-add();
+            return;
+        }
+        root.select(root.selected + dir);
+        root.held-by-pad = pad;
+        root.held-direction = dir;
+        root.held-since = animation-tick();
+        root.repeat-interval = 350ms;
+        row-repeat.restart();
+    }
+
     function step-rail(dir: int) {
         if (root.mode != AppMode.shelf || root.cards.length <= 1) {
             return;
@@ -420,7 +471,7 @@ export component MainWindow inherits Window {
         }
         if (root.mode == AppMode.shelf || root.mode == AppMode.launching) {
             root.art-from-options = false;
-            keys.focus();
+            if !shelf-layer.add-focused { keys.focus(); }
         }
         if (root.mode != AppMode.shots) {
             root.stop-preview();
@@ -472,15 +523,24 @@ export component MainWindow inherits Window {
     changed hidden-pin-restore-keys => {
         if (root.hidden-pin-restore-keys) {
             root.hidden-pin-restore-keys = false;
-            keys.focus();
+            if root.mode == AppMode.shelf { keys.focus(); }
         }
     }
 
     keys := FocusScope {
+        focus-on-tab-navigation: root.mode == AppMode.shelf;
         x: 0px;
         y: 0px;
         width: 100%;
         height: 100%;
+
+        capture-key-released(event) => {
+            if !root.held-by-pad && ((event.text == Key.LeftArrow && root.held-direction == -1)
+                    || (event.text == Key.RightArrow && root.held-direction == 1)) {
+                root.held-direction = 0;
+            }
+            reject
+        }
 
         capture-key-pressed(event) => {
             if root.archive-phase == ArchivePhase.backup || root.archive-phase == ArchivePhase.restore {
@@ -500,6 +560,13 @@ export component MainWindow inherits Window {
                 }
             } else if HiddenPinBridge.open {
                 HiddenPinBridge.handle-key(event.text)
+            } else if root.archive-phase == ArchivePhase.idle && (root.mode != AppMode.shelf || !root.window-focused)
+                    && !event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt
+                    && (event.text == Key.LeftArrow || event.text == Key.UpArrow || event.text == Key.RightArrow || event.text == Key.DownArrow) {
+                if root.step-focus(event.text == Key.LeftArrow ? -1 : event.text == Key.RightArrow ? 1 : 0,
+                        event.text == Key.UpArrow ? -1 : event.text == Key.DownArrow ? 1 : 0) {
+                    accept
+                } else { reject }
             } else if event.text == Key.Escape && root.mode == AppMode.launching {
                 LaunchBridge.cancel-launch();
                 accept
@@ -509,17 +576,26 @@ export component MainWindow inherits Window {
             } else if root.mode == AppMode.settings && !SettingsBridge.proton-open && root.archive-phase == ArchivePhase.idle && event.modifiers.control && (event.text == Key.Tab || event.text == Key.Backtab) {
                 SettingsBridge.tab = mod(SettingsBridge.tab + (event.modifiers.shift || event.text == Key.Backtab ? 2 : 1), 3);
                 accept
+            } else if event.text == Key.Escape && root.mode == AppMode.options && SheetBridge.delete-ask {
+                SheetBridge.delete-ask = false;
+                accept
+            } else if event.text == Key.Escape && root.mode == AppMode.visuals && root.art-from-options {
+                ArtBridge.back-to-options();
+                accept
             } else if event.text == Key.Escape && root.mode == AppMode.add && SheetBridge.add-art-open {
                 SheetBridge.add-art-open = false;
                 accept
             } else if event.text == Key.Escape && root.mode != AppMode.shelf {
                 root.close-panel();
                 accept
+            } else if event.text == Key.Escape && root.mode == AppMode.shelf && root.confirm-stop {
+                root.cancel-confirm-stop();
+                accept
             } else if event.text == Key.Escape && root.search-open {
                 root.close-search();
                 accept
-            } else if event.text == Key.Escape && root.mode == AppMode.shelf && root.confirm-stop {
-                root.cancel-confirm-stop();
+            } else if event.text == Key.Escape && root.mode == AppMode.shelf {
+                keys.focus();
                 accept
             } else {
                 reject
@@ -559,10 +635,10 @@ export component MainWindow inherits Window {
             } else if root.cards.length == 0 {
                 reject
             } else if event.text == Key.LeftArrow {
-                root.select(root.selected - 1);
+                if !event.repeat { root.step-game(-1, false); }
                 accept
             } else if event.text == Key.RightArrow {
-                root.select(root.selected + 1);
+                if !event.repeat { root.step-game(1, false); }
                 accept
             } else if event.text == "o" || event.text == "O" {
                 root.request-options();
@@ -643,7 +719,7 @@ export component MainWindow inherits Window {
         ink: root.ink;
         secondary: root.secondary;
         request-add => { root.request-add(); }
-        select(i) => { root.select(i); }
+        select(i) => { keys.focus(); root.select(i); }
         step-rail(d) => { root.step-rail(d); }
         row-scrolled(e) => { return root.handle-row-scroll(e); }
     }
@@ -690,6 +766,7 @@ export component MainWindow inherits Window {
         height: 32px;
         visible: root.show-library-ui && !root.library-empty && root.search-open;
         opacity: root.ui-alpha;
+        enabled: root.mode == AppMode.shelf;
         placeholder-text: @tr("Find");
         text <=> root.search-text;
         edited(text) => { root.search-edited(text); }

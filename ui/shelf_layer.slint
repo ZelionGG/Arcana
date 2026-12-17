@@ -1,3 +1,4 @@
+import { ButtonFocus } from "chrome.slint";
 import { PrimaryStageButton } from "stage_controls.slint";
 import { CardFace, RailArrow, SlideTile } from "shelf_rail.slint";
 import { AppMode, GameCard, ShelfTile } from "types.slint";
@@ -62,6 +63,12 @@ export component ShelfLayer inherits Rectangle {
     in property <string> empty-action;
     callback activate-empty();
     callback request-add();
+    out property <bool> row-focused: game-keys.has-focus;
+    out property <bool> add-focused: add-keys.has-focus;
+
+    public function focus-add() {
+        add-keys.focus();
+    }
     callback select(int);
     callback step-rail(int);
     callback row-scrolled(PointerScrollEvent) -> EventResult;
@@ -109,6 +116,11 @@ export component ShelfLayer inherits Rectangle {
         add-touch := TouchArea {
             enabled: root.mode == AppMode.shelf;
             clicked => { root.request-add(); }
+        }
+        add-keys := ButtonFocus {
+            enabled: root.mode == AppMode.shelf;
+            border-radius: 14px;
+            activate => { root.request-add(); }
         }
     }
 
@@ -160,6 +172,20 @@ export component ShelfLayer inherits Rectangle {
         scroll-event(event) => { return root.row-scrolled(event); }
     }
 
+    // Keep the focus target stable while the active card animates or is replaced.
+    Rectangle {
+        x: root.focus-x;
+        y: root.tile-top + root.top-drift;
+        width: root.sel-outer;
+        height: root.sel-outer;
+        game-keys := FocusScope {
+            x: 0px;
+            width: 0px;
+            focus-on-click: false;
+            enabled: root.mode == AppMode.shelf && root.cards.length > 0 && !root.draft-stage;
+        }
+    }
+
     if root.draft-stage || root.cards.length > 0 || root.hero-live > 0.02: active-card := Rectangle {
         property <GameCard> item: root.draft-stage
             ? root.draft-card
@@ -208,6 +234,7 @@ export component ShelfLayer inherits Rectangle {
         }
         TouchArea {
             clicked => {
+                if game-keys.enabled { game-keys.focus(); }
                 root.scroll-target = 0px;
             }
             scroll-event(event) => { return root.row-scrolled(event); }

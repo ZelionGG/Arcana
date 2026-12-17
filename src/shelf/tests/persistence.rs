@@ -392,6 +392,58 @@ fn reverse_exits_preserve_launch_order_and_steam_total() {
 }
 
 #[test]
+fn empty_shelf_confirm_respects_search_filters_and_hidden_games() {
+    use crate::gamepad::{apply_pad, PadAction};
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    super::attach(&ui, &state);
+    ui.window().set_size(PhysicalSize::new(1280, 720));
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    ui.on_play(|| panic!("must not launch a filtered game"));
+    let adds = Rc::new(std::cell::Cell::new(0));
+    let seen = adds.clone();
+    ui.on_request_add(move || seen.set(seen.get() + 1));
+    let confirm = || apply_pad(&ui.as_weak(), &state, PadAction::Confirm);
+    state.shared().library.games[0].favorite = false;
+    publish(&ui, &state);
+    ui.invoke_pick_filter(1);
+    assert!(card_ids(&ui).is_empty());
+    confirm();
+    assert_eq!(card_ids(&ui), ["amber"]);
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: "s".into() });
+    ui.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: "s".into() });
+    advance_ms(16);
+    assert!(ui.get_search_open());
+    assert!(!ui.get_window_focused());
+    ui.invoke_search_edited("missing".into());
+    assert!(card_ids(&ui).is_empty());
+    confirm();
+    assert!(!ui.get_search_active());
+    assert!(!ui.get_search_open());
+    advance_ms(16);
+    assert_eq!(card_ids(&ui), ["amber"]);
+    state.shared().library.games[0].hidden = true;
+    publish(&ui, &state);
+    assert!(card_ids(&ui).is_empty());
+    assert!(ui.get_current_title().is_empty());
+    confirm();
+    assert_eq!(adds.get(), 1);
+    assert!(card_ids(&ui).is_empty());
+    assert!(ui.get_current_title().is_empty());
+    state.shared().library.games.clear();
+    publish(&ui, &state);
+    confirm();
+    assert_eq!(adds.get(), 2);
+    apply_pad(&ui.as_weak(), &state, PadAction::FilterNext);
+    assert_eq!(ui.get_filter_index(), 0);
+}
+
+#[test]
 fn removing_last_hidden_game_relocks_hidden_view() {
     if !isolated() {
         return;
@@ -448,6 +500,49 @@ fn skipping_setup_with_no_games_opens_add_on_return() {
     ui.window()
         .dispatch_event(WindowEvent::KeyReleased { text });
     assert_eq!(ui.get_mode(), AppMode::Add);
+}
+
+#[test]
+fn add_artwork_returns_to_the_draft_without_saving() {
+    use crate::gamepad::{apply_pad, PadAction};
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    crate::art_panel::attach(&ui, &state);
+    crate::add_game::attach(&ui, &state);
+    ui.window().set_size(PhysicalSize::new(1280, 720));
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    ui.invoke_request_add();
+    let sheet = ui.global::<SheetBridge>();
+    let art = ui.global::<ArtBridge>();
+    sheet.set_new_title("Blue".into());
+    sheet.set_new_path("/games/blue.exe".into());
+    advance_ms(800);
+    apply_pad(&ui.as_weak(), &state, PadAction::Options);
+    advance_ms(300);
+    assert!(sheet.get_add_art_open());
+    art.invoke_pick_mode(crate::ArtChoiceMode::None);
+    art.invoke_pick_tab(crate::ArtTab::Logo);
+    assert!(art.get_customized());
+    art.invoke_pick_tab(crate::ArtTab::Tile);
+    art.set_loading(true);
+    apply_pad(&ui.as_weak(), &state, PadAction::Back);
+    advance_ms(300);
+    assert_eq!(ui.get_mode(), AppMode::Add);
+    assert!(!sheet.get_add_art_open());
+    assert_eq!(sheet.get_new_title(), "Blue");
+    assert_eq!(sheet.get_new_path(), "/games/blue.exe");
+    assert_eq!(art.get_choice_mode(), crate::ArtChoiceMode::None);
+    assert!(art.get_loading());
+    assert_eq!(
+        import::load_library(&paths::library_path())
+            .unwrap()
+            .games
+            .len(),
+        1
+    );
 }
 
 #[test]
@@ -541,6 +636,151 @@ fn close_add_during_artwork_search_cancels_on_first_click() {
         assert!(!art.get_loading(), "search restarted after Close");
         assert_eq!(state.shared().library.games.len(), 1);
     }
+}
+
+#[test]
+fn locate_missing_game_cancel_and_retry_without_launching() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    crate::art_panel::attach(&ui, &state);
+    crate::play::attach(&ui, &state);
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    let path = paths::library_path();
+    let exe = paths::home_dir().join("found.exe");
+    fs::write(&exe, []).unwrap();
+    {
+        let mut app = state.shared();
+        app.library.games[0].path = "/missing/amber.exe".into();
+        app.library.games[0].prefix = paths::home_dir().display().to_string();
+        app.save_library().unwrap();
+    }
+    publish(&ui, &state);
+    assert!(ui.get_current_locked());
+    let sheet = ui.global::<SheetBridge>();
+    let text: SharedString = slint::platform::Key::Return.into();
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    ui.window()
+        .dispatch_event(WindowEvent::KeyReleased { text });
+    assert_eq!(ui.get_mode(), AppMode::Options);
+    assert!(sheet.get_edit_path_missing());
+    advance_ms(16);
+    advance_ms(800);
+    ui.window().take_snapshot().unwrap();
+    sheet.set_edit_path(exe.to_str().unwrap().into());
+    crate::gamepad::apply_pad(&ui.as_weak(), &state, crate::gamepad::PadAction::Back);
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
+    advance_ms(16);
+    advance_ms(800);
+    assert_eq!(
+        import::load_library(&path).unwrap().games[0].path,
+        "/missing/amber.exe"
+    );
+    crate::gamepad::apply_pad(&ui.as_weak(), &state, crate::gamepad::PadAction::Confirm);
+    assert_eq!(ui.get_mode(), AppMode::Options);
+    assert_eq!(sheet.get_edit_path(), "/missing/amber.exe");
+    sheet.set_edit_path(exe.to_str().unwrap().into());
+    let obstacle = path.with_extension("json.tmp");
+    fs::create_dir(&obstacle).unwrap();
+    sheet.invoke_save_options();
+    assert_eq!(ui.get_notice(), crate::NoticeKind::Save);
+    assert_eq!(ui.get_mode(), AppMode::Options);
+    assert_eq!(
+        import::load_library(&path).unwrap().games[0].path,
+        "/missing/amber.exe"
+    );
+    assert_eq!(sheet.get_edit_path(), exe.to_str().unwrap());
+    fs::remove_dir(obstacle).unwrap();
+    sheet.invoke_save_options();
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
+    assert!(!ui.get_current_locked());
+    assert_eq!(
+        import::load_library(&path).unwrap().games[0].path,
+        exe.to_str().unwrap()
+    );
+    assert!(state.shared().launching.is_none());
+}
+
+#[test]
+fn locate_missing_game_native_first_click_and_live_stop() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    crate::play::attach(&ui, &state);
+    let window = ui.window();
+    window.set_size(PhysicalSize::new(1360, 800));
+    window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+    let exe = paths::home_dir().join("amber");
+    fs::copy("/bin/true", &exe).unwrap();
+    {
+        let mut app = state.shared();
+        let game = &mut app.library.games[0];
+        game.kind = arcana::model::GameKind::Native;
+        game.path = "/missing/amber".into();
+        game.runtime = "disable-runtime".into();
+        app.save_library().unwrap();
+    }
+    publish(&ui, &state);
+    advance_ms(16);
+    advance_ms(800);
+    window.take_snapshot().unwrap();
+    let position = LogicalPosition::new(93., 649.);
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position,
+        button: PointerEventButton::Left,
+    });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position,
+        button: PointerEventButton::Left,
+    });
+    assert_eq!(ui.get_mode(), AppMode::Options);
+    advance_ms(16);
+    advance_ms(800);
+    window.take_snapshot().unwrap();
+    let sheet = ui.global::<SheetBridge>();
+    let browsed = Rc::new(std::cell::Cell::new(0));
+    let count = browsed.clone();
+    sheet.on_pick_game_exe(move || count.set(count.get() + 1));
+    let text: SharedString = slint::platform::Key::Return.into();
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
+    assert_eq!(browsed.get(), 1);
+    let confirm =
+        || crate::gamepad::apply_pad(&ui.as_weak(), &state, crate::gamepad::PadAction::Confirm);
+    confirm();
+    assert_eq!(browsed.get(), 2);
+    sheet.set_edit_path(exe.to_str().unwrap().into());
+    sheet.invoke_refresh_exe_warning();
+    confirm();
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
+    let library = import::load_library(&paths::library_path()).unwrap();
+    let game = &library.games[0];
+    assert_eq!(game.path, exe.to_str().unwrap());
+    assert_eq!(game.runtime, "disable-runtime");
+    assert!(game.prefix.is_empty());
+    assert!(!ui.get_current_locked());
+    fs::remove_file(exe).unwrap();
+    state.shared().live.insert(
+        "amber".into(),
+        LiveSession {
+            started: Instant::now(),
+            launched_at: now_unix(),
+            pgid: None,
+            pre_pgid: None,
+            prev_last_played: String::new(),
+            cancelled: false,
+        },
+    );
+    publish(&ui, &state);
+    assert!(ui.get_current_locked() && ui.get_current_running());
+    ui.invoke_activate_shelf();
+    assert!(ui.get_confirm_stop());
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
 }
 
 #[test]

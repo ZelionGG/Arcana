@@ -1,4 +1,4 @@
-import { Keycap } from "chrome.slint";
+import { ButtonFocus, Keycap } from "chrome.slint";
 import { FilterChip, FilterChevron } from "shelf_rail.slint";
 import { AppMode } from "types.slint";
 
@@ -325,6 +325,11 @@ export component TopBarChrome inherits Rectangle {
             mouse-cursor: pointer;
             clicked => { root.request-settings(); }
         }
+        ButtonFocus {
+            enabled: root.mode == AppMode.shelf;
+            border-radius: 14px;
+            activate => { root.request-settings(); }
+        }
     }
 
     search-btn := Rectangle {
@@ -353,6 +358,11 @@ export component TopBarChrome inherits Rectangle {
             enabled: root.mode == AppMode.shelf;
             mouse-cursor: pointer;
             clicked => { root.toggle-search(); }
+        }
+        ButtonFocus {
+            enabled: root.mode == AppMode.shelf;
+            border-radius: 14px;
+            activate => { root.toggle-search(); }
         }
     }
 

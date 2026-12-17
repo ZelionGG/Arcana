@@ -503,15 +503,7 @@ export component ComboBox inherits Rectangle {
         width: 0px;
 
         key-pressed(event) => {
-            if event.text == Key.UpArrow {
-                root.pick(root.current-index - 1);
-                return accept;
-            }
-            if event.text == Key.DownArrow {
-                root.pick(root.current-index + 1);
-                return accept;
-            }
-            if event.text == Key.Return {
+            if event.text == Key.Return || event.text == Key.Space {
                 menu.show();
                 return accept;
             }
@@ -532,11 +524,11 @@ export component ComboBox inherits Rectangle {
             height: 100%;
 
             key-pressed(event) => {
-                if event.text == Key.UpArrow {
+                if event.text == Key.UpArrow || event.text == Key.Backtab {
                     root.pick(root.current-index - 1);
                     return accept;
                 }
-                if event.text == Key.DownArrow {
+                if event.text == Key.DownArrow || event.text == Key.Tab {
                     root.pick(root.current-index + 1);
                     return accept;
                 }

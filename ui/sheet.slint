@@ -203,7 +203,12 @@ export component SheetScreen inherits Rectangle {
                         horizontal-stretch: 1;
                         overflow: elide;
                     }
-                    SheetClose { clicked => { root.close-panel(); } }
+                    SheetClose {
+                        property <bool> active: root.mode == AppMode.add || root.mode == AppMode.visuals;
+                        init => { if self.active { self.focus(); } }
+                        changed active => { if self.active { self.focus(); } }
+                        clicked => { root.close-panel(); }
+                    }
                 }
                 if root.panel-is-add: AddBody {
                     ink: root.ink;

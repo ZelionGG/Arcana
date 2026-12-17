@@ -32,6 +32,7 @@ mod file_launch;
 mod gamepad;
 mod hidden_lock;
 mod install_client;
+mod navigation;
 mod onboarding;
 mod panels;
 mod play;

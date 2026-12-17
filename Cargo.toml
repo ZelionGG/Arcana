@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 crc32fast = "1"
+i-slint-core = { version = "=1.19.0", default-features = false }
 image = { version = "0.25", default-features = false, features = ["ico", "jpeg", "png", "webp"] }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
