@@ -212,7 +212,7 @@ fn apply_mode_pad(ui: &MainWindow, state: &AppState, action: PadAction) {
             AppMode::Settings => ui.global::<SettingsBridge>().invoke_save_settings(),
             AppMode::Visuals => ui.global::<ArtBridge>().invoke_save(),
             AppMode::Launching => {}
-            AppMode::Shelf => ui.invoke_play(),
+            AppMode::Shelf => ui.invoke_activate_shelf(),
         },
         PadAction::Options => {
             if ui.get_mode() == AppMode::Shelf {
@@ -225,7 +225,7 @@ fn apply_mode_pad(ui: &MainWindow, state: &AppState, action: PadAction) {
     }
 }
 
-fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: PadAction) {
+pub(crate) fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: PadAction) {
     let Some(ui) = ui.upgrade() else {
         return;
     };

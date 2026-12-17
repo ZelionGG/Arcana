@@ -68,6 +68,7 @@ export component HeartButton inherits Rectangle {
 export component PrimaryStageButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
+    in property <bool> show-play-icon: true;
     in property <bool> running: false;
     in property <bool> confirming: false;
     in property <color> bg: Palette.cream;
@@ -107,7 +108,7 @@ export component PrimaryStageButton inherits Rectangle {
         padding-right: 22px;
         spacing: 8px;
         alignment: center;
-        Path {
+        if root.show-play-icon: Path {
             y: (parent.height - self.height) / 2;
             width: 14px;
             height: 14px;

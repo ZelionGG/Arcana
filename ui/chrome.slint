@@ -522,6 +522,7 @@ export component SteamSelect inherits Rectangle {
     }
 
     field-keys := FocusScope {
+        enabled: !root.library-empty;
         x: 0px;
         width: 0px;
 

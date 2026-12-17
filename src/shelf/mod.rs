@@ -19,7 +19,10 @@ use crate::stage_cache::detail_lru_contains;
 use crate::{AppMode, GameCard, HiddenPinBridge, MainWindow, ShelfTile, StoreBadge};
 
 pub(crate) fn shift_filter(ui: &MainWindow, state: &AppState, delta: i32) {
-    if ui.get_mode() != AppMode::Shelf || ui.global::<HiddenPinBridge>().get_open() {
+    if ui.get_library_empty()
+        || ui.get_mode() != AppMode::Shelf
+        || ui.global::<HiddenPinBridge>().get_open()
+    {
         return;
     }
     let count = arcana::model::FIXED_FILTER_COUNT + state.ui().categories.len() as i32;

@@ -349,7 +349,7 @@ export component StageDetails inherits Rectangle {
         y: parent.height - 32px + root.bottom-drift;
         width: parent.width - 64px;
         height: 20px;
-        visible: root.show-library-ui;
+        visible: root.show-library-ui && !root.draft-stage;
         opacity: root.ui-alpha;
         spacing: 8px;
         alignment: start;

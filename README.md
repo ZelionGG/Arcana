@@ -14,7 +14,7 @@ You need a Linux desktop, Steam, and `umu-run` on your PATH. Proton builds that 
 
 ## Using it
 
-Add a Windows executable to start the row, then press Play.
+After setup, choose **Add a game**, press Enter or use the bottom face button on your controller to start an empty library. The row, search and filters appear after you add your first game.
 
 Arcana opens one window per library. Opening Arcana again brings that window back, including from the system tray. Game shortcuts still work independently and their playtime is added when the game closes.
 
@@ -31,8 +31,8 @@ Running Arcana also adds Arcana itself to the application menu.
 ## Features
 
 - Filter the row by All, Favorites, Recently played, Hidden, Uncategorized, or a category you gave a game. Recently played lists games launched less than 30 days ago, newest launch first.
-- Optionally lock the Hidden view with a four-digit PIN. Turn it on or change the PIN from Settings. The Hidden chip stays visible. The PIN hides that row. Your library stays unencrypted. The first wrong try starts a five-minute window. A third wrong try during that window pauses the pad until the window ends, even if you restart Arcana. If you forget the PIN, remove `hidden_pin` from `~/.local/share/arcana/settings.json`.
-- Search the row by title with the magnifying glass, or with S. Hidden games stay out of the results.
+- Optionally lock the Hidden view with a four-digit PIN. Turn it on or change the PIN from Settings. The Hidden chip stays visible whenever the library contains games. The PIN hides that row. Your library stays unencrypted. The first wrong try starts a five-minute window. A third wrong try during that window pauses the pad until the window ends, even if you restart Arcana. If you forget the PIN, remove `hidden_pin` from `~/.local/share/arcana/settings.json`.
+- Search the row by title with the magnifying glass, or with S. Hidden games stay out of the results. If nothing matches, choose **Clear search** to return to the previous filter. From an empty filter, choose **View all games** to return to All.
 - Mark a game as a favorite with the heart next to Options. A hidden favorite stays out of Favorites until you show the game again.
 - Game tiles show corner badges for status and provenance: a red heart for favorites, a pulsing green dot while a game is running, a warning mark when its executable is missing, and a Steam or Epic Games logo in the bottom-right corner for games from those stores. The Steam and Epic Games logos can be hidden from Settings. The heart, the running dot, and the warning mark stay.
 - Play a game. Stop it, and confirm before it actually stops. Cancel a launch while the launch screen is up. If that process exits while the launch screen is still up, Arcana says it could not start the game. Arcana saves stdout and stderr for native and umu launches in `~/.local/share/arcana/logs`. Click the message to open that log. Steam and Epic launches have no Arcana log.

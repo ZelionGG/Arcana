@@ -136,6 +136,7 @@ fn filter_bar_overflow_scrolls_drags_and_reveals_active_chip() {
     let sw = TEST_WIN.with(|slot| slot.borrow().clone().expect("software window"));
 
     ui.window().set_size(PhysicalSize::new(1360, 800));
+    ui.set_library_empty(false);
     ui.set_cards(ModelRc::new(VecModel::from(
         (0..6).map(sample_card).collect::<Vec<_>>(),
     )));
@@ -597,6 +598,7 @@ fn focus_chrome_uses_cream_instead_of_the_accent() {
             && px.r as i16 - px.b as i16 > 8
     };
 
+    ui.set_library_empty(false);
     ui.set_search_open(true);
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);

@@ -107,6 +107,29 @@ export component MainWindow inherits Window {
     callback request-visuals();
     callback close-panel();
     callback play();
+    property <float> navigation-alpha: root.library-empty ? 0 : 1;
+    animate navigation-alpha {
+        duration: 220ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+        enabled: root.row-seen && !root.library-empty;
+    }
+    property <bool> empty-search: !root.library-empty && root.search-active;
+    property <bool> empty-filter: !root.library-empty && !root.search-active && root.filter-index != 0;
+    property <string> empty-action: root.empty-search ? @tr("Clear search")
+        : root.empty-filter ? @tr("View all games") : @tr("Add a game");
+
+    public function activate-shelf() {
+        if (root.mode != AppMode.shelf || root.draft-stage) { return; }
+        if (root.cards.length > 0) {
+            root.play();
+        } else if (root.empty-search) {
+            root.close-search();
+        } else if (root.empty-filter) {
+            root.pick-filter(0);
+        } else {
+            root.request-add();
+        }
+    }
     callback open-notice-log(string);
     callback cancel-confirm-stop();
     callback select(int);
@@ -498,20 +521,31 @@ export component MainWindow inherits Window {
                 reject
             } else if search-field.has-focus {
                 reject
+            } else if event.modifiers.control && event.text == "," {
+                root.request-settings();
+                accept
+            } else if root.library-empty && event.text != Key.Return {
+                reject
+            } else if event.text == "q" || event.text == "Q" {
+                root.step-filter(-1);
+                accept
+            } else if event.text == "e" || event.text == "E" {
+                root.step-filter(1);
+                accept
+            } else if event.text == "s" || event.text == "S" {
+                root.search-open = true;
+                search-field.focus();
+                accept
+            } else if event.text == Key.Return {
+                root.activate-shelf();
+                accept
+            } else if root.cards.length == 0 {
+                reject
             } else if event.text == Key.LeftArrow {
-                if (root.selected <= 0) {
-                    root.scroll-target = 0px;
-                }
                 root.select(root.selected - 1);
                 accept
             } else if event.text == Key.RightArrow {
-                if (root.selected >= root.cards.length - 1) {
-                    root.scroll-target = 0px;
-                }
                 root.select(root.selected + 1);
-                accept
-            } else if event.text == Key.Return {
-                root.play();
                 accept
             } else if event.text == "o" || event.text == "O" {
                 root.request-options();
@@ -522,16 +556,6 @@ export component MainWindow inherits Window {
             } else if event.text == "v" || event.text == "V" {
                 root.art-from-options = false;
                 root.request-visuals();
-                accept
-            } else if event.text == "q" || event.text == "Q" {
-                root.step-filter(-1);
-                accept
-            } else if event.text == "e" || event.text == "E" {
-                root.step-filter(1);
-                accept
-            } else if event.text == "s" || event.text == "S" {
-                root.search-open = true;
-                search-field.focus();
                 accept
             } else {
                 reject
@@ -565,8 +589,12 @@ export component MainWindow inherits Window {
         draft-stage: root.draft-stage;
         draft-card: root.draft-card;
         current-title: root.current-title;
-        search-active: root.search-active;
+        search-active: root.empty-search;
+        search-text: root.search-text;
+        empty-action: root.empty-action;
+        activate-empty => { root.activate-shelf(); }
         library-empty: root.library-empty;
+        navigation-alpha: root.navigation-alpha;
         filter-index: root.filter-index;
         show-library-ui: root.show-library-ui;
         ui-alpha: root.ui-alpha;
@@ -608,8 +636,8 @@ export component MainWindow inherits Window {
         y: 16px + root.top-drift;
         width: max(0px, parent.width - root.side-slot - root.side-slot);
         height: 28px;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
+        visible: root.show-library-ui && !root.library-empty;
+        opacity: root.ui-alpha * root.navigation-alpha;
         mode: root.mode;
         filter-index: root.filter-index;
         extra-filters: root.extra-filters;
@@ -619,6 +647,8 @@ export component MainWindow inherits Window {
     }
 
     TopBarChrome {
+        library-empty: root.library-empty;
+        navigation-alpha: root.navigation-alpha;
         mode: root.mode;
         show-library-ui: root.show-library-ui;
         ui-alpha: root.ui-alpha;
@@ -641,12 +671,12 @@ export component MainWindow inherits Window {
         y: 14px + root.top-drift;
         width: root.search-field-width;
         height: 32px;
-        visible: root.show-library-ui && root.search-open;
+        visible: root.show-library-ui && !root.library-empty && root.search-open;
         opacity: root.ui-alpha;
         placeholder-text: @tr("Find");
         text <=> root.search-text;
         edited(text) => { root.search-edited(text); }
-        accepted => { root.play(); }
+        accepted => { root.activate-shelf(); }
     }
 
     stage-details := StageDetails {

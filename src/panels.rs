@@ -334,7 +334,11 @@ fn confirm_remove(ui: &slint::Weak<MainWindow>, state: &AppState, drop_prefix: b
     );
     window.global::<SheetBridge>().set_delete_ask(false);
     window.set_mode(AppMode::Shelf);
-    publish(&window, state);
+    if state.shared().library.games.is_empty() {
+        crate::shelf::request_filter(&window, state, 0);
+    } else {
+        publish(&window, state);
+    }
     let notice = if cleared {
         NoticeKind::None
     } else {

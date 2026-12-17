@@ -19,8 +19,8 @@ msgstr "Add a game"
 msgid "No games yet"
 msgstr "No games yet"
 
-msgid "Add a Windows executable to start the row"
-msgstr "Add a Windows executable to start the row"
+msgid "Add a game to start your collection."
+msgstr "Add a game to start your collection."
 
 msgid "Session"
 msgstr "Session"
@@ -205,8 +205,8 @@ msgstr "Favorites"
 msgid "No favorites yet"
 msgstr "No favorites yet"
 
-msgid "Mark a game with the heart"
-msgstr "Mark a game with the heart"
+msgid "Add a game to your favorites to see it here."
+msgstr "Add a game to your favorites to see it here."
 
 msgid "Favorite"
 msgstr "Favorite"
@@ -220,8 +220,8 @@ msgstr "Nothing played in the last 30 days"
 msgid "Launch a game to see it here"
 msgstr "Launch a game to see it here"
 
-msgid "No games match"
-msgstr "No games match"
+msgid "No results for “{}”"
+msgstr "No results for “{}”"
 
 msgid "Library search"
 msgstr "Search"
@@ -627,4 +627,13 @@ msgstr "Last played"
 
 msgid "Last selected"
 msgstr "Last selected"
+
+msgid "Clear search"
+msgstr "Clear search"
+
+msgid "View all games"
+msgstr "View all games"
+
+msgid "Try another title or clear your search."
+msgstr "Try another title or clear your search."
 

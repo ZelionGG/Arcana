@@ -1,3 +1,4 @@
+import { PrimaryStageButton } from "stage_controls.slint";
 import { CardFace, RailArrow, SlideTile } from "shelf_rail.slint";
 import { AppMode, GameCard, ShelfTile } from "types.slint";
 
@@ -16,7 +17,9 @@ export component ShelfLayer inherits Rectangle {
     in property <GameCard> draft-card;
     in property <string> current-title;
     in property <bool> search-active;
+    in property <string> search-text;
     in property <bool> library-empty;
+    in property <float> navigation-alpha;
     in property <int> filter-index;
     in property <bool> show-library-ui;
     in property <float> ui-alpha;
@@ -56,6 +59,8 @@ export component ShelfLayer inherits Rectangle {
         && root.hovered-index != root.selected
         && root.hovered-title != "";
 
+    in property <string> empty-action;
+    callback activate-empty();
     callback request-add();
     callback select(int);
     callback step-rail(int);
@@ -78,8 +83,8 @@ export component ShelfLayer inherits Rectangle {
         y: root.tile-top + root.top-drift;
         width: root.tile;
         height: root.tile;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
+        visible: root.show-library-ui && !root.library-empty;
+        opacity: root.ui-alpha * root.navigation-alpha;
         background: #00000000;
 
         Rectangle {
@@ -115,7 +120,7 @@ export component ShelfLayer inherits Rectangle {
         visible: root.show-library-ui;
         opacity: root.ui-alpha;
         Text {
-            text: root.search-active && !root.library-empty ? @tr("No games match")
+            text: root.search-active ? @tr("No results for “{}”", root.search-text)
                 : (!root.library-empty && root.filter-index == 2) ? @tr("Nothing played in the last 30 days")
                 : (!root.library-empty && root.filter-index == 1) ? @tr("No favorites yet")
                 : @tr("No games yet");
@@ -123,17 +128,27 @@ export component ShelfLayer inherits Rectangle {
             font-size: 32px;
             font-weight: 500;
             horizontal-alignment: center;
-            wrap: word-wrap;
+            overflow: elide;
         }
         Text {
-            visible: !(root.search-active && !root.library-empty);
-            text: root.search-active && !root.library-empty ? ""
+            visible: root.search-active || root.library-empty || root.filter-index <= 2;
+            text: root.search-active ? @tr("Try another title or clear your search.")
                 : (!root.library-empty && root.filter-index == 2) ? @tr("Launch a game to see it here")
-                : (!root.library-empty && root.filter-index == 1) ? @tr("Mark a game with the heart")
-                : @tr("Add a Windows executable to start the row");
+                : (!root.library-empty && root.filter-index == 1) ? @tr("Add a game to your favorites to see it here.")
+                : @tr("Add a game to start your collection.");
             color: root.secondary;
             font-size: 14px;
             horizontal-alignment: center;
+        }
+        HorizontalLayout {
+            alignment: center;
+            padding-top: 12px;
+            PrimaryStageButton {
+                label: (root.library-empty || (!root.search-active && root.filter-index == 0) ? "+  " : "") + root.empty-action;
+                show-play-icon: false;
+                enabled: root.mode == AppMode.shelf;
+                clicked => { root.activate-empty(); }
+            }
         }
     }
 

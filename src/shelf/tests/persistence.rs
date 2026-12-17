@@ -59,6 +59,9 @@ fn remove_retry() {
     }
     state.shared().save_library().unwrap();
     let sheet = ui.global::<SheetBridge>();
+    super::attach(&ui, &state);
+    ui.set_search_open(true);
+    ui.invoke_search_edited("Amber".into());
     sheet.invoke_request_remove();
     let obstacle = path.with_extension("json.tmp");
     fs::create_dir(&obstacle).unwrap();
@@ -73,6 +76,10 @@ fn remove_retry() {
     assert!(files.iter().all(|p| !p.exists()));
     assert_eq!(ui.get_notice(), crate::NoticeKind::None);
     assert!(import::load_library(&path).unwrap().games.is_empty());
+    assert!(ui.get_library_empty());
+    assert!(!ui.get_search_open());
+    assert!(!ui.get_search_active());
+    assert!(selected_id(&state.ui()).is_none());
 }
 
 #[test]
@@ -382,4 +389,63 @@ fn reverse_exits_preserve_launch_order_and_steam_total() {
     assert_eq!(recent(now + 1), ["blue"]);
     assert_eq!(library.games[1].playtime_seconds, 600);
     assert_eq!(library.games[1].last_session_seconds, 5);
+}
+
+#[test]
+fn removing_last_hidden_game_relocks_hidden_view() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    super::attach(&ui, &state);
+    {
+        let mut app = state.shared();
+        app.library.games[0].hidden = true;
+        app.settings.hidden_pin = "configured".into();
+        app.settings.hidden_relock = HiddenRelock::LeaveHidden;
+        app.save_library().unwrap();
+    }
+    state.ui_mut().hidden_unlocked = true;
+    ui.invoke_pick_filter(3);
+    assert_eq!(card_ids(&ui), ["amber"]);
+    let sheet = ui.global::<SheetBridge>();
+    sheet.invoke_request_remove();
+    sheet.invoke_confirm_remove(false);
+    assert!(ui.get_library_empty());
+    assert!(!state.ui().hidden_unlocked);
+    state
+        .shared()
+        .library
+        .games
+        .push(row_game("blue", "Blue", false, ""));
+    publish(&ui, &state);
+    ui.invoke_pick_filter(3);
+    assert!(ui.global::<HiddenPinBridge>().get_open());
+    assert_eq!(card_ids(&ui), ["blue"]);
+}
+
+#[test]
+fn skipping_setup_with_no_games_opens_add_on_return() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    state.shared().library.games.clear();
+    state.ui_mut().onboarding.active = true;
+    crate::onboarding::attach(&ui, &state);
+    crate::add_game::attach(&ui, &state);
+    let onboarding = ui.global::<OnboardingBridge>();
+    onboarding.set_open(true);
+    onboarding.invoke_request_skip();
+    onboarding.invoke_confirm_skip();
+    advance_ms(16);
+    assert!(!onboarding.get_open());
+    assert!(ui.get_library_empty());
+    assert!(card_ids(&ui).is_empty());
+    let text: SharedString = slint::platform::Key::Return.into();
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    ui.window()
+        .dispatch_event(WindowEvent::KeyReleased { text });
+    assert_eq!(ui.get_mode(), AppMode::Add);
 }

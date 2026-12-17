@@ -146,15 +146,37 @@ fn reference_screens_hold_in_both_languages_and_sizes() {
             check(
                 &empty,
                 "empty title",
-                (cx - 240, cy - 50, 480, 65),
+                (cx - 240, cy - 75, 480, 55),
                 250,
                 bright,
             );
-            check(&empty, "add tile", (65, 100, 54, 60), 20, bright);
+            check(
+                &empty,
+                "add game",
+                (cx - 90, cy + 22, 180, 50),
+                3800,
+                bright,
+            );
+            for (x, y, width, height) in
+                [(65, 100, 54, 60), (72, 14, 32, 32), (cx - 140, 16, 280, 28)]
+            {
+                assert!(
+                    !empty
+                        .as_slice()
+                        .chunks_exact(w)
+                        .skip(y)
+                        .take(height)
+                        .any(|row| row[x..x + width].iter().any(bright)),
+                    "{lang} {w} unexpected navigation at {x},{y}"
+                );
+            }
             ui.set_library_empty(false);
             ui.set_cards(ModelRc::new(VecModel::from(vec![sample_card(0)])));
             ui.set_current_title("Amber".into());
             let shelf = snapshot(&ui);
+            check(&shelf, "add tile", (65, 100, 54, 60), 20, bright);
+            check(&shelf, "search", (72, 14, 32, 32), 10, bright);
+            check(&shelf, "filters", (cx - 140, 16, 280, 28), 60, bright);
             check(&shelf, "selected tile", (180, 80, 120, 120), 8000, red);
             check(&shelf, "play", (32, h - 195, 120, 90), 1700, bright);
             for mode in [AppMode::Options, AppMode::Add, AppMode::Settings] {
@@ -218,4 +240,33 @@ fn reference_screens_hold_in_both_languages_and_sizes() {
             ui.global::<OnboardingBridge>().set_open(false);
         }
     }
+}
+
+#[test]
+fn empty_shelf_adds_once_on_first_click_and_return() {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().unwrap();
+    let window = ui.window();
+    window.set_size(PhysicalSize::new(1280, 720));
+    window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+    let adds = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = adds.clone();
+    ui.on_request_add(move || seen.set(seen.get() + 1));
+    ui.on_play(|| panic!("no game to launch"));
+    snapshot(&ui);
+    let position = LogicalPosition::new(640., 404.);
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position,
+        button: PointerEventButton::Left,
+    });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position,
+        button: PointerEventButton::Left,
+    });
+    assert_eq!(adds.get(), 1);
+    let text: SharedString = slint::platform::Key::Return.into();
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
+    assert_eq!(adds.get(), 2);
 }

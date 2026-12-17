@@ -6,6 +6,7 @@ fn rail_window() -> MainWindow {
     ui.window().set_size(PhysicalSize::new(1360, 800));
 
     let cards: Vec<GameCard> = (0..18).map(sample_card).collect();
+    ui.set_library_empty(false);
     ui.set_cards(ModelRc::new(VecModel::from(cards)));
     ui.set_selected(0);
 

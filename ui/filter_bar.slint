@@ -282,6 +282,8 @@ export component FilterBar inherits Rectangle {
 }
 
 export component TopBarChrome inherits Rectangle {
+    in property <bool> library-empty;
+    in property <float> navigation-alpha;
     in property <AppMode> mode;
     in property <bool> show-library-ui;
     in property <float> ui-alpha;
@@ -330,8 +332,8 @@ export component TopBarChrome inherits Rectangle {
         y: 14px + root.top-drift;
         width: 32px;
         height: 32px;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
+        visible: root.show-library-ui && !root.library-empty;
+        opacity: root.ui-alpha * root.navigation-alpha;
         border-radius: 16px;
         background: search-touch.has-hover ? #efe9de1f : #00000000;
         animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
@@ -359,7 +361,7 @@ export component TopBarChrome inherits Rectangle {
         y: 16px + root.top-drift;
         width: 96px;
         horizontal-alignment: right;
-        visible: root.show-library-ui && root.current-clock != "";
+        visible: root.show-library-ui && !root.library-empty && root.current-clock != "";
         opacity: root.ui-alpha;
         text: root.current-clock;
         color: root.ink;
