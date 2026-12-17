@@ -494,6 +494,9 @@ export component MainWindow inherits Window {
             } else if event.text == Key.Escape && SettingsBridge.proton-open {
                 SettingsBridge.close-proton-manager();
                 accept
+            } else if root.mode == AppMode.settings && !SettingsBridge.proton-open && event.modifiers.control && (event.text == Key.Tab || event.text == Key.Backtab) {
+                SettingsBridge.tab = mod(SettingsBridge.tab + (event.modifiers.shift || event.text == Key.Backtab ? 2 : 1), 3);
+                accept
             } else if event.text == Key.Escape && root.mode == AppMode.add && SheetBridge.add-art-open {
                 SheetBridge.add-art-open = false;
                 accept

@@ -230,7 +230,8 @@ pub(crate) fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: 
         return;
     };
     let ob = ui.global::<OnboardingBridge>();
-    if !ui.get_window_focused() {
+    let settings = ui.global::<SettingsBridge>();
+    if !ui.get_window_focused() && ui.get_mode() != AppMode::Settings {
         // The shortcut scope lost focus to the search field. One press gives
         // the keyboard back. The action waits for the next press.
         if ob.get_open() && ob.get_search_focused() {
@@ -246,6 +247,20 @@ pub(crate) fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: 
     if pin.get_open() {
         apply_pin_pad(&pin, action);
         return;
+    }
+    if ui.get_mode() == AppMode::Settings && !settings.get_proton_open() {
+        let tab = settings.get_tab();
+        match action {
+            PadAction::FilterPrev => {
+                settings.set_tab((tab + 2) % 3);
+                return;
+            }
+            PadAction::FilterNext => {
+                settings.set_tab((tab + 1) % 3);
+                return;
+            }
+            _ => {}
+        }
     }
     let notice = ui.get_notice();
     if notice != NoticeKind::None && notice != NoticeKind::Shortcut {

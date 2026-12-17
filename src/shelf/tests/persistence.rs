@@ -542,3 +542,50 @@ fn close_add_during_artwork_search_cancels_on_first_click() {
         assert_eq!(state.shared().library.games.len(), 1);
     }
 }
+
+#[test]
+fn settings_tabs_keep_the_draft_until_cancel_or_save() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    crate::settings::attach(&ui, &state);
+    crate::art_panel::attach(&ui, &state);
+    ui.invoke_request_settings();
+    let sb = ui.global::<SettingsBridge>();
+    let original = sb.get_set_verbose();
+    sb.set_set_verbose(!original);
+    let window = ui.window();
+    window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+    advance_ms(16);
+    advance_ms(800);
+    window.take_snapshot().unwrap();
+    let position = LogicalPosition::new(330., 48.);
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position,
+        button: PointerEventButton::Left,
+    });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position,
+        button: PointerEventButton::Left,
+    });
+    assert_eq!(sb.get_tab(), 1);
+    sb.set_set_env("FPS=60".into());
+    crate::gamepad::apply_pad(&ui.as_weak(), &state, crate::gamepad::PadAction::FilterNext);
+    assert_eq!(sb.get_tab(), 2);
+    assert_eq!(sb.get_set_verbose(), !original);
+    ui.invoke_close_panel();
+    ui.invoke_request_settings();
+    assert_eq!(sb.get_tab(), 0);
+    assert_eq!(sb.get_set_verbose(), original);
+    assert!(sb.get_set_env().is_empty());
+    sb.set_tab(1);
+    sb.set_set_env("FPS=60".into());
+    sb.set_tab(2);
+    sb.set_set_verbose(!original);
+    sb.invoke_save_settings();
+    let saved = import::load_settings(&paths::settings_path()).unwrap();
+    assert_eq!(saved.verbose_logs, !original);
+    assert_eq!(saved.global_env, "FPS=60");
+}

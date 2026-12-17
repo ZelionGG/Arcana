@@ -575,7 +575,7 @@ msgid "Skip anyway"
 msgstr "Passer quand même"
 
 msgid "Lock Hidden with a PIN"
-msgstr "Verrouiller Hidden avec un PIN"
+msgstr "Verrouiller les jeux masqués avec un code PIN"
 
 msgid "Change PIN"
 msgstr "Changer le PIN"
@@ -596,7 +596,7 @@ msgid "Lock again"
 msgstr "Reverrouiller"
 
 msgid "When leaving Hidden"
-msgstr "En quittant Hidden"
+msgstr "En quittant les jeux masqués"
 
 msgid "After 5 minutes"
 msgstr "Après 5 minutes"
@@ -648,4 +648,28 @@ msgstr "Sélection automatique"
 
 msgid "Custom selection"
 msgstr "Sélection personnalisée"
+
+msgid "General"
+msgstr "Général"
+
+msgid "Games and compatibility"
+msgstr "Jeux et compatibilité"
+
+msgid "Library and data"
+msgstr "Bibliothèque et données"
+
+msgid "Interface"
+msgstr "Interface"
+
+msgid "While playing"
+msgstr "En jeu"
+
+msgid "Startup"
+msgstr "Démarrage"
+
+msgid "Backup and restore"
+msgstr "Sauvegarde et restauration"
+
+msgid "Archives include your library, saved settings and artwork. They do not include installed games or game saves."
+msgstr "L’archive contient la bibliothèque, les paramètres enregistrés et les visuels. Les jeux installés et leurs sauvegardes ne sont pas inclus."
 

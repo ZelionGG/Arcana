@@ -649,3 +649,27 @@ msgstr "Automatic selection"
 msgid "Custom selection"
 msgstr "Custom selection"
 
+msgid "General"
+msgstr "General"
+
+msgid "Games and compatibility"
+msgstr "Games and compatibility"
+
+msgid "Library and data"
+msgstr "Library and data"
+
+msgid "Interface"
+msgstr "Interface"
+
+msgid "While playing"
+msgstr "While playing"
+
+msgid "Startup"
+msgstr "Startup"
+
+msgid "Backup and restore"
+msgstr "Backup and restore"
+
+msgid "Archives include your library, saved settings and artwork. They do not include installed games or game saves."
+msgstr "Archives include your library, saved settings and artwork. They do not include installed games or game saves."
+

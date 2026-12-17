@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { ComboBox, LineEdit } from "fields.slint";
 import {
-    DialogButton, FieldBlock, SettingsCard, SheetClose, ToggleRow,
+    Chip, DialogButton, FieldBlock, SettingsCard, SheetClose, ToggleRow,
 } from "chrome.slint";
 import { SettingsBridge } from "bridges.slint";
 import { AppMode, TransferPhase } from "types.slint";
@@ -34,9 +34,10 @@ export component SettingsScreen inherits Rectangle {
         width: 100%;
         height: 100%;
         opacity: root.settings-t;
-        background: #0f0f10eb;
+        background: #0f0f10;
         TouchArea {}
         VerticalLayout {
+            visible: !SettingsBridge.proton-open;
             padding: 28px;
             spacing: 16px;
             HorizontalLayout {
@@ -47,8 +48,24 @@ export component SettingsScreen inherits Rectangle {
                     color: root.ink;
                     font-size: 28px;
                     font-weight: 500;
-                    horizontal-stretch: 1;
                 }
+                Rectangle {
+                    width: 17px;
+                    height: 24px;
+                    Rectangle {
+                        width: 1px;
+                        height: 100%;
+                        background: #efe9de40;
+                    }
+                }
+                for name[index] in [@tr("General"), @tr("Games and compatibility"), @tr("Library and data")]: Chip {
+                    label: name;
+                    active: SettingsBridge.tab == index;
+                    init => { if self.active { self.focus(); } }
+                    changed active => { if self.active { self.focus(); } }
+                    clicked => { SettingsBridge.tab = index; }
+                }
+                Rectangle { horizontal-stretch: 1; }
                 SheetClose { clicked => { root.close-panel(); } }
             }
             HorizontalLayout {
@@ -56,7 +73,9 @@ export component SettingsScreen inherits Rectangle {
                 settings-frame := Rectangle {
                     horizontal-stretch: 1;
                     vertical-stretch: 1;
-                    ScrollView {
+                    property <int> tab: SettingsBridge.tab;
+                    changed tab => { scroller.content-y = 0px; }
+                    scroller := ScrollView {
                         x: 0px;
                         y: 0px;
                         width: parent.width;
@@ -67,209 +86,226 @@ export component SettingsScreen inherits Rectangle {
                             width: settings-frame.width - 56px;
                             spacing: 16px;
                             cross-axis-alignment: start;
-                        VerticalLayout {
-                            spacing: 16px;
-                            alignment: start;
-                            horizontal-stretch: 1;
-                            width: (parent.width - 16px) / 2;
-                        SettingsCard {
-                            title: @tr("Prefixes and Proton");
-                            FieldBlock {
-                                label: @tr("Prefix location");
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    LineEdit {
-                                        placeholder-text: SettingsBridge.set-prefix-hint;
-                                        text: SettingsBridge.set-prefix;
-                                        edited(text) => { SettingsBridge.set-prefix = text; }
-                                    }
-                                    DialogButton { label: @tr("Browse"); clicked => { SettingsBridge.pick-prefix(); } }
-                                }
-                            }
-                            FieldBlock {
-                                label: @tr("Default Proton");
-                                ComboBox { model: root.protons; current-index <=> SettingsBridge.set-proton-index; }
-                            }
-                            DialogButton {
+                            VerticalLayout {
+                                spacing: 16px;
+                                alignment: start;
                                 horizontal-stretch: 1;
-                                label: @tr("Proton Manager");
-                                clicked => { SettingsBridge.open-proton-manager(); }
-                            }
-                            FieldBlock {
-                                label: @tr("Default tools");
-                                VerticalLayout {
-                                    spacing: 0px;
-                                    ToggleRow { label: "GameMode"; checked <=> SettingsBridge.set-gamemode; }
-                                    ToggleRow { label: "MangoHud"; checked <=> SettingsBridge.set-mangohud; }
-                                    ToggleRow { label: "Gamescope"; checked <=> SettingsBridge.set-gamescope; }
-                                }
-                            }
-                            FieldBlock {
-                                label: @tr("Prefix tools");
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    DialogButton {
-                                        horizontal-stretch: 1;
-                                        label: "Winecfg";
-                                        clicked => { SettingsBridge.default-winecfg(); }
+                                width: (parent.width - 16px) / 2;
+                                if SettingsBridge.tab == 0: SettingsCard {
+                                    title: @tr("Interface");
+                                    FieldBlock {
+                                        label: @tr("Language");
+                                        ComboBox { model: SettingsBridge.language-names; current-index <=> SettingsBridge.set-language; }
+                                        Text {
+                                            text: @tr("Applied on the next launch.");
+                                            color: root.muted;
+                                            font-size: 12px;
+                                            wrap: word-wrap;
+                                        }
                                     }
-                                    DialogButton {
-                                        horizontal-stretch: 1;
-                                        label: "Winetricks";
-                                        clicked => { SettingsBridge.default-winetricks(); }
-                                    }
-                                    DialogButton {
-                                        horizontal-stretch: 1;
-                                        label: @tr("Run…");
-                                        clicked => { SettingsBridge.default-run(); }
+                                    VerticalLayout {
+                                        spacing: 0px;
+                                        ToggleRow { label: @tr("Gamepad navigation"); checked <=> SettingsBridge.set-gamepad; }
+                                        ToggleRow { label: @tr("Platform logos"); checked <=> SettingsBridge.set-store-badges; }
                                     }
                                 }
-                            }
-                        }
-                        SettingsCard {
-                            title: @tr("Application and desktop");
-                            FieldBlock {
-                                label: @tr("Language");
-                                ComboBox { model: SettingsBridge.language-names; current-index <=> SettingsBridge.set-language; }
-                                Text {
-                                    text: @tr("Applied on the next launch.");
-                                    color: root.muted;
-                                    font-size: 12px;
-                                    wrap: word-wrap;
+                                if SettingsBridge.tab == 0: SettingsCard {
+                                    title: @tr("While playing");
+                                    ToggleRow { label: @tr("Hide when a game starts"); checked <=> SettingsBridge.set-close-launch; }
+                                    ToggleRow { label: @tr("Quit Steam when a game closes"); checked <=> SettingsBridge.set-quit-steam; }
+                                    Text {
+                                        text: @tr("Only the Steam client Arcana opened, and only once no Steam game is still running.");
+                                        color: root.muted;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                                if SettingsBridge.tab == 1: SettingsCard {
+                                    title: @tr("Prefixes and Proton");
+                                    FieldBlock {
+                                        label: @tr("Prefix location");
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            LineEdit {
+                                                placeholder-text: SettingsBridge.set-prefix-hint;
+                                                text: SettingsBridge.set-prefix;
+                                                edited(text) => { SettingsBridge.set-prefix = text; }
+                                            }
+                                            DialogButton { label: @tr("Browse"); clicked => { SettingsBridge.pick-prefix(); } }
+                                        }
+                                    }
+                                    FieldBlock {
+                                        label: @tr("Default Proton");
+                                        ComboBox { model: root.protons; current-index <=> SettingsBridge.set-proton-index; }
+                                    }
+                                    DialogButton {
+                                        horizontal-stretch: 1;
+                                        property <bool> manager-open: SettingsBridge.proton-open;
+                                        changed manager-open => { if !self.manager-open { self.focus(); } }
+                                        label: @tr("Proton Manager");
+                                        clicked => { SettingsBridge.open-proton-manager(); }
+                                    }
+                                }
+                                if SettingsBridge.tab == 1: SettingsCard {
+                                    title: @tr("Prefix tools");
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        DialogButton {
+                                            horizontal-stretch: 1;
+                                            label: "Winecfg";
+                                            clicked => { SettingsBridge.default-winecfg(); }
+                                        }
+                                        DialogButton {
+                                            horizontal-stretch: 1;
+                                            label: "Winetricks";
+                                            clicked => { SettingsBridge.default-winetricks(); }
+                                        }
+                                        DialogButton {
+                                            horizontal-stretch: 1;
+                                            label: @tr("Run…");
+                                            clicked => { SettingsBridge.default-run(); }
+                                        }
+                                    }
+                                }
+                                if SettingsBridge.tab == 2: SettingsCard {
+                                    title: @tr("Backup and restore");
+                                    Text {
+                                        text: @tr("Archives include your library, saved settings and artwork. They do not include installed games or game saves.");
+                                        color: root.secondary;
+                                        font-size: 14px;
+                                        wrap: word-wrap;
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        DialogButton {
+                                            horizontal-stretch: 1;
+                                            label: @tr("Back up");
+                                            clicked => { SettingsBridge.backup-library(); }
+                                        }
+                                        DialogButton {
+                                            horizontal-stretch: 1;
+                                            label: @tr("Restore");
+                                            clicked => { SettingsBridge.restore-library(); }
+                                        }
+                                    }
                                 }
                             }
                             VerticalLayout {
-                                spacing: 0px;
-                                ToggleRow { label: @tr("Gamepad navigation"); checked <=> SettingsBridge.set-gamepad; }
-                                ToggleRow { label: @tr("Platform logos"); checked <=> SettingsBridge.set-store-badges; }
-                                ToggleRow { label: @tr("Hide when a game starts"); checked <=> SettingsBridge.set-close-launch; }
-                                ToggleRow { label: @tr("Quit Steam when a game closes"); checked <=> SettingsBridge.set-quit-steam; }
-                                Text {
-                                    text: @tr("Only the Steam client Arcana opened, and only once no Steam game is still running.");
-                                    color: root.muted;
-                                    font-size: 12px;
-                                    wrap: word-wrap;
-                                }
-                                ToggleRow { label: @tr("System tray"); checked <=> SettingsBridge.set-tray; }
-                                if SettingsBridge.set-tray: ToggleRow { label: @tr("Start minimized"); checked <=> SettingsBridge.set-minimized; }
-                                ToggleRow { label: @tr("Start in fullscreen"); checked <=> SettingsBridge.set-start-fullscreen; }
-                                FieldBlock {
-                                    label: @tr("Open on");
-                                    ComboBox {
-                                        model: root.startup-game-names;
-                                        current-index <=> SettingsBridge.set-startup-game;
-                                    }
-                                }
-                                FieldBlock {
-                                    label: @tr("Category");
-                                    ComboBox {
-                                        model: SettingsBridge.startup-category-names;
-                                        current-index <=> SettingsBridge.set-startup-category;
-                                    }
-                                }
-                                if SettingsBridge.set-tray && SettingsBridge.set-minimized: Text {
-                                    text: @tr("When Arcana also starts minimized, it stays hidden. Fullscreen applies the first time the window is shown.");
-                                    color: root.muted;
-                                    font-size: 12px;
-                                    wrap: word-wrap;
-                                }
-                                ToggleRow { label: @tr("Start with the session"); checked <=> SettingsBridge.set-autostart; }
-                                ToggleRow { label: @tr("Create shortcuts automatically"); checked <=> SettingsBridge.set-shortcuts; }
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    cross-axis-alignment: center;
-                                    ToggleRow {
-                                        label: @tr("Lock Hidden with a PIN");
-                                        checked <=> SettingsBridge.set-hidden-lock;
-                                    }
-                                    if SettingsBridge.hidden-pin-set: DialogButton {
-                                        quiet: true;
-                                        label: @tr("Change PIN");
-                                        clicked => { SettingsBridge.change-hidden-pin(); }
-                                    }
-                                }
-                                if SettingsBridge.set-hidden-lock: FieldBlock {
-                                    label: @tr("Lock again");
-                                    ComboBox { model: SettingsBridge.hidden-relock-names; current-index <=> SettingsBridge.set-hidden-relock; }
-                                }
-                            }
-                        }
-                        }
-                        VerticalLayout {
-                            spacing: 16px;
-                            alignment: start;
-                            horizontal-stretch: 1;
-                            width: (parent.width - 16px) / 2;
-                        SettingsCard {
-                            title: @tr("Launch and GPU");
-                            VerticalLayout {
-                                spacing: 0px;
-                                ToggleRow { label: @tr("Wayland driver"); checked <=> SettingsBridge.set-wayland; }
-                                ToggleRow { label: @tr("WOW64"); checked <=> SettingsBridge.set-wow64; }
-                                ToggleRow { label: @tr("Automatic updates"); checked <=> SettingsBridge.set-umu-update; }
-                            }
-                            FieldBlock {
-                                label: @tr("GPU");
-                                ComboBox { model: SettingsBridge.set-gpus; current-index <=> SettingsBridge.set-gpu-index; }
-                            }
-                            FieldBlock {
-                                label: @tr("Environment variables");
-                                LineEdit {
-                                    placeholder-text: "KEY=VALUE";
-                                    text: SettingsBridge.set-env;
-                                    edited(text) => { SettingsBridge.set-env = text; }
-                                }
-                            }
-                        }
-                        SettingsCard {
-                            title: @tr("Logs");
-                            ToggleRow { label: @tr("Verbose logs"); checked <=> SettingsBridge.set-verbose; }
-                            DialogButton {
+                                spacing: 16px;
+                                alignment: start;
                                 horizontal-stretch: 1;
-                                label: @tr("Clear logs ({})", SettingsBridge.set-logs-size);
-                                enabled: SettingsBridge.set-logs-size != "0 B";
-                                clicked => { SettingsBridge.clear-logs(); }
-                            }
-                        }
-                        SettingsCard {
-                            title: @tr("Artwork");
-                            FieldBlock {
-                                label: @tr("SteamGridDB API key");
-                                LineEdit {
-                                    input-type: InputType.password;
-                                    placeholder-text: "steamgriddb.com/profile/preferences/api";
-                                    text: SettingsBridge.edit-sgdb-key;
-                                    edited(text) => { SettingsBridge.edit-sgdb-key = text; }
+                                width: (parent.width - 16px) / 2;
+                                if SettingsBridge.tab == 0: SettingsCard {
+                                    title: @tr("Startup");
+                                    FieldBlock {
+                                        label: @tr("Open on");
+                                        ComboBox {
+                                            model: root.startup-game-names;
+                                            current-index <=> SettingsBridge.set-startup-game;
+                                        }
+                                    }
+                                    FieldBlock {
+                                        label: @tr("Category");
+                                        ComboBox {
+                                            model: SettingsBridge.startup-category-names;
+                                            current-index <=> SettingsBridge.set-startup-category;
+                                        }
+                                    }
+                                    ToggleRow { label: @tr("System tray"); checked <=> SettingsBridge.set-tray; }
+                                    if SettingsBridge.set-tray: ToggleRow { label: @tr("Start minimized"); checked <=> SettingsBridge.set-minimized; }
+                                    ToggleRow { label: @tr("Start in fullscreen"); checked <=> SettingsBridge.set-start-fullscreen; }
+                                    if SettingsBridge.set-tray && SettingsBridge.set-minimized: Text {
+                                        text: @tr("When Arcana also starts minimized, it stays hidden. Fullscreen applies the first time the window is shown.");
+                                        color: root.muted;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                    }
+                                    ToggleRow { label: @tr("Start with the session"); checked <=> SettingsBridge.set-autostart; }
                                 }
-                                Text {
-                                    text: @tr("Used when no official square icon is available.");
-                                    color: root.muted;
-                                    font-size: 12px;
-                                    wrap: word-wrap;
+                                if SettingsBridge.tab == 0: SettingsCard {
+                                    title: @tr("Library");
+                                    ToggleRow { label: @tr("Create shortcuts automatically"); checked <=> SettingsBridge.set-shortcuts; }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        cross-axis-alignment: center;
+                                        ToggleRow {
+                                            label: @tr("Lock Hidden with a PIN");
+                                            checked <=> SettingsBridge.set-hidden-lock;
+                                        }
+                                        if SettingsBridge.hidden-pin-set: DialogButton {
+                                            quiet: true;
+                                            label: @tr("Change PIN");
+                                            clicked => { SettingsBridge.change-hidden-pin(); }
+                                        }
+                                    }
+                                    if SettingsBridge.set-hidden-lock: FieldBlock {
+                                        label: @tr("Lock again");
+                                        ComboBox { model: SettingsBridge.hidden-relock-names; current-index <=> SettingsBridge.set-hidden-relock; }
+                                    }
                                 }
-                            }
-                            ToggleRow { label: @tr("Allow NSFW icons (SteamGridDB)"); checked <=> SettingsBridge.edit-sgdb-nsfw; }
-                        }
-                        SettingsCard {
-                            title: @tr("Library");
-                            HorizontalLayout {
-                                spacing: 8px;
-                                DialogButton {
-                                    horizontal-stretch: 1;
-                                    label: @tr("Back up");
-                                    clicked => { SettingsBridge.backup-library(); }
+                                if SettingsBridge.tab == 1: SettingsCard {
+                                    title: @tr("Default tools");
+                                    VerticalLayout {
+                                        spacing: 0px;
+                                        ToggleRow { label: "GameMode"; checked <=> SettingsBridge.set-gamemode; }
+                                        ToggleRow { label: "MangoHud"; checked <=> SettingsBridge.set-mangohud; }
+                                        ToggleRow { label: "Gamescope"; checked <=> SettingsBridge.set-gamescope; }
+                                    }
                                 }
-                                DialogButton {
-                                    horizontal-stretch: 1;
-                                    label: @tr("Restore");
-                                    clicked => { SettingsBridge.restore-library(); }
+                                if SettingsBridge.tab == 1: SettingsCard {
+                                    title: @tr("Launch and GPU");
+                                    VerticalLayout {
+                                        spacing: 0px;
+                                        ToggleRow { label: @tr("Wayland driver"); checked <=> SettingsBridge.set-wayland; }
+                                        ToggleRow { label: @tr("WOW64"); checked <=> SettingsBridge.set-wow64; }
+                                        ToggleRow { label: @tr("Automatic updates"); checked <=> SettingsBridge.set-umu-update; }
+                                    }
+                                    FieldBlock {
+                                        label: @tr("GPU");
+                                        ComboBox { model: SettingsBridge.set-gpus; current-index <=> SettingsBridge.set-gpu-index; }
+                                    }
+                                    FieldBlock {
+                                        label: @tr("Environment variables");
+                                        LineEdit {
+                                            placeholder-text: "KEY=VALUE";
+                                            text: SettingsBridge.set-env;
+                                            edited(text) => { SettingsBridge.set-env = text; }
+                                        }
+                                    }
+                                }
+                                if SettingsBridge.tab == 2: SettingsCard {
+                                    title: @tr("Artwork");
+                                    FieldBlock {
+                                        label: @tr("SteamGridDB API key");
+                                        LineEdit {
+                                            input-type: InputType.password;
+                                            placeholder-text: "steamgriddb.com/profile/preferences/api";
+                                            text: SettingsBridge.edit-sgdb-key;
+                                            edited(text) => { SettingsBridge.edit-sgdb-key = text; }
+                                        }
+                                        Text {
+                                            text: @tr("Used when no official square icon is available.");
+                                            color: root.muted;
+                                            font-size: 12px;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                    ToggleRow { label: @tr("Allow NSFW icons (SteamGridDB)"); checked <=> SettingsBridge.edit-sgdb-nsfw; }
+                                }
+                                if SettingsBridge.tab == 2: SettingsCard {
+                                    title: @tr("Logs");
+                                    ToggleRow { label: @tr("Verbose logs"); checked <=> SettingsBridge.set-verbose; }
+                                    DialogButton {
+                                        horizontal-stretch: 1;
+                                        label: @tr("Clear logs ({})", SettingsBridge.set-logs-size);
+                                        enabled: SettingsBridge.set-logs-size != "0 B";
+                                        clicked => { SettingsBridge.clear-logs(); }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            }
             }
             HorizontalLayout {
                 spacing: 8px;
@@ -310,7 +346,7 @@ export component SettingsScreen inherits Rectangle {
                             font-weight: 500;
                             horizontal-stretch: 1;
                         }
-                        SheetClose { clicked => { SettingsBridge.close-proton-manager(); } }
+                        SheetClose { init => { self.focus(); } clicked => { SettingsBridge.close-proton-manager(); } }
                     }
                     HorizontalLayout {
                         spacing: 8px;

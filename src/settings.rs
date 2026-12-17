@@ -16,6 +16,7 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &AppState) {
         (app.settings.clone(), app.protons.clone())
     };
     let sb = ui.global::<SettingsBridge>();
+    sb.set_tab(0);
     sb.set_edit_sgdb_key(settings.steamgriddb_api_key.clone().into());
     sb.set_edit_sgdb_nsfw(settings.steamgriddb_nsfw);
     ui.global::<SettingsBridge>()
