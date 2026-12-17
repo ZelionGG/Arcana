@@ -780,3 +780,46 @@ export component ToggleRow inherits Rectangle {
         activate => { root.toggle(); }
     }
 }
+
+// Slint only casts native shadows from rectangles. Sample a soft shadow
+// around the glyphs so the artwork stays visible between the letters.
+export component ArtworkTitle inherits Rectangle {
+    in property <string> text;
+    in property <color> ink;
+    in property <length> font-size;
+    in property <bool> caption;
+    preferred-height: label.preferred-height;
+    preferred-width: label.preferred-width;
+
+    // A single downward shadow keeps the small caption crisp.
+    for offset in root.caption ? [{ dx: 0, dy: 1 }] : [
+        { dx: -1, dy: -1 }, { dx: 1, dy: -1 },
+        { dx: -2, dy: 0 }, { dx: 2, dy: 0 },
+        { dx: -1, dy: 1 }, { dx: 1, dy: 1 },
+        { dx: 0, dy: 2 }, { dx: 0, dy: 1 },
+    ]: Text {
+        x: offset.dx * 1px;
+        y: offset.dy * 1px;
+        width: root.width;
+        height: root.height;
+        text: root.text;
+        color: root.caption ? #00000052 : #08090d24;
+        font-size: root.font-size;
+        font-weight: 500;
+        wrap: root.caption ? no-wrap : word-wrap;
+        max-lines: root.caption ? 1 : 2;
+        overflow: elide;
+    }
+
+    label := Text {
+        width: root.width;
+        height: root.height;
+        text: root.text;
+        color: root.ink;
+        font-size: root.font-size;
+        font-weight: 500;
+        wrap: root.caption ? no-wrap : word-wrap;
+        max-lines: root.caption ? 1 : 2;
+        overflow: elide;
+    }
+}

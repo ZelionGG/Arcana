@@ -1,4 +1,4 @@
-import { Keycap, StageButton, WarnMark } from "chrome.slint";
+import { ArtworkTitle, Keycap, StageButton, WarnMark } from "chrome.slint";
 import { NoticeCopy, NoticeLabel } from "notice.slint";
 import { HeartButton, PrimaryStageButton } from "stage_controls.slint";
 import { Palette } from "theme.slint";
@@ -526,21 +526,20 @@ export component FloatingBrand inherits Rectangle {
         image-rendering: smooth;
     }
 
-    if !root.current-has-logo && (!root.current-logo-pending || root.mode == AppMode.launching): Text {
-        property <length> max-w: 620px + (parent.width - 64px - 620px) * root.launch-t;
+    if !root.current-has-logo && (!root.current-logo-pending || root.mode == AppMode.launching): ArtworkTitle {
+        // Keep the wrap width proportional to the font throughout launch.
+        property <length> max-w: min(parent.width - 64px, 30 * self.font-size);
         property <length> nat-w: min(self.max-w, self.preferred-width);
         property <length> rx: 32px;
         property <length> ry: root.rest-bottom - self.preferred-height;
         property <length> cx: (parent.width - self.nat-w) / 2;
-        property <length> cy: root.center-top;
+        property <length> cy: root.center-top + root.brand-center-h - self.preferred-height;
         x: self.rx + (self.cx - self.rx) * root.launch-t;
         y: self.ry + (self.cy - self.ry) * root.launch-t;
         width: self.nat-w;
         height: self.preferred-height;
         text: root.mode == AppMode.launching && LaunchBridge.launching-title != "" ? LaunchBridge.launching-title : root.current-title;
-        color: root.ink;
+        ink: root.ink;
         font-size: 28px + 4px * root.launch-t;
-        font-weight: 500;
-        overflow: elide;
     }
 }

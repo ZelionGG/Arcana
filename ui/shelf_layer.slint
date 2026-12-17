@@ -1,4 +1,4 @@
-import { ButtonFocus } from "chrome.slint";
+import { ArtworkTitle, ButtonFocus } from "chrome.slint";
 import { PrimaryStageButton } from "stage_controls.slint";
 import { CardFace, RailArrow, SlideTile } from "shelf_rail.slint";
 import { AppMode, GameCard, ShelfTile } from "types.slint";
@@ -403,16 +403,16 @@ export component ShelfLayer inherits Rectangle {
         scrolled(event) => { return root.row-scrolled(event); }
     }
 
-    if root.cards.length > 0 || root.draft-stage: Text {
+    if root.cards.length > 0 || root.draft-stage: ArtworkTitle {
+        caption: true;
         x: root.rail-x;
         y: root.tile-top + root.tile + 12px + root.top-drift;
         width: parent.width - self.x - 32px;
+        height: self.preferred-height;
         visible: root.show-library-ui;
         opacity: root.ui-alpha;
         text: (!root.draft-stage && root.previewing-hover) ? root.hovered-title : root.current-title;
-        color: (!root.draft-stage && root.previewing-hover) ? root.secondary : root.ink;
+        ink: (!root.draft-stage && root.previewing-hover) ? root.secondary : root.ink;
         font-size: 15px;
-        font-weight: 500;
-        overflow: elide;
     }
 }

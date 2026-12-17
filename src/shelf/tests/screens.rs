@@ -417,3 +417,75 @@ fn add_artwork_can_be_opened_with_tab_and_space() {
     }
     panic!("Tab never reached the artwork disclosure");
 }
+
+#[test]
+fn long_titles_use_two_lines_without_moving_controls_or_painting_over_logos() {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().unwrap();
+    ui.set_library_empty(false);
+    ui.set_cards(ModelRc::new(VecModel::from(vec![sample_card(0)])));
+    for (w, h) in [(1280, 720), (1360, 800)] {
+        ui.window().set_size(PhysicalSize::new(w, h));
+        let band = |from: usize, to: usize| {
+            let frame = snapshot(&ui);
+            let rows = frame.as_slice().chunks_exact(w as usize);
+            rows.skip(h as usize - from)
+                .take(from - to)
+                .flatten()
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        let bright = |p: &slint::Rgba8Pixel| p.r > 170 && p.g > 160 && p.b > 140;
+        ui.set_current_title("Amber".into());
+        let controls = band(180, 0);
+        assert!(!band(260, 225).iter().any(bright));
+        ui.set_current_title("The Lighthouse Beyond the Frozen Sea – Chronicles of the Northern Archipelago, Definitive Collector’s Edition".into());
+        assert!(band(260, 225).iter().filter(|p| bright(p)).count() > 200);
+        assert!(band(180, 0) == controls);
+        ui.set_current_title("An unusually long game title ".repeat(20).into());
+        assert!(!band(360, 270).iter().any(bright));
+        assert!(band(260, 225).iter().any(bright));
+        assert!(band(220, 187).iter().any(bright));
+        ui.set_current_logo(sample_card(3).cover);
+        ui.set_current_has_logo(true);
+        let logo = band(360, 180);
+        ui.set_current_title("Amber".into());
+        assert!(band(360, 180) == logo);
+        ui.set_current_has_logo(false);
+    }
+}
+
+#[test]
+fn both_titles_shade_only_the_text_on_bright_artwork() {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().unwrap();
+    ui.window().set_size(PhysicalSize::new(1280, 720));
+    ui.set_library_empty(false);
+    ui.set_cards(ModelRc::new(VecModel::from(vec![sample_card(0)])));
+    let mut sky = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(16, 16);
+    sky.make_mut_slice()
+        .fill(slint::Rgb8Pixel::new(245, 245, 245));
+    ui.set_current_hero(slint::Image::from_rgb8(sky));
+    ui.set_current_has_hero(true);
+    let background = snapshot(&ui);
+    ui.set_current_title("Amber".into());
+    let title = snapshot(&ui);
+    let mut caption = 0;
+    let mut brand = 0;
+    for (i, (a, b)) in background
+        .as_slice()
+        .iter()
+        .zip(title.as_slice())
+        .enumerate()
+    {
+        if a.r.saturating_sub(b.r) < 12 {
+            continue;
+        }
+        match (i % 1280, i / 1280) {
+            (325..420, 190..235) => caption += 1,
+            (24..165, 480..540) => brand += 1,
+            point => panic!("unexpected shading at {point:?}"),
+        }
+    }
+    assert!(caption > 20 && brand > 50);
+}

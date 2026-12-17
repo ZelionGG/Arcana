@@ -231,7 +231,9 @@ export component MainWindow inherits Window {
     property <float> ui-alpha: clamp(1.0 - root.launch-t * 1.45, 0.0, 1.0);
     property <length> top-drift: -20px * root.launch-t;
     property <length> bottom-drift: 18px * root.launch-t;
-    property <float> loader-alpha: clamp((root.launch-t - 0.32) / 0.68, 0.0, 1.0);
+    // Give a two-line title room to clear the spinner on entry and exit.
+    property <float> loader-start: root.current-has-logo ? 0.32 : 0.8;
+    property <float> loader-alpha: clamp((root.launch-t - root.loader-start) / (1 - root.loader-start), 0.0, 1.0);
     property <length> loader-rise: (1.0 - root.loader-alpha) * 16px;
     property <length> rest-logo-box-w: root.height >= 920px ? 420px : 380px;
     property <length> rest-logo-box-h: root.height >= 920px ? 168px : 144px;
@@ -841,7 +843,7 @@ export component MainWindow inherits Window {
         rail-fade-on: root.rail-fade-on;
         stage-bottom: root.stage-bottom;
         loader-height: launch-loader.loader-height;
-        launch-t: root.launch-t;
+        launch-t: root.current-has-logo ? root.launch-t : min(1.0, root.launch-t / root.loader-start);
         current-has-logo: root.current-has-logo;
         current-logo-pending: root.current-logo-pending;
         current-logo: root.current-logo;
