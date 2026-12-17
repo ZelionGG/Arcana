@@ -3,6 +3,7 @@ import { FilterChip, FilterChevron } from "shelf_rail.slint";
 import { AppMode } from "types.slint";
 
 export component FilterBar inherits Rectangle {
+    in property <bool> pad-hints;
     in property <AppMode> mode;
     in property <int> filter-index;
     in property <[string]> extra-filters;
@@ -120,7 +121,8 @@ export component FilterBar inherits Rectangle {
             ? max(0px, (parent.width - self.width - e-key.width - chip-row.preferred-width - 16px) / 2)
             : 0px;
         y: 4px;
-        label: "Q";
+        label: root.pad-hints ? "LB" : "Q";
+        width: root.pad-hints ? 30px : 22px;
         interactive: root.mode == AppMode.shelf;
         clicked => { root.step-filter(-1); }
     }
@@ -275,7 +277,8 @@ export component FilterBar inherits Rectangle {
             ? q-key.x + q-key.width + chip-row.preferred-width + 16px
             : parent.width - self.width;
         y: 4px;
-        label: "E";
+        label: root.pad-hints ? "RB" : "E";
+        width: root.pad-hints ? 30px : 22px;
         interactive: root.mode == AppMode.shelf;
         clicked => { root.step-filter(1); }
     }

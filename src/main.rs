@@ -392,7 +392,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
         onboarding::start(&ui, &state);
     }
     let timer = stage::start_clock(ui.as_weak(), state.clone(), instance);
-    gamepad::set_gamepad(gamepad);
+    gamepad::set_gamepad(&ui, gamepad);
     gamepad::spawn_gamepad(&ui, state.shared.clone());
     stage::spawn_wallpapers(ui.as_weak(), state.clone());
     tray::apply(&ui, &state);

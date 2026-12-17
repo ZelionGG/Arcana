@@ -64,6 +64,8 @@ export component MainWindow inherits Window {
     in-out property <color> play-bg: #efe9de;
     in-out property <color> play-hover-bg: #f7f4ee;
     in-out property <color> play-fg: #19191b;
+    in-out property <bool> pad-hints;
+    in-out property <bool> synthetic-key;
     out property <bool> window-focused: keys.has-focus || shelf-layer.row-focused;
     in-out property <string> current-session: "—";
     in-out property <string> current-total: "0 s";
@@ -371,7 +373,7 @@ export component MainWindow inherits Window {
                 // A tick from the previous direction can still be queued on reversal.
                 root.repeat-interval = 350ms - elapsed;
             } else {
-                root.repeat-interval = 130ms;
+                root.repeat-interval = elapsed >= 2s ? 62ms : 130ms;
                 root.select(next);
             }
         }
@@ -543,6 +545,9 @@ export component MainWindow inherits Window {
         }
 
         capture-key-pressed(event) => {
+            if !root.synthetic-key && !event.repeat {
+                root.pad-hints = false;
+            }
             if root.archive-phase == ArchivePhase.backup || root.archive-phase == ArchivePhase.restore {
                 accept
             } else if root.archive-phase == ArchivePhase.confirm && event.text == Key.Escape {
@@ -725,6 +730,7 @@ export component MainWindow inherits Window {
     }
 
     filter-lane := FilterBar {
+        pad-hints: root.pad-hints;
         x: root.side-slot;
         y: 16px + root.top-drift;
         width: max(0px, parent.width - root.side-slot - root.side-slot);
@@ -774,6 +780,11 @@ export component MainWindow inherits Window {
     }
 
     stage-details := StageDetails {
+        pad-hints: root.pad-hints;
+        row-focused: root.window-focused;
+        typing-search: root.search-focused;
+        can-go-back: !root.window-focused || root.search-open || root.confirm-stop;
+        empty-action: root.empty-action;
         mode: root.mode;
         show-library-ui: root.show-library-ui;
         ui-alpha: root.ui-alpha;

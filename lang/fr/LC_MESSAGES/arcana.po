@@ -190,6 +190,9 @@ msgstr "Ajoute une clé API SteamGridDB dans Paramètres pour activer cette sour
 msgid "Stop"
 msgstr "Arrêter"
 
+msgid "Confirm"
+msgstr "Valider"
+
 msgid "Confirm?"
 msgstr "Confirmer ?"
 

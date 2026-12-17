@@ -60,6 +60,8 @@ Running Arcana also adds Arcana itself to the application menu.
 
 ## Keyboard and controller
 
+The library shows hints for the last keyboard or controller input. Use a controller button or move the left stick to see controller hints, including LB and RB beside the filters. Press a key to bring back keyboard hints. Controller labels follow the Xbox layout.
+
 | Action | Keyboard | Controller |
 | --- | --- | --- |
 | Move along the game row | Left / Right | D-pad or left stick |
@@ -74,7 +76,7 @@ Running Arcana also adds Arcana itself to the application menu.
 | Switch Settings tab | Ctrl+Tab / Ctrl+Shift+Tab | RB / LB |
 | Toggle fullscreen from the library | F11 | Start |
 
-Press Right from **+** to focus the selected game. Tap Left or Right to move one game, or hold the arrow key, D-pad or left stick to keep scrolling. Scrolling stops at the first or last game. Press Left again on the first game to return to **+**.
+Press Right from **+** to focus the selected game. Tap Left or Right to move one game, or hold the arrow key, D-pad or left stick to keep scrolling. After two seconds, scrolling speeds up until you release or change direction. Scrolling stops at the first or last game. Press Left again on the first game to return to **+**.
 
 A two-tone outline marks the focused button. On a controller, press Down from the game row to reach the controls and East to return. In a panel, the focus stays put at the edge of a row. Open a dropdown before using Up and Down to change its value.
 

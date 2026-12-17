@@ -139,10 +139,15 @@ fn reference_screens_hold_in_both_languages_and_sizes() {
                 );
             };
             let bright = |p: &slint::Rgba8Pixel| p.r > 170 && p.g > 160 && p.b > 140;
+            let check_shortcuts = |frame: &slint::SharedPixelBuffer<slint::Rgba8Pixel>| {
+                check(frame, "navigation left", (32, h - 32, 64, 20), 300, bright);
+                check(frame, "action right", (w - 96, h - 32, 64, 20), 35, bright);
+            };
             let red = |p: &slint::Rgba8Pixel| p.r > 150 && p.g < 90 && p.b < 90;
             ui.set_library_empty(true);
             ui.set_cards(ModelRc::new(VecModel::from(Vec::new())));
             let empty = snapshot(&ui);
+            check_shortcuts(&empty);
             check(
                 &empty,
                 "empty title",
@@ -174,6 +179,14 @@ fn reference_screens_hold_in_both_languages_and_sizes() {
             ui.set_cards(ModelRc::new(VecModel::from(vec![sample_card(0)])));
             ui.set_current_title("Amber".into());
             let shelf = snapshot(&ui);
+            check_shortcuts(&shelf);
+            check(
+                &shelf,
+                "context shortcuts",
+                (w - 420, h - 32, 280, 20),
+                600,
+                bright,
+            );
             check(&shelf, "add tile", (65, 100, 54, 60), 20, bright);
             check(&shelf, "search", (72, 14, 32, 32), 10, bright);
             check(&shelf, "filters", (cx - 140, 16, 280, 28), 60, bright);
@@ -185,6 +198,7 @@ fn reference_screens_hold_in_both_languages_and_sizes() {
                 p.r > 180 && p.g > 100 && p.b < 105
             });
             check(&missing, "locate", (32, h - 175, 125, 44), 1900, bright);
+            check_shortcuts(&missing);
             ui.set_current_locked(false);
             for mode in [AppMode::Options, AppMode::Add, AppMode::Settings] {
                 ui.set_mode(mode);

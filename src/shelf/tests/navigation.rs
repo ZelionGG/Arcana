@@ -497,3 +497,120 @@ fn pad_hold_stops_on_release_focus_loss_and_panel_entry() {
     settle(&ui);
     assert_eq!(ui.get_selected(), 2);
 }
+
+#[test]
+fn long_row_hold_accelerates_and_resets_on_reversal_and_release() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    super::attach(&ui, &state);
+    for i in 0..40 {
+        let name = format!("Game {i:02}");
+        state
+            .shared()
+            .library
+            .games
+            .push(row_game(&name, &name, false, ""));
+    }
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    crate::gamepad::set_window_active(true);
+    publish(&ui, &state);
+    settle(&ui);
+    let pad = |action| apply_pad(&ui.as_weak(), &state, action);
+    pad(PadAction::Right);
+    advance_ms(16);
+    advance_ms(350);
+    assert_eq!(ui.get_selected(), 2);
+    for expected in 3..=15 {
+        advance_ms(90);
+        assert_eq!(ui.get_selected(), expected - 1);
+        advance_ms(40);
+        assert_eq!(ui.get_selected(), expected);
+    }
+    advance_ms(60);
+    assert_eq!(ui.get_selected(), 15);
+    advance_ms(3);
+    assert_eq!(ui.get_selected(), 16);
+    advance_ms(63);
+    assert_eq!(ui.get_selected(), 17);
+    pad(PadAction::Left);
+    assert_eq!(ui.get_selected(), 16);
+    advance_ms(150);
+    assert_eq!(ui.get_selected(), 16);
+    advance_ms(220);
+    assert_eq!(ui.get_selected(), 15);
+    advance_ms(90);
+    assert_eq!(ui.get_selected(), 15);
+    pad(PadAction::ReleaseRow);
+    advance_ms(500);
+    assert_eq!(ui.get_selected(), 15);
+    pad(PadAction::Right);
+    advance_ms(160);
+    assert_eq!(ui.get_selected(), 16);
+}
+
+#[test]
+fn shelf_hints_follow_input_even_when_the_pad_sends_keyboard_events() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    super::attach(&ui, &state);
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    publish(&ui, &state);
+    let hints = || {
+        advance_ms(16);
+        advance_ms(800);
+        let frame = ui.window().take_snapshot().unwrap();
+        let rows = frame.as_slice().chunks_exact(frame.width() as usize);
+        let footer = rows
+            .clone()
+            .rev()
+            .take(40)
+            .flatten()
+            .copied()
+            .collect::<Vec<_>>();
+        let filters = rows.take(52).flatten().copied().collect::<Vec<_>>();
+        (footer, filters)
+    };
+    let pad = |action| apply_pad(&ui.as_weak(), &state, action);
+    for lang in ["fr", "en"] {
+        slint::select_bundled_translation(lang).unwrap();
+        for (width, height) in [(1280, 720), (1360, 800)] {
+            ui.window().set_size(PhysicalSize::new(width, height));
+            settle(&ui);
+            let keyboard = hints();
+            pad(PadAction::Back);
+            let controller = hints();
+            assert!(
+                keyboard.0 != controller.0,
+                "controller footer {lang} {width}"
+            );
+            assert!(
+                keyboard.1 != controller.1,
+                "controller bumpers {lang} {width}"
+            );
+            pad(PadAction::Down);
+            pad(PadAction::Back);
+            assert!(hints() == controller);
+            press(&ui, Key::Escape);
+            assert!(hints() == keyboard);
+            pad(PadAction::ReleaseRow);
+            assert!(hints() == keyboard);
+        }
+    }
+    use crate::gamepad::{dispatch_queued_pad, set_gamepad, set_window_active};
+    set_window_active(false);
+    dispatch_queued_pad(&ui.as_weak(), &state.shared, PadAction::Back);
+    assert!(!ui.get_pad_hints());
+    set_window_active(true);
+    dispatch_queued_pad(&ui.as_weak(), &state.shared, PadAction::Back);
+    assert!(ui.get_pad_hints());
+    set_gamepad(&ui, false);
+    assert!(!ui.get_pad_hints());
+    dispatch_queued_pad(&ui.as_weak(), &state.shared, PadAction::Back);
+    assert!(!ui.get_pad_hints());
+}

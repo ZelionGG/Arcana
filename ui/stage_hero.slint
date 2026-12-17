@@ -115,6 +115,11 @@ export component HeroBackdrop inherits Rectangle {
 }
 
 export component StageDetails inherits Rectangle {
+    in property <bool> pad-hints;
+    in property <bool> row-focused;
+    in property <bool> typing-search;
+    in property <bool> can-go-back;
+    in property <string> empty-action;
     in property <AppMode> mode;
     in property <bool> show-library-ui;
     in property <float> ui-alpha;
@@ -354,34 +359,72 @@ export component StageDetails inherits Rectangle {
         visible: root.show-library-ui && !root.draft-stage;
         opacity: root.ui-alpha;
         spacing: 8px;
-        alignment: start;
-        Keycap { label: "←"; }
-        Keycap { label: "→"; }
-        Text { text: @tr("Move"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
-        Rectangle { width: 12px; }
-        Keycap { label: "F11"; }
-        Text { text: @tr("Fullscreen"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+        alignment: stretch;
+        if root.cards.length > 0: HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 8px;
+            alignment: start;
+            if root.pad-hints: Path {
+                width: 20px;
+                height: 20px;
+                viewbox-width: 20;
+                viewbox-height: 20;
+                fill: #efe9deeb;
+                commands: "M7 1 H13 V7 H19 V13 H13 V19 H7 V13 H1 V7 H7 Z";
+            }
+            if !root.pad-hints: Keycap { label: "←"; }
+            if !root.pad-hints: Keycap { label: "→"; }
+            Text { text: @tr("Move"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+            Rectangle { width: 12px; }
+        }
+        if !root.pad-hints || !root.typing-search: HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 8px;
+            Keycap { label: root.pad-hints ? "Start" : "F11"; }
+            Text { text: @tr("Fullscreen"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+            Rectangle { width: 12px; }
+            Keycap { label: root.pad-hints ? "Select" : "Ctrl+,"; }
+            Text { text: @tr("Settings"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+        }
         Rectangle { horizontal-stretch: 1; }
-        Keycap { label: "V"; }
-        Text { text: @tr("Artwork"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
-        Rectangle { width: 12px; }
-        Keycap { label: "O"; }
-        Text { text: @tr("Options"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
-        Rectangle { width: 12px; }
-        Keycap { label: "S"; }
-        Text { text: @tr("Library search"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
-        Rectangle { width: 12px; }
-        Keycap { label: "F"; }
-        Text { text: @tr("Favorite"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
-        Rectangle { width: 12px; }
-        Keycap { label: "↵"; }
-        Text {
-            text: root.action-label;
-            color: root.secondary;
-            font-size: 12px;
-            vertical-alignment: center;
+        if root.cards.length > 0 && (!root.pad-hints || !root.typing-search): HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 8px;
+            alignment: start;
+            if !root.pad-hints: Keycap { label: "V"; }
+            if !root.pad-hints: Text { text: @tr("Artwork"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+            if !root.pad-hints: Rectangle { width: 12px; }
+            Keycap { label: root.pad-hints ? "X" : "O"; round: root.pad-hints; }
+            Text { text: @tr("Options"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+            Rectangle { width: 12px; }
+            if !root.pad-hints: Keycap { label: "S"; }
+            if !root.pad-hints: Text { text: @tr("Library search"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+            if !root.pad-hints: Rectangle { width: 12px; }
+            Keycap { label: root.pad-hints ? "Y" : "F"; round: root.pad-hints; }
+            Text { text: @tr("Favorite"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+            Rectangle { width: 12px; }
+        }
+        if root.pad-hints && root.can-go-back: HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 8px;
+            Keycap { label: "B"; round: true; }
+            Text { text: @tr("Back"); color: root.secondary; font-size: 12px; vertical-alignment: center; }
+        }
+        if !root.pad-hints || !root.typing-search || root.cards.length == 0: HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 8px;
+            if root.pad-hints && root.can-go-back: Rectangle { width: 12px; }
+            Keycap { label: root.pad-hints ? "A" : "↵"; round: root.pad-hints; }
+            Text {
+                text: root.pad-hints && !root.row-focused && !root.typing-search ? @tr("Confirm")
+                    : root.cards.length == 0 ? root.empty-action : root.action-label;
+                color: root.secondary;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
         }
     }
+
 }
 
 export component NoticeBanner inherits Rectangle {

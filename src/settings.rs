@@ -315,7 +315,7 @@ fn commit_settings(window: &MainWindow, state: &AppState, write: PinWrite, leave
     window
         .global::<SettingsBridge>()
         .set_show_store_badges(next.show_store_badges);
-    crate::gamepad::set_gamepad(next.gamepad_navigation);
+    crate::gamepad::set_gamepad(window, next.gamepad_navigation);
     let _ = import::sync_autostart(&next);
     crate::tray::apply(window, state);
     if !next.system_tray && !window.window().is_visible() {

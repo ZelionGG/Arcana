@@ -170,7 +170,7 @@ fn apply_restore(window: &MainWindow, state: &AppState, library: Library, settin
         c.shown_hero_key = None;
     });
     crate::apply_window_settings(window, &settings);
-    crate::gamepad::set_gamepad(settings.gamepad_navigation);
+    crate::gamepad::set_gamepad(window, settings.gamepad_navigation);
     let _ = arcana::import::sync_autostart(&settings);
     crate::tray::apply(window, state);
     crate::proton_panel::reload_protons(window, state);

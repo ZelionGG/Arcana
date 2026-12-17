@@ -16,7 +16,10 @@ static GAMEPAD_ON: AtomicBool = AtomicBool::new(true);
 static WINDOW_ACTIVE: AtomicBool = AtomicBool::new(false);
 static GAME_IN_FRONT: AtomicBool = AtomicBool::new(false);
 
-pub(crate) fn set_gamepad(on: bool) {
+pub(crate) fn set_gamepad(ui: &MainWindow, on: bool) {
+    if !on {
+        ui.set_pad_hints(false);
+    }
     GAMEPAD_ON.store(on, Ordering::Relaxed);
 }
 
@@ -93,6 +96,11 @@ pub(crate) fn spawn_gamepad(ui: &MainWindow, shared: Arc<Mutex<SharedState>>) {
         let mut last_stick = Instant::now() - Duration::from_secs(1);
         loop {
             while let Some(gilrs::Event { id, event, .. }) = gilrs.next_event() {
+                if matches!(event, gilrs::EventType::Disconnected)
+                    && gilrs.gamepads().next().is_none()
+                {
+                    let _ = ui.upgrade_in_event_loop(|ui| ui.set_pad_hints(false));
+                }
                 let action = match event {
                     gilrs::EventType::ButtonPressed(button, code) => match button {
                         gilrs::Button::DPadLeft | gilrs::Button::DPadRight => {
@@ -245,10 +253,13 @@ fn apply_pin_pad(pin: &HiddenPinBridge<'_>, action: PadAction) {
 }
 
 pub(crate) fn send_key(ui: &MainWindow, key: Key) {
+    // Navigation reuses Slint key events. These are not physical keyboard input.
+    ui.set_synthetic_key(true);
     ui.window()
         .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
     ui.window()
         .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    ui.set_synthetic_key(false);
 }
 
 fn apply_mode_pad(ui: &MainWindow, state: &AppState, action: PadAction) {
@@ -286,6 +297,7 @@ pub(crate) fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: 
         ui.invoke_release_pad();
         return;
     }
+    ui.set_pad_hints(true);
     let ob = ui.global::<OnboardingBridge>();
     let settings = ui.global::<SettingsBridge>();
     if settings.get_archive_phase() == crate::ArchivePhase::Confirm {

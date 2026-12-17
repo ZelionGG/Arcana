@@ -190,6 +190,9 @@ msgstr "Add a SteamGridDB API key in Settings to unlock this source."
 msgid "Stop"
 msgstr "Stop"
 
+msgid "Confirm"
+msgstr "Confirm"
+
 msgid "Confirm?"
 msgstr "Confirm?"
 
