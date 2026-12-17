@@ -44,6 +44,7 @@ Running Arcana also adds Arcana itself to the application menu.
 - Add an Epic game that is already installed. Arcana reads the Epic launcher's install journal and opens the game with the Epic protocol. It does not install the game. The session counts toward the playtime Arcana keeps. Closing the game does not quit the Epic launcher.
 - Add the Epic Games Launcher preview. If it is already the handler for its link, Arcana adds a tile that opens it. If not, Arcana downloads the official AppImage into `~/Applications`, registers it, then adds that same tile.
 - For a game that is not from Steam or Epic, choose a Proton build, set launch arguments, set game arguments, and set a command to run before launch. A Linux game has a Steam runtime or runs on the host, plus those same game arguments.
+- If a Windows or native Linux game file is missing, choose **Locate game**, browse to the file in Options, then save. The game stays closed until you choose Play. Steam and Epic manage their own game files.
 - For a Windows game, change the executable and the prefix folder from Options. The previous prefix folder stays on disk.
 - Rename a game from Options. The id, the prefix folder, and the shortcut file name stay the same.
 - Removing a game saves the library before deleting its artwork, menu shortcut or optional prefix. If saving fails, you can retry in the same dialog. Arcana keeps shared prefixes and reports any files left behind after cleanup. Client installations require a new prefix folder.

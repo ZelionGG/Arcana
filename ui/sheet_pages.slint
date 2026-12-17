@@ -10,6 +10,11 @@ import { ArtChoiceMode, ArtTab } from "types.slint";
 export component OptionsBody inherits VerticalLayout {
     in property <bool> current-steam;
     in property <bool> current-native;
+    in property <bool> return-to-remove;
+    in property <bool> active;
+    in property <bool> locating;
+    changed active => { if root.active { artwork.focus(); } }
+    changed locating => { if root.active && !root.locating { save.focus(); } }
     in property <[string]> protons;
     in property <color> ink;
     callback close();
@@ -27,7 +32,13 @@ export component OptionsBody inherits VerticalLayout {
             font-weight: 500;
             horizontal-stretch: 1;
         }
-        SheetClose { clicked => { root.close(); } }
+        SheetClose {
+            init => {
+                if root.return-to-remove { remove.focus(); }
+                else if root.active && !root.locating { self.focus(); }
+            }
+            clicked => { root.close(); }
+        }
     }
     ScrollView {
         vertical-stretch: 1;
@@ -46,8 +57,8 @@ export component OptionsBody inherits VerticalLayout {
                     edited(text) => { SheetBridge.edit-title = text; }
                 }
             }
-            if !root.current-steam && !root.current-native: FieldBlock {
-                label: @tr("Windows executable");
+            if !root.current-steam: FieldBlock {
+                label: root.current-native ? @tr("Game file") : @tr("Windows executable");
                 VerticalLayout {
                     spacing: 6px;
                     HorizontalLayout {
@@ -60,6 +71,7 @@ export component OptionsBody inherits VerticalLayout {
                         }
                         DialogButton {
                             label: @tr("Browse");
+                            init => { if root.locating && !root.return-to-remove { self.focus(); } }
                             clicked => { SheetBridge.pick-game-exe(); }
                         }
                     }
@@ -162,7 +174,7 @@ export component OptionsBody inherits VerticalLayout {
             }
             HorizontalLayout {
                 spacing: 8px;
-                DialogButton {
+                artwork := DialogButton {
                     horizontal-stretch: 1;
                     quiet: true;
                     label: @tr("Artwork…");
@@ -177,7 +189,7 @@ export component OptionsBody inherits VerticalLayout {
             }
             HorizontalLayout {
                 spacing: 8px;
-                DialogButton {
+                remove := DialogButton {
                     horizontal-stretch: 0;
                     label: @tr("Remove");
                     danger: true;
@@ -189,7 +201,7 @@ export component OptionsBody inherits VerticalLayout {
                     label: @tr("Cancel");
                     clicked => { root.close(); }
                 }
-                DialogButton {
+                save := DialogButton {
                     horizontal-stretch: 0;
                     label: @tr("Save");
                     primary: true;

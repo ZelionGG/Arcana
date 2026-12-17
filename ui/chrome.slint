@@ -130,6 +130,7 @@ export component Chip inherits Rectangle {
 
 
 export component StageButton inherits Rectangle {
+    in property <bool> focusable: true;
     in property <string> label;
     in property <bool> enabled: true;
     callback clicked();
@@ -171,7 +172,7 @@ export component StageButton inherits Rectangle {
 
     keys := ButtonFocus {
         border-radius: root.border-radius;
-        enabled: root.enabled;
+        enabled: root.enabled && root.focusable;
         activate => { root.clicked(); }
     }
 }

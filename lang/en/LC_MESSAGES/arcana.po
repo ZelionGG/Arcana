@@ -46,6 +46,12 @@ msgstr "Fullscreen"
 msgid "Locked"
 msgstr "Locked"
 
+msgid "Locate game"
+msgstr "Locate game"
+
+msgid "Game file not found"
+msgstr "Game file not found"
+
 msgid "Play"
 msgstr "Play"
 

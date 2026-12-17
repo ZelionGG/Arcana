@@ -52,9 +52,6 @@ export component MainWindow inherits Window {
 
     in-out property <string> current-title: "";
     in-out property <bool> current-locked: false;
-    property <bool> warn-hover: false;
-    property <float> warn-tip: root.warn-hover && root.current-locked && !root.current-running ? 1 : 0;
-    animate warn-tip { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     in-out property <bool> current-steam: false;
     in-out property <bool> current-native: false;
     in-out property <bool> current-running: false;
@@ -711,8 +708,6 @@ export component MainWindow inherits Window {
         shot-w: root.shot-w;
         shot-h: root.shot-h;
         shot-gap: root.shot-gap;
-        warn-tip: root.warn-tip;
-        warn-hover <=> root.warn-hover;
         ink: root.ink;
         secondary: root.secondary;
         muted: root.muted;

@@ -46,6 +46,12 @@ msgstr "Plein écran"
 msgid "Locked"
 msgstr "Verrouillé"
 
+msgid "Locate game"
+msgstr "Localiser le jeu"
+
+msgid "Game file not found"
+msgstr "Fichier du jeu introuvable"
+
 msgid "Play"
 msgstr "Jouer"
 

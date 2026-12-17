@@ -125,9 +125,10 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &AppState) {
         };
         game
     };
-    if game.is_locked() {
-        set_notice(&window, NoticeKind::Missing, None);
+    // A file can disappear or return between rendering and activation.
+    if game.is_locked() || window.get_current_locked() {
         publish(&window, state);
+        window.invoke_request_options();
         return;
     }
     let (prep, refresh) = {

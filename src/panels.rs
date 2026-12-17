@@ -91,7 +91,7 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &AppState) {
             return;
         };
         let decision = launch_paths(
-            game.kind == GameKind::Umu,
+            game.kind,
             running,
             &game.path,
             &game.prefix,
@@ -106,10 +106,10 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &AppState) {
             };
         }
         if game.kind == GameKind::Native {
-            game.runtime = crate::add_game::runtime_at(
-                window.global::<SheetBridge>().get_edit_runtime_index(),
-            )
-            .to_string();
+            let index = window.global::<SheetBridge>().get_edit_runtime_index();
+            if index != crate::add_game::runtime_index(&game.runtime) {
+                game.runtime = crate::add_game::runtime_at(index).to_string();
+            }
         }
         if !steam {
             game.gamemode = window.global::<SheetBridge>().get_edit_gamemode();
@@ -136,10 +136,8 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &AppState) {
             .filter(|part| !part.is_empty())
             .collect();
         game.hidden = window.global::<SheetBridge>().get_edit_hidden();
-        if game.kind == GameKind::Umu {
-            game.path = decision.path;
-            game.prefix = decision.prefix;
-        }
+        game.path = decision.path;
+        game.prefix = decision.prefix;
         let title_changed = apply_renamed_title(game, &edited_title);
         let shown = game.title.clone();
         if edited_title != shown {
@@ -219,14 +217,14 @@ struct LaunchPaths {
 }
 
 fn launch_paths(
-    windows: bool,
+    kind: GameKind,
     running: bool,
     previous_path: &str,
     previous_prefix: &str,
     edited_path: &str,
     edited_prefix: &str,
 ) -> LaunchPaths {
-    if !windows {
+    if matches!(kind, GameKind::Steam | GameKind::Epic) {
         return LaunchPaths {
             path: previous_path.to_string(),
             prefix: previous_prefix.to_string(),
@@ -235,7 +233,11 @@ fn launch_paths(
         };
     }
     let edited_path = edited_path.trim();
-    let edited_prefix = edited_prefix.trim();
+    let edited_prefix = if kind == GameKind::Native {
+        previous_prefix
+    } else {
+        edited_prefix.trim()
+    };
     if running {
         let changed =
             edited_path != previous_path.trim() || edited_prefix != previous_prefix.trim();
@@ -246,7 +248,7 @@ fn launch_paths(
             running_notice: changed,
         };
     }
-    let prefix_empty = edited_prefix.is_empty();
+    let prefix_empty = kind == GameKind::Umu && edited_prefix.is_empty();
     LaunchPaths {
         path: edited_path.to_string(),
         prefix: if prefix_empty {
@@ -440,9 +442,11 @@ fn run_tool(ui: &slint::Weak<MainWindow>, state: &AppState, tool: PrefixTool) {
 fn pick_game_exe(ui: &MainWindow, lang: &str) {
     let current = ui.global::<SheetBridge>().get_edit_path().to_string();
     let all_files = arcana::i18n::label(lang, "All files", "Tous les fichiers");
-    let mut dialog = rfd::FileDialog::new()
-        .add_filter("Windows", &["exe"])
-        .add_filter(all_files, &["*"]);
+    let mut dialog = rfd::FileDialog::new();
+    if !ui.get_current_native() {
+        dialog = dialog.add_filter("Windows", &["exe"]);
+    }
+    dialog = dialog.add_filter(all_files, &["*"]);
     if let Some(parent) = std::path::Path::new(current.trim()).parent() {
         if parent.is_dir() {
             dialog = dialog.set_directory(parent);
@@ -528,12 +532,12 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_renamed_title, kept_title, launch_paths};
+    use super::{apply_renamed_title, kept_title, launch_paths, GameKind};
 
     #[test]
     fn launch_paths_follow_the_options_rules() {
         let missing = launch_paths(
-            true,
+            GameKind::Umu,
             false,
             "/old/game.exe",
             "/old/prefix",
@@ -546,7 +550,7 @@ mod tests {
         assert!(!missing.running_notice);
 
         let empty = launch_paths(
-            true,
+            GameKind::Umu,
             false,
             "/old/game.exe",
             "/old/prefix",
@@ -559,7 +563,7 @@ mod tests {
         assert!(!empty.running_notice);
 
         let fresh = launch_paths(
-            true,
+            GameKind::Umu,
             false,
             "/old/game.exe",
             "/old/prefix",
@@ -572,7 +576,7 @@ mod tests {
         assert!(!fresh.running_notice);
 
         let running = launch_paths(
-            true,
+            GameKind::Umu,
             true,
             "/old/game.exe",
             "/old/prefix",
@@ -585,7 +589,7 @@ mod tests {
         assert!(running.running_notice);
 
         let untouched = launch_paths(
-            true,
+            GameKind::Umu,
             true,
             "/old/game.exe",
             "/old/prefix",
@@ -595,7 +599,7 @@ mod tests {
         assert!(!untouched.running_notice);
         assert!(!untouched.keep_open);
 
-        let steam = launch_paths(false, false, "123", "", "/nope.exe", "/pfx");
+        let steam = launch_paths(GameKind::Steam, false, "123", "", "/nope.exe", "/pfx");
         assert_eq!(steam.path, "123");
         assert_eq!(steam.prefix, "");
         assert!(!steam.keep_open);

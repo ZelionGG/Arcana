@@ -141,8 +141,10 @@ export component StageDetails inherits Rectangle {
     in property <length> shot-w;
     in property <length> shot-h;
     in property <length> shot-gap;
-    in property <float> warn-tip;
-    in-out property <bool> warn-hover;
+    property <bool> missing: root.current-locked && !root.current-running;
+    property <string> action-label: root.current-running
+        ? (root.confirm-stop ? @tr("Confirm?") : @tr("Stop"))
+        : root.missing ? @tr("Locate game") : @tr("Play");
     in property <color> ink;
     in property <color> secondary;
     in property <color> muted;
@@ -171,26 +173,38 @@ export component StageDetails inherits Rectangle {
         visible: root.show-library-ui && !root.draft-stage && root.cards.length > 0;
         opacity: root.ui-alpha;
 
+        if root.missing: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            WarnMark { width: 18px; height: 18px; }
+            Text {
+                text: @tr("Game file not found");
+                color: Palette.warn;
+                font-size: 15px;
+                vertical-alignment: center;
+            }
+        }
         HorizontalLayout {
             spacing: 12px;
             alignment: start;
-            play-btn := PrimaryStageButton {
-                label: root.current-running
-                    ? (root.confirm-stop ? @tr("Confirm?") : @tr("Stop"))
-                    : @tr("Play");
-                enabled: root.current-running || !root.current-locked;
+            PrimaryStageButton {
+                focusable: root.mode == AppMode.shelf;
+                label: root.action-label;
+                locate: root.missing;
                 running: root.current-running;
                 confirming: root.confirm-stop;
-                bg: root.play-bg;
-                hover-bg: root.play-hover-bg;
-                fg: root.play-fg;
+                bg: root.missing ? Palette.cream : root.play-bg;
+                hover-bg: root.missing ? Palette.cream-hover : root.play-hover-bg;
+                fg: root.missing ? Palette.ink : root.play-fg;
                 clicked => { if (root.mode == AppMode.shelf) { root.play(); } }
             }
-            options-btn := StageButton {
+            StageButton {
+                focusable: root.mode == AppMode.shelf;
                 label: @tr("Options");
                 clicked => { if (root.mode == AppMode.shelf) { root.request-options(); } }
             }
             stage-heart := HeartButton {
+                focusable: root.mode == AppMode.shelf;
                 filled: root.cards.length > 0
                     ? root.cards[clamp(root.selected, 0, root.cards.length - 1)].favorite
                     : false;
@@ -198,18 +212,6 @@ export component StageDetails inherits Rectangle {
                     ? root.cards[clamp(root.selected, 0, root.cards.length - 1)].id
                     : "";
                 clicked => { if (root.mode == AppMode.shelf) { root.toggle-favorite(); } }
-            }
-            if root.current-locked && !root.current-running: Rectangle {
-                width: 20px;
-                height: 40px;
-                WarnMark {
-                    y: (parent.height - self.height) / 2;
-                    width: 20px;
-                    height: 20px;
-                }
-                TouchArea {
-                    changed has-hover => { root.warn-hover = self.has-hover; }
-                }
             }
         }
 
@@ -374,33 +376,10 @@ export component StageDetails inherits Rectangle {
         Rectangle { width: 12px; }
         Keycap { label: "↵"; }
         Text {
-            text: root.current-running
-                ? (root.confirm-stop ? @tr("Confirm?") : @tr("Stop"))
-                : @tr("Play");
+            text: root.action-label;
             color: root.secondary;
             font-size: 12px;
             vertical-alignment: center;
-        }
-    }
-
-    if root.warn-tip > 0.01: Rectangle {
-        x: stage-controls.x + play-btn.width + options-btn.width + stage-heart.width + 36px;
-        y: stage-controls.y - 8px - self.height;
-        width: 280px;
-        height: tip-copy.preferred-height + 16px;
-        opacity: root.warn-tip;
-        background: #19191b;
-        border-radius: 8px;
-        border-width: 1px;
-        border-color: #ffffff14;
-        tip-copy := Text {
-            x: 10px;
-            y: 8px;
-            width: 260px;
-            wrap: word-wrap;
-            text: @tr("The file cannot be found. The game will not launch.");
-            color: #efe9de;
-            font-size: 13px;
         }
     }
 }

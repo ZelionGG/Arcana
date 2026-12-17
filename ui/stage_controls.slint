@@ -2,6 +2,7 @@ import { ButtonFocus } from "chrome.slint";
 import { Palette, Controls } from "theme.slint";
 
 export component HeartButton inherits Rectangle {
+    in property <bool> focusable: true;
     in property <bool> filled: false;
     in property <string> game-id;
     callback clicked();
@@ -60,14 +61,17 @@ export component HeartButton inherits Rectangle {
     }
 
     keys := ButtonFocus {
+        enabled: root.focusable;
         border-radius: root.border-radius;
         activate => { root.clicked(); }
     }
 }
 
 export component PrimaryStageButton inherits Rectangle {
+    in property <bool> focusable: true;
     in property <string> label;
     in property <bool> enabled: true;
+    in property <bool> locate: false;
     in property <bool> show-play-icon: true;
     in property <bool> running: false;
     in property <bool> confirming: false;
@@ -108,7 +112,17 @@ export component PrimaryStageButton inherits Rectangle {
         padding-right: 22px;
         spacing: 8px;
         alignment: center;
-        if root.show-play-icon: Path {
+        if root.locate: Path {
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            stroke: root.active-fg;
+            stroke-width: 2px;
+            commands: "M3 19V5Q3 3 5 3H10L13 6H20Q22 6 22 8V11M3 19L6 11H23L20 20H4Z";
+        }
+        if root.show-play-icon && !root.locate: Path {
             y: (parent.height - self.height) / 2;
             width: 14px;
             height: 14px;
@@ -133,7 +147,7 @@ export component PrimaryStageButton inherits Rectangle {
 
     keys := ButtonFocus {
         border-radius: root.border-radius;
-        enabled: root.enabled;
+        enabled: root.enabled && root.focusable;
         activate => { root.clicked(); }
     }
 }

@@ -179,6 +179,13 @@ fn reference_screens_hold_in_both_languages_and_sizes() {
             check(&shelf, "filters", (cx - 140, 16, 280, 28), 60, bright);
             check(&shelf, "selected tile", (180, 80, 120, 120), 8000, red);
             check(&shelf, "play", (32, h - 195, 120, 90), 1700, bright);
+            ui.set_current_locked(true);
+            let missing = snapshot(&ui);
+            check(&missing, "missing file", (32, h - 225, 250, 50), 90, |p| {
+                p.r > 180 && p.g > 100 && p.b < 105
+            });
+            check(&missing, "locate", (32, h - 175, 125, 44), 1900, bright);
+            ui.set_current_locked(false);
             for mode in [AppMode::Options, AppMode::Add, AppMode::Settings] {
                 ui.set_mode(mode);
                 let frame = snapshot(&ui);
