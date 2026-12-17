@@ -489,3 +489,86 @@ fn both_titles_shade_only_the_text_on_bright_artwork() {
     }
     assert!(caption > 20 && brand > 50);
 }
+
+#[test]
+fn play_icon_and_label_keep_contrast_when_selection_changes() {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().unwrap();
+    ui.window().set_size(PhysicalSize::new(1280, 720));
+    ui.set_library_empty(false);
+    ui.set_cards(ModelRc::new(VecModel::from(vec![sample_card(0)])));
+    snapshot(&ui);
+
+    for dark in [true, false, true] {
+        crate::stage::apply_play_accent(
+            &ui,
+            dark.then_some(arcana::wallpaper::IconAccent {
+                bg: [38, 65, 98],
+                hover_bg: [48, 75, 108],
+                dark_text: false,
+            }),
+        );
+        for delay in [0, 16, 46] {
+            advance_ms(delay);
+            let frame = ui.window().take_snapshot().unwrap();
+            let rows = frame
+                .as_slice()
+                .chunks_exact(frame.width() as usize)
+                .skip(559)
+                .take(20);
+            for (name, range) in [("icon", 48..78), ("label", 80..134)] {
+                let pixels = rows.clone().flat_map(|row| &row[range.clone()]);
+                let contrast =
+                    pixels.clone().map(|p| p.r).max().unwrap() - pixels.map(|p| p.r).min().unwrap();
+                assert!(
+                    contrast > 100,
+                    "{name} lost contrast on dark={dark} after {delay} ms"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn play_returns_to_the_bottom_only_after_browsing_stops() {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().unwrap();
+    ui.set_library_empty(false);
+    ui.set_cards(ModelRc::new(VecModel::from(
+        (0..4).map(sample_card).collect::<Vec<_>>(),
+    )));
+    let shots = || ModelRc::new(VecModel::from(vec![sample_card(1).cover]));
+    for (w, h) in [(1280, 720), (1360, 800)] {
+        ui.window().set_size(PhysicalSize::new(w, h));
+        let controls = |frame: &slint::SharedPixelBuffer<slint::Rgba8Pixel>| {
+            frame
+                .as_slice()
+                .chunks_exact(w as usize)
+                .skip(h as usize - 350)
+                .take(110)
+                .flat_map(|row| row[32..160].iter().copied())
+                .collect::<Vec<_>>()
+        };
+        let low = controls(&snapshot(&ui));
+        ui.set_current_shots(shots());
+        let high = controls(&snapshot(&ui));
+        assert!(low != high);
+        ui.set_selected(1);
+        ui.set_current_shots(ModelRc::default());
+        advance_ms(16);
+        for (index, delay) in [(2, 130), (3, 130), (2, 62), (1, 62)] {
+            advance_ms(delay);
+            ui.set_selected(index);
+            if index == 3 {
+                ui.set_current_shots(shots());
+            } else {
+                ui.set_current_shots(ModelRc::default());
+            }
+            advance_ms(0);
+            assert!(controls(&ui.window().take_snapshot().unwrap()) == high);
+        }
+        advance_ms(200);
+        advance_ms(250);
+        assert!(controls(&ui.window().take_snapshot().unwrap()) == low);
+    }
+}

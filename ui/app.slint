@@ -215,7 +215,17 @@ export component MainWindow inherits Window {
     property <length> shot-w: (root.width - 64px - 3 * root.shot-gap) / 4;
     property <length> shot-h: min(root.shot-w * 9 / 16, root.height * 0.24);
     property <length> shots-y: root.height - root.shot-h - 44px;
-    property <length> target-shots-lift: root.has-shots ? (root.shot-h + 64px) : 72px;
+    // Bridge consecutive selections at the 130ms and 62ms repeat intervals.
+    property <bool> keep-raised;
+    changed has-shots => {
+        if root.has-shots { root.keep-raised = true; }
+    }
+    lower-controls := Timer {
+        interval: 180ms;
+        running: root.keep-raised && !root.has-shots;
+        triggered => { root.keep-raised = false; }
+    }
+    property <length> target-shots-lift: root.has-shots || (root.keep-raised && !root.draft-stage && root.cards.length > 0) ? (root.shot-h + 64px) : 72px;
     property <length> smooth-shots-lift: root.target-shots-lift;
     property <length> stage-bottom: root.height - root.smooth-shots-lift;
     out property <float> launch-t: root.mode == AppMode.launching ? 1.0 : 0.0;
@@ -409,6 +419,7 @@ export component MainWindow inherits Window {
     }
 
     changed selected => {
+        if lower-controls.running { lower-controls.restart(); }
         root.scroll-target = 0px;
         if (root.cards.length > 0) {
             let next-card = root.cards[clamp(root.selected, 0, root.cards.length - 1)];
@@ -806,7 +817,7 @@ export component MainWindow inherits Window {
         current-session: root.current-session;
         current-release-year: root.current-release-year;
         current-genres: root.current-genres;
-        has-shots: root.has-shots;
+        has-shots: root.has-shots && root.stage-bottom <= root.shots-y;
         current-shots: root.current-shots;
         shot-is-video: root.shot-is-video;
         shots-y: root.shots-y;

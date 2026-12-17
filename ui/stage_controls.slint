@@ -84,11 +84,11 @@ export component PrimaryStageButton inherits Rectangle {
     accessible-label: root.label;
     accessible-enabled: root.enabled;
 
-    property <color> active-bg: root.running
-        ? (root.confirming
-            ? (touch.has-hover ? #e03535 : #cf2a2a)
-            : (touch.has-hover ? Palette.danger-hover : Palette.danger))
-        : (touch.has-hover && root.enabled ? root.hover-bg : root.bg);
+    // Change the game palette atomically. Only hover and stop confirmation fade.
+    property <float> hover-amount: touch.has-hover && root.enabled ? 1 : 0;
+    property <color> stop-bg: root.confirming
+        ? (touch.has-hover ? #e03535 : #cf2a2a)
+        : (touch.has-hover ? Palette.danger-hover : Palette.danger);
     property <color> active-fg: root.running ? Palette.cream : root.fg;
     property <float> press: touch.pressed && root.enabled ? 0.96 : 1;
 
@@ -103,8 +103,8 @@ export component PrimaryStageButton inherits Rectangle {
     drop-shadow-color: #00000080;
     drop-shadow-offset-y: root.running ? 0px : 2px;
     opacity: root.enabled ? 1 : 0.45;
-    background: self.active-bg;
-    animate background, border-color { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    background: root.running ? root.stop-bg : root.hover-bg.mix(root.bg, root.hover-amount);
+    animate hover-amount, stop-bg, border-color { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     animate press { duration: Controls.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
 
     HorizontalLayout {
