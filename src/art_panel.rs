@@ -35,6 +35,7 @@ pub(crate) fn purge_visuals_ram(ui: &MainWindow, state: &AppState) {
     });
     let art = ui.global::<ArtBridge>();
     art.set_items(ModelRc::new(VecModel::from(Vec::<ArtItem>::new())));
+    art.set_customized(false);
     art.set_loading(false);
     art.set_picked_key(SharedString::new());
     ui.set_draft_card(GameCard {
@@ -107,13 +108,19 @@ fn open_visuals_panel(ui: &MainWindow, state: &AppState) {
 }
 
 fn sync_art_gallery_ui(ui: &MainWindow, state: &AppState) {
-    let (tab, source_filter, mode_code, mut picked_key) = {
+    let (tab, source_filter, mode_code, mut picked_key, customized) = {
         let ui_st = state.ui();
         let Some(ref session) = ui_st.visuals else {
             return;
         };
         let (mc, pk) = choice_mode_code(&session.decisions[session.tab]);
-        (session.tab, session.source_filter, mc, pk)
+        (
+            session.tab,
+            session.source_filter,
+            mc,
+            pk,
+            session.manual_locked.contains(&true),
+        )
     };
 
     let filtered = filtered_thumbs_for(tab, source_filter);
@@ -141,6 +148,7 @@ fn sync_art_gallery_ui(ui: &MainWindow, state: &AppState) {
     let art = ui.global::<ArtBridge>();
     art.set_tab(art_tab_from_index(tab));
     art.set_source_filter(source_filter);
+    art.set_customized(customized);
     art.set_choice_mode(mode_code);
     art.set_picked_key(picked_key.into());
     art.set_items(ModelRc::new(VecModel::from(items)));

@@ -51,6 +51,7 @@ Running Arcana also adds Arcana itself to the application menu.
 - Give a game a category, or hide it from the main row.
 - Create a menu shortcut for a game.
 - Open Winecfg or Winetricks for a game that is not from Steam or Epic.
+- When adding a game, Arcana selects artwork automatically. Expand **Artwork** to change the icon, background or logo. Esc or the controller’s Back action collapses the section and keeps your choices. You can add the game while artwork is loading.
 - Search artwork for the icon, the background, and the logo. Take a result from Steam, Xbox, or SteamGridDB, pick a local file, or leave the slot on automatic or none.
 - Save a SteamGridDB API key, and allow NSFW icons from that source.
 - Press Tab to move between focusable controls. A two-tone outline marks the focused button or checkbox. Press Enter or Space to activate it.

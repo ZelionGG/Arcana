@@ -1,7 +1,8 @@
+import { Palette, Controls } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { ComboBox, LineEdit, TextArea } from "fields.slint";
 import {
-    ArtThumbCard, Chip, DialogButton, FieldBlock, SheetClose, SteamSelect, ToggleRow,
+    ArtThumbCard, ButtonFocus, Chip, DialogButton, FieldBlock, SheetClose, SteamSelect, ToggleRow,
 } from "chrome.slint";
 import { ArtBridge, SheetBridge } from "bridges.slint";
 import { ArtChoiceMode, ArtTab } from "types.slint";
@@ -199,7 +200,7 @@ export component OptionsBody inherits VerticalLayout {
     }
 }
 
-export component AddBody inherits VerticalLayout {
+component AddFields inherits VerticalLayout {
     in property <color> ink;
     in property <color> secondary;
     in property <color> muted;
@@ -234,7 +235,7 @@ export component AddBody inherits VerticalLayout {
                 }
             }
             DialogButton {
-                label: @tr("Choose a file");
+                label: @tr("Browse");
                 clicked => { SheetBridge.pick-exe(); }
             }
         }
@@ -248,6 +249,7 @@ export component AddBody inherits VerticalLayout {
                 label: @tr("Game arguments");
                 LineEdit {
                     text: SheetBridge.add-game-arguments;
+                    changed has-focus => { SheetBridge.add-editing = self.has-focus; }
                     edited(text) => { SheetBridge.add-game-arguments = text; }
                 }
             }
@@ -274,6 +276,7 @@ export component AddBody inherits VerticalLayout {
     Text { text: @tr("Title"); color: root.secondary; font-size: 12px; font-weight: 500; }
     LineEdit {
         text: SheetBridge.new-title;
+        changed has-focus => { SheetBridge.add-editing = self.has-focus; }
         edited(text) => {
             SheetBridge.new-title = text;
             SheetBridge.edit-new-title(text);
@@ -288,17 +291,55 @@ export component AddBody inherits VerticalLayout {
     }
 }
 
-export component VisualsBody inherits VerticalLayout {
-    in property <color> secondary;
+component ArtworkGrid inherits Rectangle {
     in property <color> muted;
-
-    spacing: 12px;
-    vertical-stretch: 1;
+    width: 416px;
+    height: max(1, root.row-count) * (root.cell-h + root.cell-gap);
     property <int> cols: ArtBridge.tab == ArtTab.tile ? 3 : 2;
     property <length> cell-gap: 10px;
     property <length> cell-w: ArtBridge.tab == ArtTab.tile ? 132px : 203px;
     property <length> cell-h: ArtBridge.tab == ArtTab.tile ? 152px : (ArtBridge.tab == ArtTab.banner ? 140px : 120px);
     property <int> row-count: floor((ArtBridge.items.length + self.cols - 1) / self.cols);
+
+    if ArtBridge.loading && ArtBridge.items.length == 0: Text {
+        x: 0px;
+        y: 36px;
+        width: 416px;
+        text: @tr("Searching artwork…");
+        color: root.muted;
+        font-size: 13px;
+        horizontal-alignment: center;
+    }
+
+    if !ArtBridge.loading && ArtBridge.items.length == 0: Text {
+        x: 0px;
+        y: 36px;
+        width: 416px;
+        text: @tr("No artwork found for this filter.");
+        color: root.muted;
+        font-size: 13px;
+        horizontal-alignment: center;
+    }
+
+    for item[idx] in ArtBridge.items: ArtThumbCard {
+        x: mod(idx, root.cols) * (root.cell-w + root.cell-gap);
+        y: floor(idx / root.cols) * (root.cell-h + root.cell-gap);
+        width: root.cell-w;
+        height: root.cell-h;
+        item: item;
+        tab: ArtBridge.tab;
+        picked: ArtBridge.picked-key != "" && item.key == ArtBridge.picked-key;
+        clicked => { ArtBridge.pick-item(idx); }
+    }
+}
+
+export component VisualsBody inherits VerticalLayout {
+    in property <bool> inline-gallery: false;
+    in property <color> secondary;
+    in property <color> muted;
+
+    spacing: 12px;
+    vertical-stretch: 1;
 
     VerticalLayout {
         spacing: 6px;
@@ -308,6 +349,7 @@ export component VisualsBody inherits VerticalLayout {
             LineEdit {
                 horizontal-stretch: 1;
                 text: ArtBridge.query;
+                changed has-focus => { SheetBridge.add-editing = self.has-focus; }
                 edited(text) => {
                     ArtBridge.query = text;
                     ArtBridge.edit-query(text);
@@ -406,41 +448,91 @@ export component VisualsBody inherits VerticalLayout {
         wrap: word-wrap;
     }
 
-    ScrollView {
+    if root.inline-gallery: ArtworkGrid {
+        muted: root.muted;
+    }
+    if !root.inline-gallery: ScrollView {
         vertical-stretch: 1;
         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
         content-width: 416px;
-        content-height: max(120px, root.row-count * (root.cell-h + root.cell-gap));
-
-        if ArtBridge.loading && ArtBridge.items.length == 0: Text {
+        content-height: grid.height;
+        grid := ArtworkGrid {
+            y: 0px;
             x: 0px;
-            y: 36px;
-            width: 416px;
-            text: @tr("Searching artwork…");
-            color: root.muted;
-            font-size: 13px;
-            horizontal-alignment: center;
+            muted: root.muted;
         }
+    }
+}
 
-        if !ArtBridge.loading && ArtBridge.items.length == 0: Text {
-            x: 0px;
-            y: 36px;
-            width: 416px;
-            text: @tr("No artwork found for this filter.");
-            color: root.muted;
-            font-size: 13px;
-            horizontal-alignment: center;
+export component AddBody inherits ScrollView {
+    in property <color> ink;
+    in property <color> secondary;
+    in property <color> muted;
+    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+    content-width: self.width;
+    content-height: body.height;
+    changed expanded => { header.focus(); }
+    property <bool> expanded: SheetBridge.add-art-open;
+    property <float> reveal: root.expanded ? 1 : 0;
+    animate reveal { duration: 200ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    changed reveal => {
+        root.content-y = -root.reveal * min(header.y, max(0px, body.height - root.height));
+    }
+
+    body := VerticalLayout {
+        width: root.width - 16px;
+        height: self.preferred-height;
+        spacing: 12px;
+        AddFields {
+            ink: root.ink;
+            secondary: root.secondary;
+            muted: root.muted;
         }
-
-        for item[idx] in ArtBridge.items: ArtThumbCard {
-            x: mod(idx, root.cols) * (root.cell-w + root.cell-gap);
-            y: floor(idx / root.cols) * (root.cell-h + root.cell-gap);
-            width: root.cell-w;
-            height: root.cell-h;
-            item: item;
-            tab: ArtBridge.tab;
-            picked: ArtBridge.picked-key != "" && item.key == ArtBridge.picked-key;
-            clicked => { ArtBridge.pick-item(idx); }
+        header := Rectangle {
+            height: 48px;
+            accessible-role: button;
+            accessible-label: @tr("Artwork");
+            accessible-expanded: root.expanded;
+            forward-focus: keys;
+            background: touch.has-hover ? #efe9de0a : transparent;
+            animate background { duration: Controls.feedback; }
+            Rectangle { y: 0px; height: 1px; background: Palette.hairline; }
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 12px;
+                spacing: 12px;
+                cross-axis-alignment: center;
+                Text { text: @tr("Artwork"); color: root.ink; font-size: 15px; horizontal-stretch: 1; }
+                Text {
+                    text: ArtBridge.customized ? @tr("Custom selection")
+                        : ArtBridge.loading && !root.expanded ? @tr("Searching artwork…") : @tr("Automatic selection");
+                    color: root.secondary;
+                    font-size: 12px;
+                }
+                Path {
+                    width: 14px;
+                    height: 14px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    stroke: root.secondary;
+                    stroke-width: 2px;
+                    commands: root.expanded ? "M5 16 L12 9 L19 16" : "M5 9 L12 16 L19 9";
+                }
+            }
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { SheetBridge.add-art-open = !root.expanded; }
+            }
+            keys := ButtonFocus {
+                border-radius: 8px;
+                activate => { SheetBridge.add-art-open = !root.expanded; }
+            }
+        }
+        if root.expanded || root.reveal > 0: VisualsBody {
+            opacity: root.reveal;
+            inline-gallery: true;
+            secondary: root.secondary;
+            muted: root.muted;
         }
     }
 }

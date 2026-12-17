@@ -205,7 +205,7 @@ export component SheetScreen inherits Rectangle {
                     secondary: root.secondary;
                     muted: root.muted;
                 }
-                VisualsBody {
+                if !root.panel-is-add: VisualsBody {
                     secondary: root.secondary;
                     muted: root.muted;
                 }

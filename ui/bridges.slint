@@ -293,6 +293,7 @@ export global ArtBridge {
     in-out property <ArtChoiceMode> choice-mode: ArtChoiceMode.auto;
     in-out property <string> picked-key: "";
     in-out property <[ArtItem]> items;
+    in-out property <bool> customized: false;
     in-out property <bool> loading: false;
     in-out property <bool> has-sgdb-key: false;
 
@@ -329,6 +330,8 @@ export global SheetBridge {
     in-out property <string> delete-prefix-path: "";
     in-out property <string> new-title: "";
     in-out property <string> new-path: "";
+    in-out property <bool> add-editing;
+    in-out property <bool> add-art-open: false;
     in-out property <int> add-source: 0;
     in-out property <bool> add-file: true;
     in-out property <bool> add-runtime: false;

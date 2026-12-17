@@ -637,3 +637,9 @@ msgstr "View all games"
 msgid "Try another title or clear your search."
 msgstr "Try another title or clear your search."
 
+msgid "Automatic selection"
+msgstr "Automatic selection"
+
+msgid "Custom selection"
+msgstr "Custom selection"
+

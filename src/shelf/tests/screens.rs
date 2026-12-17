@@ -270,3 +270,129 @@ fn empty_shelf_adds_once_on_first_click_and_return() {
     window.dispatch_event(WindowEvent::KeyReleased { text });
     assert_eq!(adds.get(), 2);
 }
+
+#[test]
+fn add_artwork_toggles_on_first_click_and_escape_keeps_the_form() {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().unwrap();
+    let window = ui.window();
+    window.set_size(PhysicalSize::new(1280, 720));
+    window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+    ui.set_mode(AppMode::Add);
+    let sheet = ui.global::<SheetBridge>();
+    let click = |x, y| {
+        let position = LogicalPosition::new(x, y);
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+    };
+    snapshot(&ui);
+    assert!(!sheet.get_add_art_open());
+    click(1040., 321.);
+    assert!(sheet.get_add_art_open());
+    snapshot(&ui);
+    let text: SharedString = slint::platform::Key::Escape.into();
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
+    assert!(!sheet.get_add_art_open());
+    assert_eq!(ui.get_mode(), AppMode::Add);
+    snapshot(&ui);
+    let art = ui.global::<ArtBridge>();
+    art.set_items(ModelRc::new(VecModel::from(
+        (0..9)
+            .map(|i| ArtItem {
+                key: i.to_string().into(),
+                thumb: sample_card(if i < 3 { 0 } else { 3 }).cover,
+                has_thumb: true,
+                ..Default::default()
+            })
+            .collect::<Vec<_>>(),
+    )));
+    click(1040., 321.);
+    let frame = snapshot(&ui);
+    let tile_color = |frame: &slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+                      y: usize,
+                      color: fn(&slint::Rgba8Pixel) -> bool| {
+        frame
+            .as_slice()
+            .as_chunks::<1280>()
+            .0
+            .iter()
+            .skip(y)
+            .take(100)
+            .filter(|row| color(&row[900]))
+            .count()
+            > 60
+    };
+    let red = |p: &slint::Rgba8Pixel| p.r > 150 && p.b < 80;
+    let blue = |p: &slint::Rgba8Pixel| p.b > 150 && p.r < 80;
+    assert!(
+        tile_color(&frame, 410, red),
+        "opening reveals the red first row"
+    );
+    let pos = LogicalPosition::new(900., 540.);
+    window.dispatch_event(WindowEvent::PointerMoved { position: pos });
+    advance_ms(16);
+    window.dispatch_event(WindowEvent::PointerScrolled {
+        position: pos,
+        delta_x: 0.,
+        delta_y: -360.,
+    });
+    let scrolled = snapshot(&ui);
+    assert!(tile_color(&scrolled, 180, red), "first row moved up");
+    assert!(tile_color(&scrolled, 350, blue), "next row is visible");
+    let count = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = count.clone();
+    sheet.on_confirm_add(move || seen.set(seen.get() + 1));
+    click(1220., 680.);
+    assert_eq!(count.get(), 1);
+}
+
+#[test]
+fn add_artwork_can_be_opened_with_tab_and_space() {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().unwrap();
+    let window = ui.window();
+    window.set_size(PhysicalSize::new(1360, 800));
+    window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+    ui.set_mode(AppMode::Add);
+    let sheet = ui.global::<SheetBridge>();
+    let key = |k: slint::platform::Key| {
+        window.dispatch_event(WindowEvent::KeyPressed { text: k.into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: k.into() });
+        advance_ms(16);
+    };
+    snapshot(&ui);
+    for _ in 0..12 {
+        key(slint::platform::Key::Tab);
+        let frame = window.take_snapshot().unwrap();
+        if frame
+            .as_slice()
+            .as_chunks::<1360>()
+            .0
+            .iter()
+            .skip(294)
+            .take(54)
+            .any(|line| {
+                line[914..1300]
+                    .iter()
+                    .filter(|p| p.r > 210 && p.g > 200)
+                    .count()
+                    > 350
+            })
+        {
+            key(slint::platform::Key::Space);
+            assert!(sheet.get_add_art_open());
+            key(slint::platform::Key::Return);
+            assert!(!sheet.get_add_art_open());
+            return;
+        }
+    }
+    panic!("Tab never reached the artwork disclosure");
+}

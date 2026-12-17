@@ -366,6 +366,10 @@ export component ArtThumbCard inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+    ButtonFocus {
+        border-radius: root.border-radius;
+        activate => { root.clicked(); }
+    }
 }
 
 

@@ -411,6 +411,8 @@ export component MainWindow inherits Window {
             root.panel-is-options = true;
         }
         if (root.mode == AppMode.add) {
+            SheetBridge.add-art-open = false;
+            SheetBridge.add-editing = false;
             root.panel-is-add = true;
             root.panel-is-options = false;
             root.art-from-options = false;
@@ -494,6 +496,9 @@ export component MainWindow inherits Window {
                 accept
             } else if event.text == Key.Escape && SettingsBridge.proton-open {
                 SettingsBridge.close-proton-manager();
+                accept
+            } else if event.text == Key.Escape && root.mode == AppMode.add && SheetBridge.add-art-open {
+                SheetBridge.add-art-open = false;
                 accept
             } else if event.text == Key.Escape && root.mode != AppMode.shelf {
                 root.close-panel();

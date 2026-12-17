@@ -1,3 +1,6 @@
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use arcana::import;
@@ -293,9 +296,22 @@ pub(crate) fn handle_title_blur(ui: &MainWindow, state: &AppState) {
         .as_ref()
         .map(|session| session.art_query_searched.clone())
         .unwrap_or_default();
-    if title_blur_searches(&query, &last) {
-        crate::art_panel::start_art_search(ui, state, query.trim().to_string());
+    if !title_blur_searches(&query, &last) {
+        return;
     }
+    // Focus can leave Title before the Close click reaches the sheet.
+    let generation = state.shared().vis_async.search_gen.load(Ordering::SeqCst);
+    let weak = ui.as_weak();
+    let state = state.clone();
+    slint::Timer::single_shot(Duration::from_millis(200), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        if ui.get_mode() == AppMode::Add
+            && state.shared().vis_async.search_gen.load(Ordering::SeqCst) == generation
+            && ui.global::<ArtBridge>().get_query() == query
+        {
+            crate::art_panel::start_art_search(&ui, &state, query.trim().to_string());
+        }
+    });
 }
 
 fn source_label(kind: AddKind, lang: &str) -> String {

@@ -449,3 +449,96 @@ fn skipping_setup_with_no_games_opens_add_on_return() {
         .dispatch_event(WindowEvent::KeyReleased { text });
     assert_eq!(ui.get_mode(), AppMode::Add);
 }
+
+#[test]
+fn automatic_artwork_add_retries_with_the_file_name_while_loading() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    crate::add_game::attach(&ui, &state);
+    ui.invoke_request_add();
+    let sheet = ui.global::<SheetBridge>();
+    let exe = paths::home_dir().join("Blue.exe");
+    fs::write(&exe, []).unwrap();
+    sheet.set_new_path(exe.to_string_lossy().as_ref().into());
+    ui.global::<ArtBridge>().set_loading(true);
+    let path = paths::library_path();
+    let obstacle = path.with_extension("json.tmp");
+    fs::create_dir(&obstacle).unwrap();
+    sheet.invoke_confirm_add();
+    assert_eq!(ui.get_notice(), crate::NoticeKind::Save);
+    assert_eq!(ui.get_mode(), AppMode::Add);
+    assert_eq!(sheet.get_new_path().as_str(), exe.to_str().unwrap());
+    assert!(state.ui().visuals.is_some());
+    fs::remove_dir(obstacle).unwrap();
+    sheet.invoke_confirm_add();
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
+    let library = import::load_library(&path).unwrap();
+    assert_eq!(library.games.len(), 2);
+    assert_eq!(library.games[1].title, "Blue");
+    assert_eq!(library.games[1].cover_mode, arcana::model::ArtMode::Auto);
+}
+
+#[test]
+fn close_add_during_artwork_search_cancels_on_first_click() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    crate::art_panel::attach(&ui, &state);
+    crate::add_game::attach(&ui, &state);
+    let window = ui.window();
+    window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+    let click = |x, y| {
+        let position = LogicalPosition::new(x, y);
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+    };
+    let art = ui.global::<ArtBridge>();
+    for (width, height, frames) in [(1280, 720, 0), (1280, 720, 4), (1360, 800, 18)] {
+        window.set_size(PhysicalSize::new(width, height));
+        ui.invoke_request_add();
+        advance_ms(16);
+        advance_ms(800);
+        window.take_snapshot().unwrap();
+        click(width as f32 - 280., 266.);
+        ui.global::<SheetBridge>()
+            .invoke_edit_new_title("Blue".into());
+        // Keep catalog discovery offline while the UI event loop is paused.
+        art.set_query("".into());
+        art.invoke_search();
+        assert!(art.get_loading());
+        let generation = state.shared().vis_async.search_gen.load(Ordering::SeqCst);
+        ui.global::<SheetBridge>().set_add_art_open(frames > 0);
+        for _ in 0..frames {
+            advance_ms(16);
+            window.take_snapshot().unwrap();
+        }
+        state.ui_mut().visuals.as_mut().unwrap().art_query_linked = true;
+        let sheet = ui.global::<SheetBridge>();
+        sheet.invoke_edit_new_title("Amber".into());
+        assert_eq!(art.get_query(), "Amber");
+        sheet.invoke_blur_new_title();
+        advance_ms(16);
+        assert_eq!(
+            state.shared().vis_async.search_gen.load(Ordering::SeqCst),
+            generation
+        );
+        click(width as f32 - 145., height as f32 - 40.);
+        assert_eq!(ui.get_mode(), AppMode::Shelf);
+        advance_ms(16);
+        advance_ms(800);
+        assert!(state.shared().vis_async.search_gen.load(Ordering::SeqCst) > generation);
+        assert!(state.ui().visuals.is_none());
+        assert!(!art.get_loading(), "search restarted after Close");
+        assert_eq!(state.shared().library.games.len(), 1);
+    }
+}
