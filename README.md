@@ -22,7 +22,7 @@ In **Settings**, use **General** for everyday preferences and **Games and compat
 
 Open **Library and data** to back up your library, saved settings and artwork. Archives exclude installed games and game saves. A new backup replaces the previous archive only after compression succeeds. If artwork is being updated, wait for it to finish and try again.
 
-Close running games and wait for installations and artwork updates before restoring. Arcana checks the archive before replacing your files. If Arcana closes during replacement, the next start recovers the previous library, settings and artwork. A valid library is required. Missing settings revert to defaults and missing artwork starts empty.
+Close running games and wait for installations and artwork updates before restoring. Check the archive name before choosing **Restore and replace**. This discards unsaved edits. Arcana validates the archive before replacing your files. If Arcana closes during replacement, the next start recovers the previous library, settings and artwork. A valid library is required. Missing settings revert to defaults and missing artwork starts empty.
 
 The first time Arcana starts, an onboarding assistant walks you through picking your language, migrating all or part of an existing Faugus library, selecting installed Steam games, and checking Steam, umu, and Proton. Games stay on this machine, under `~/.local/share/arcana`. If `settings.json` there is unreadable, Arcana refuses to start until you fix or delete it, the same way you recover a forgotten PIN. New prefixes go in `~/Arcana` unless you choose another folder in Settings.
 

@@ -65,6 +65,13 @@ fn back_to_options(ui: &MainWindow, state: &AppState) {
 }
 
 pub(crate) fn close_active_panel(ui: &MainWindow, state: &AppState) {
+    if ui.get_mode() == AppMode::Settings {
+        let sb = ui.global::<crate::SettingsBridge>();
+        if sb.get_archive_phase() != crate::ArchivePhase::Idle {
+            sb.invoke_cancel_restore();
+            return;
+        }
+    }
     let mode = ui.get_mode();
     let had_visuals = matches!(mode, AppMode::Add | AppMode::Visuals);
     if had_visuals {

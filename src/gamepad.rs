@@ -230,13 +230,29 @@ pub(crate) fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: 
         return;
     };
     let ob = ui.global::<OnboardingBridge>();
-    let settings = ui.global::<SettingsBridge>();
     if !ui.get_window_focused() && ui.get_mode() != AppMode::Settings {
         // The shortcut scope lost focus to the search field. One press gives
         // the keyboard back. The action waits for the next press.
         if ob.get_open() && ob.get_search_focused() {
             ui.set_onboarding_restore_keys(true);
         }
+        return;
+    }
+    let settings = ui.global::<SettingsBridge>();
+    if settings.get_archive_phase() == crate::ArchivePhase::Confirm {
+        match action {
+            PadAction::Back => settings.invoke_cancel_restore(),
+            PadAction::Confirm if settings.get_replace_selected() => {
+                settings.invoke_confirm_restore()
+            }
+            PadAction::Confirm => settings.invoke_cancel_restore(),
+            PadAction::Left => settings.set_replace_selected(false),
+            PadAction::Right => settings.set_replace_selected(true),
+            _ => {}
+        }
+        return;
+    }
+    if crate::archive_panel::busy(&ui) {
         return;
     }
     if ob.get_open() {
@@ -263,7 +279,10 @@ pub(crate) fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: 
         }
     }
     let notice = ui.get_notice();
-    if notice != NoticeKind::None && notice != NoticeKind::Shortcut {
+    if !matches!(
+        notice,
+        NoticeKind::None | NoticeKind::Shortcut | NoticeKind::BackupDone | NoticeKind::RestoreDone
+    ) {
         if matches!(action, PadAction::Back) {
             set_notice(&ui, NoticeKind::None, None);
         }

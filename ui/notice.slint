@@ -17,6 +17,9 @@ export global NoticeCopy {
             : kind == NoticeKind.download ? @tr("Could not download the installer.")
             : kind == NoticeKind.running ? @tr("Stop the game before removing it.")
             : kind == NoticeKind.cleanup-incomplete ? @tr("Game removed. Some files could not be deleted.")
+            : kind == NoticeKind.backup-done ? @tr("Backup created.")
+            : kind == NoticeKind.restore-done ? @tr("Library restored.")
+            : kind == NoticeKind.restore-blocked ? @tr("Close games and finish installations before restoring.")
             : kind == NoticeKind.backup ? @tr("Could not write the backup.")
             : kind == NoticeKind.restore ? @tr("Could not restore the backup.")
             : kind == NoticeKind.proton-kept ? @tr("This Proton is still in use.")
@@ -26,7 +29,7 @@ export global NoticeCopy {
     }
 
     public pure function is-error(kind: NoticeKind) -> bool {
-        kind != NoticeKind.none && kind != NoticeKind.shortcut
+        kind != NoticeKind.none && kind != NoticeKind.shortcut && kind != NoticeKind.backup-done && kind != NoticeKind.restore-done
     }
 }
 

@@ -3,7 +3,7 @@ use arcana::{import, paths};
 use std::fs;
 
 use crate::test_home::isolated;
-fn fixture() -> (MainWindow, AppState) {
+pub(super) fn fixture() -> (MainWindow, AppState) {
     let _ = slint::platform::set_platform(Box::new(TestPlatform));
     let ui = MainWindow::new().unwrap();
     let library_path = paths::library_path();

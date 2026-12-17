@@ -673,3 +673,26 @@ msgstr "Backup and restore"
 msgid "Archives include your library, saved settings and artwork. They do not include installed games or game saves."
 msgstr "Archives include your library, saved settings and artwork. They do not include installed games or game saves."
 
+msgid "Restore library?"
+msgstr "Restore library?"
+
+msgid "This archive will replace your library, settings and artwork. Unsaved changes will be lost. Installed games will stay in place."
+msgstr "This archive will replace your library, settings and artwork. Unsaved changes will be lost. Installed games will stay in place."
+
+msgid "Restore and replace"
+msgstr "Restore and replace"
+
+msgid "Creating backup…"
+msgstr "Creating backup…"
+
+msgid "Restoring library…"
+msgstr "Restoring library…"
+
+msgid "Backup created."
+msgstr "Backup created."
+
+msgid "Library restored."
+msgstr "Library restored."
+
+msgid "Close games and finish installations before restoring."
+msgstr "Close games and finish installations before restoring."

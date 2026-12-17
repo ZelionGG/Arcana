@@ -570,7 +570,8 @@ pub(crate) fn start_clock(
                         window.focus_window();
                     });
                 }
-                let synced = {
+                // Steam sync can write library.json. Keep the clock and PIN timeout live.
+                let synced = !crate::archive_panel::busy(&ui) && {
                     let mut shared = timer_state.shared();
                     let changed = steam_playtime.sync(&mut shared.library);
                     if changed {

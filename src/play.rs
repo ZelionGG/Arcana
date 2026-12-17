@@ -541,11 +541,9 @@ fn finish_session(
     steam_end: Option<SteamSessionEnd>,
     epic_end: Option<EpicSessionEnd>,
 ) {
-    let _ = slint::invoke_from_event_loop(move || {
+    let ended = Instant::now();
+    crate::archive_panel::dispatch_write(ui, shared.clone(), move |window| {
         with_app_state(&shared, |state| {
-            let Some(window) = ui.upgrade() else {
-                return;
-            };
             let mut close_launch_screen = false;
             {
                 let mut ui_st = state.ui_mut();
@@ -594,7 +592,7 @@ fn finish_session(
                     }
                     save_library_noticing(&window, &mut app);
                 } else if !session.cancelled && decision == SessionDecision::Record {
-                    let elapsed = session.started.elapsed().as_secs();
+                    let elapsed = ended.duration_since(session.started).as_secs();
                     match save_session(&app.library_path, &id, elapsed, session.launched_at) {
                         Ok(saved) => {
                             app.saved_library = saved.clone();

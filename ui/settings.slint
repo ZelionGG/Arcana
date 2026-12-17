@@ -1,10 +1,10 @@
 import { ScrollView } from "std-widgets.slint";
 import { ComboBox, LineEdit } from "fields.slint";
 import {
-    Chip, DialogButton, FieldBlock, SettingsCard, SheetClose, ToggleRow,
+    Chip, DialogButton, LaunchSpinner, FieldBlock, SettingsCard, SheetClose, ToggleRow,
 } from "chrome.slint";
 import { SettingsBridge } from "bridges.slint";
-import { AppMode, TransferPhase } from "types.slint";
+import { AppMode, ArchivePhase, TransferPhase } from "types.slint";
 
 export component SettingsScreen inherits Rectangle {
     width: 100%;
@@ -315,6 +315,61 @@ export component SettingsScreen inherits Rectangle {
                     label: @tr("Save");
                     primary: true;
                     clicked => { SettingsBridge.save-settings(); }
+                }
+            }
+        }
+        if SettingsBridge.archive-phase != ArchivePhase.idle: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #09090bc9;
+            TouchArea {}
+            if SettingsBridge.archive-phase == ArchivePhase.confirm: FocusScope {
+                width: 480px;
+                height: confirmation.preferred-height;
+                property <bool> replace <=> SettingsBridge.replace-selected;
+                changed replace => { if self.replace { restore.focus(); } else { cancel.focus(); } }
+                init => { cancel.focus(); }
+                capture-key-pressed(event) => {
+                    if event.text == Key.LeftArrow || event.text == Key.RightArrow {
+                        self.replace = event.text == Key.RightArrow;
+                        accept
+                    } else if event.text == Key.Tab || event.text == Key.Backtab {
+                        self.replace = !self.replace;
+                        accept
+                    } else { reject }
+                }
+                confirmation := SettingsCard {
+                    width: parent.width;
+                    title: @tr("Restore library?");
+                    Text { text: SettingsBridge.archive-name; color: root.secondary; overflow: elide; }
+                    Text {
+                        text: @tr("This archive will replace your library, settings and artwork. Unsaved changes will be lost. Installed games will stay in place.");
+                        color: root.ink;
+                        font-size: 15px;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: end;
+                        cancel := DialogButton { label: @tr("Cancel"); clicked => { SettingsBridge.cancel-restore(); } }
+                        restore := DialogButton {
+                            label: @tr("Restore and replace");
+                            danger: true;
+                            clicked => { SettingsBridge.confirm-restore(); }
+                        }
+                    }
+                }
+            }
+            if SettingsBridge.archive-phase != ArchivePhase.confirm: HorizontalLayout {
+                alignment: center;
+                spacing: 12px;
+                cross-axis-alignment: center;
+                LaunchSpinner {}
+                Text {
+                    text: SettingsBridge.archive-phase == ArchivePhase.backup ? @tr("Creating backup…") : @tr("Restoring library…");
+                    color: root.ink;
+                    font-size: 19px;
+                    vertical-alignment: center;
                 }
             }
         }

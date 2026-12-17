@@ -2,11 +2,9 @@ use std::sync::{Arc, Mutex};
 
 use slint::ComponentHandle;
 
-use arcana::import;
-
 use crate::app_state::*;
 
-use crate::{AppMode, MainWindow, NoticeKind, SettingsBridge, TransferPhase};
+use crate::{MainWindow, NoticeKind, SettingsBridge, TransferPhase};
 
 fn latest_row(variant: usize) -> Option<arcana::proton_manager::ReleaseRow> {
     let variant = arcana::proton_manager::variants().get(variant)?;
@@ -210,90 +208,6 @@ pub(crate) fn remove_proton(ui: &slint::Weak<MainWindow>, state: &AppState, inde
     );
 }
 
-pub(crate) fn backup_library(ui: &slint::Weak<MainWindow>) {
-    let Some(window) = ui.upgrade() else {
-        return;
-    };
-    let Some(dest) = rfd::FileDialog::new()
-        .set_file_name("arcana-backup.tar.gz")
-        .add_filter("tar.gz", &["gz", "tgz"])
-        .save_file()
-    else {
-        return;
-    };
-    match arcana::backup::write_backup(&dest) {
-        Ok(()) => set_notice(&window, NoticeKind::None, None),
-        Err(error) => {
-            eprintln!("{error}");
-            set_notice(&window, NoticeKind::Backup, None);
-        }
-    }
-}
-
-pub(crate) fn restore_library(ui: &slint::Weak<MainWindow>, state: &AppState) {
-    let Some(window) = ui.upgrade() else {
-        return;
-    };
-    let Some(file) = rfd::FileDialog::new()
-        .add_filter("tar.gz", &["gz", "tgz"])
-        .pick_file()
-    else {
-        return;
-    };
-    {
-        let app = state.shared();
-        if !app.live.is_empty()
-            || app.launching.is_some()
-            || app.install.is_some()
-            || state.ui().onboarding.active
-        {
-            set_notice(&window, NoticeKind::Running, None);
-            return;
-        }
-    }
-    let (library, settings) = match arcana::backup::restore_backup(&file) {
-        Ok(data) => data,
-        Err(error) => {
-            eprintln!("{error}");
-            set_notice(&window, NoticeKind::Restore, None);
-            return;
-        }
-    };
-    {
-        let mut shared = state.shared();
-        shared.saved_library = library.clone();
-        shared.library = library;
-        shared.settings = settings.clone();
-        shared.attempted_auto.clear();
-        shared.loading_art.clear();
-        shared.loader.set_tasks(None, Vec::new());
-        shared.vis_async.cancel_all();
-    }
-    {
-        let mut ui = state.ui_mut();
-        ui.selected = 0;
-        ui.hidden_unlocked = false;
-        ui.hidden_unlocked_at = None;
-        ui.hidden_pin_tries = arcana::hidden_pin::PinTries::from_saved(
-            settings.hidden_pin_fails,
-            settings.hidden_pin_window,
-        );
-    }
-    with_ui_caches(|c| {
-        c.cover_cache.clear();
-        c.detail_lru.clear();
-        c.shown_hero_key = None;
-    });
-    crate::apply_window_settings(&window, &settings);
-    crate::gamepad::set_gamepad(settings.gamepad_navigation);
-    let _ = import::sync_autostart(&settings);
-    crate::tray::apply(&window, state);
-    reload_protons(&window, state);
-    window.set_mode(AppMode::Shelf);
-    crate::shelf::apply_filter(&window, state, 0);
-    crate::stage::spawn_wallpapers(ui.clone(), state.clone());
-}
-
 pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     let sb = ui.global::<SettingsBridge>();
     let ui_weak = ui.as_weak();
@@ -330,9 +244,4 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     sb.on_remove_proton(move |index| remove_proton(&ui_weak, &ui_state, index));
-    let ui_weak = ui.as_weak();
-    sb.on_backup_library(move || backup_library(&ui_weak));
-    let ui_state = state.clone();
-    let ui_weak = ui.as_weak();
-    sb.on_restore_library(move || restore_library(&ui_weak, &ui_state));
 }

@@ -1153,5 +1153,6 @@ fn store_badge_renders_colored_svg_in_bottom_right_corner() {
     );
 }
 
+mod archives;
 mod persistence;
 mod screens;

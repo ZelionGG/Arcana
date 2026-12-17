@@ -201,7 +201,9 @@ pub(crate) fn save_settings_panel(ui: &slint::Weak<MainWindow>, state: &AppState
     let Some(window) = ui.upgrade() else {
         return;
     };
-    if window.global::<HiddenPinBridge>().get_open() {
+    if window.global::<SettingsBridge>().get_archive_phase() != crate::ArchivePhase::Idle
+        || window.global::<HiddenPinBridge>().get_open()
+    {
         return;
     }
     let current_hash = state.shared().settings.hidden_pin.clone();
@@ -429,32 +431,33 @@ pub(crate) fn launch_default_from_ui(ui: &slint::Weak<MainWindow>, state: &AppSt
             std::thread::spawn(move || {
                 let result =
                     crate::file_launch::run_default_file(&settings, &tools, &file, &proton);
-                let _ = slint::invoke_from_event_loop(move || {
-                    let _session = session;
-                    let Some(window) = ui_worker.upgrade() else {
-                        return;
-                    };
-                    match result {
-                        Ok(Some(adopted)) => {
-                            let mut app = shared_worker.lock().expect("shared state");
-                            if crate::file_launch::adopt_shortcut(
-                                &mut app.library,
-                                &settings,
-                                &adopted,
-                            )
-                            .is_ok()
-                            {
-                                save_library_noticing(&window, &mut app);
+                crate::archive_panel::dispatch_write(
+                    ui_worker,
+                    shared_worker.clone(),
+                    move |window| {
+                        let _session = session;
+                        match result {
+                            Ok(Some(adopted)) => {
+                                let mut app = shared_worker.lock().expect("shared state");
+                                if crate::file_launch::adopt_shortcut(
+                                    &mut app.library,
+                                    &settings,
+                                    &adopted,
+                                )
+                                .is_ok()
+                                {
+                                    save_library_noticing(&window, &mut app);
+                                }
+                                drop(app);
+                                with_app_state(&shared_worker, |state| {
+                                    publish(&window, state);
+                                });
                             }
-                            drop(app);
-                            with_app_state(&shared_worker, |state| {
-                                publish(&window, state);
-                            });
+                            Ok(None) => {}
+                            Err(_) => set_notice(&window, NoticeKind::Start, None),
                         }
-                        Ok(None) => {}
-                        Err(_) => set_notice(&window, NoticeKind::Start, None),
-                    }
-                });
+                    },
+                );
             });
         },
     );

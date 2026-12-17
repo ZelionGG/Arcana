@@ -1,6 +1,6 @@
 import { ArtItem, SteamOption } from "chrome.slint";
 import { OnboardingChoice } from "onboarding/widgets.slint";
-import { ArtChoiceMode, ArtTab, PinPrompt, TransferPhase } from "types.slint";
+import { ArchivePhase, ArtChoiceMode, ArtTab, PinPrompt, TransferPhase } from "types.slint";
 
 export global LaunchBridge {
     in-out property <string> launching-title: "";
@@ -217,6 +217,11 @@ export global OnboardingBridge {
 
 export global SettingsBridge {
     in-out property <int> tab: 0;
+    in-out property <ArchivePhase> archive-phase: ArchivePhase.idle;
+    in-out property <string> archive-name;
+    in-out property <bool> replace-selected;
+    callback cancel-restore();
+    callback confirm-restore();
     in-out property <string> edit-sgdb-key: "";
     in-out property <bool> edit-sgdb-nsfw: false;
     in-out property <string> set-prefix: "";

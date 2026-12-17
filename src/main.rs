@@ -24,6 +24,7 @@ use app_state::{
 
 mod add_game;
 mod app_state;
+mod archive_panel;
 mod art_panel;
 mod art_session;
 mod fetch;
@@ -332,6 +333,8 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
             visuals: None,
             steam_picks: SteamPicks::default(),
             gpu_slots: Vec::new(),
+            after_archive: Vec::new(),
+            restore_archive: None,
             proton_rows: Vec::new(),
             onboarding: app_state::OnboardingState::default(),
             hidden_unlocked: false,
@@ -379,6 +382,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     settings::attach(&ui, &state);
     hidden_lock::attach(&ui, &state);
     session_lock::spawn(ui.as_weak(), state.shared.clone());
+    archive_panel::attach(&ui, &state);
     proton_panel::attach(&ui, &state);
     art_panel::attach(&ui, &state);
     add_game::attach(&ui, &state);

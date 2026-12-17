@@ -27,6 +27,8 @@ export struct ShelfTile {
     was-shown: bool,
 }
 
+export enum ArchivePhase { idle, confirm, backup, restore }
+
 export enum AppMode {
     shelf,
     options,
@@ -54,6 +56,9 @@ export enum NoticeKind {
     download,
     running,
     cleanup-incomplete,
+    backup-done,
+    restore-done,
+    restore-blocked,
     backup,
     restore,
     proton-kept,

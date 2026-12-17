@@ -12,6 +12,12 @@ pub(crate) fn apply(ui: &MainWindow, state: &AppState) {
     let ui_weak = ui.as_weak();
     let shared_close = state.shared.clone();
     ui.window().on_close_requested(move || {
+        if ui_weak
+            .upgrade()
+            .is_some_and(|ui| crate::archive_panel::busy(&ui))
+        {
+            return slint::CloseRequestResponse::KeepWindowShown;
+        }
         let keep = shared_close
             .lock()
             .map(|app| app.settings.system_tray)
@@ -101,9 +107,15 @@ impl ksni::Tray for ArcanaTray {
             .into(),
             ksni::menu::StandardItem {
                 label: arcana::i18n::label(lang, "Quit", "Quitter").into(),
-                activate: Box::new(|_tray: &mut Self| {
-                    let _ = slint::invoke_from_event_loop(|| {
-                        let _ = slint::quit_event_loop();
+                activate: Box::new(|tray: &mut Self| {
+                    let weak = tray.ui.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if !weak
+                            .upgrade()
+                            .is_some_and(|ui| crate::archive_panel::busy(&ui))
+                        {
+                            let _ = slint::quit_event_loop();
+                        }
                     });
                 }),
                 ..Default::default()
