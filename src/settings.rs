@@ -116,6 +116,35 @@ fn startup_category_names(ui: &MainWindow, categories: &[String]) -> Vec<String>
     names
 }
 
+fn draft_language(window: &MainWindow) -> &'static str {
+    match window.global::<SettingsBridge>().get_set_language() {
+        1 => "en",
+        2 => "fr",
+        _ => "",
+    }
+}
+
+fn apply_language(window: &MainWindow, state: &AppState, lang: &'static str) {
+    if state.shared().lang == lang {
+        return;
+    }
+    if slint::select_bundled_translation(lang).is_err() {
+        return;
+    }
+    state.shared().lang = lang;
+    let names = startup_category_names(window, &state.ui().categories);
+    window
+        .global::<SettingsBridge>()
+        .set_startup_category_names(string_model(&names));
+    crate::stage::sync_detail_meta(window, state);
+    crate::tray::refresh_language();
+}
+
+pub(crate) fn apply_saved_language(window: &MainWindow, state: &AppState) {
+    let lang = crate::ui_language(&state.shared().settings.language);
+    apply_language(window, state, lang);
+}
+
 fn draft_settings(window: &MainWindow, state: &AppState) -> AppSettings {
     let gpu_index = window.global::<SettingsBridge>().get_set_gpu_index().max(0) as usize;
     let (gpu, categories) = {
@@ -129,11 +158,6 @@ fn draft_settings(window: &MainWindow, state: &AppState) -> AppSettings {
         .global::<SettingsBridge>()
         .get_set_proton_index()
         .max(0) as usize;
-    let language = match window.global::<SettingsBridge>().get_set_language() {
-        1 => "en",
-        2 => "fr",
-        _ => "",
-    };
     let app = state.shared();
     AppSettings {
         steamgriddb_api_key: window
@@ -161,7 +185,7 @@ fn draft_settings(window: &MainWindow, state: &AppState) -> AppSettings {
         gpu,
         global_env: window.global::<SettingsBridge>().get_set_env().to_string(),
         verbose_logs: window.global::<SettingsBridge>().get_set_verbose(),
-        language: language.to_string(),
+        language: draft_language(window).to_string(),
         gamepad_navigation: window.global::<SettingsBridge>().get_set_gamepad(),
         show_store_badges: window.global::<SettingsBridge>().get_set_store_badges(),
         auto_close_on_launch: window.global::<SettingsBridge>().get_set_close_launch(),
@@ -290,6 +314,10 @@ fn commit_settings(window: &MainWindow, state: &AppState, write: PinWrite, leave
     };
     let (art_changed, has_key) = {
         let mut app = state.shared();
+        // A PIN change can be committed while the language is still a preview.
+        if !leave {
+            next.language.clone_from(&app.settings.language);
+        }
         let art_changed = app.settings.steamgriddb_api_key != next.steamgriddb_api_key
             || app.settings.steamgriddb_nsfw != next.steamgriddb_nsfw;
         let has_key = !next.steamgriddb_api_key.is_empty();
@@ -334,6 +362,7 @@ fn commit_settings(window: &MainWindow, state: &AppState, write: PinWrite, leave
         spawn_wallpapers(window.as_weak(), state.clone());
     }
     if leave {
+        apply_saved_language(window, state);
         window.set_mode(AppMode::Shelf);
     }
 }
@@ -484,6 +513,17 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
         }
     });
     let sb = ui.global::<SettingsBridge>();
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    sb.on_preview_language(move || {
+        if let Some(window) = ui_weak.upgrade() {
+            apply_language(
+                &window,
+                &ui_state,
+                crate::ui_language(draft_language(&window)),
+            );
+        }
+    });
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     sb.on_save_settings(move || save_settings_panel(&ui_weak, &ui_state));

@@ -642,3 +642,54 @@ fn shelf_hints_follow_input_even_when_the_pad_sends_keyboard_events() {
     dispatch_queued_pad(&ui.as_weak(), &state.shared, PadAction::Back);
     assert!(!ui.get_pad_hints());
 }
+
+#[test]
+fn language_preview_keeps_the_draft_until_cancel_or_save() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    crate::settings::attach(&ui, &state);
+    crate::art_panel::attach(&ui, &state);
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    slint::select_bundled_translation("en").unwrap();
+    state.shared().settings.language = "en".into();
+    state.shared().library.games[0].last_played = now_unix().to_string();
+    let path = state.shared().settings_path.clone();
+    arcana::import::save_settings(&path, &state.shared().settings).unwrap();
+    let saved = || arcana::import::load_settings(&path).unwrap().language;
+    let sb = ui.global::<SettingsBridge>();
+    let pad = |action| apply_pad(&ui.as_weak(), &state, action);
+    for save in [false, true] {
+        ui.invoke_request_settings();
+        settle(&ui);
+        sb.set_set_env("FPS=60".into());
+        sb.set_set_startup_category(1);
+        pad(PadAction::Down);
+        pad(PadAction::Confirm);
+        settle(&ui);
+        pad(PadAction::Down);
+        settle(&ui);
+        assert_eq!(sb.get_set_language(), 2);
+        assert_eq!(ui.invoke_startup_category_label(0), "Tous");
+        assert_eq!(sb.get_startup_category_names().row_data(0).unwrap(), "Tous");
+        assert_eq!(sb.get_set_startup_category(), 1);
+        assert_eq!(sb.get_set_env(), "FPS=60");
+        assert_eq!(ui.get_current_last_played(), "À l'instant");
+        assert_eq!(saved(), "en");
+        pad(PadAction::Back);
+        assert_eq!(ui.get_mode(), AppMode::Settings);
+        if save {
+            sb.invoke_save_settings();
+            assert_eq!(saved(), "fr");
+            assert_eq!(state.shared().lang, "fr");
+        } else {
+            ui.invoke_close_panel();
+            assert_eq!(ui.invoke_startup_category_label(0), "All");
+            assert_eq!(ui.get_current_last_played(), "Just now");
+            assert_eq!(saved(), "en");
+        }
+        settle(&ui);
+    }
+}

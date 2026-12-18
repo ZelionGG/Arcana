@@ -71,6 +71,7 @@ pub(crate) fn close_active_panel(ui: &MainWindow, state: &AppState) {
             sb.invoke_cancel_restore();
             return;
         }
+        crate::settings::apply_saved_language(ui, state);
     }
     let mode = ui.get_mode();
     let had_visuals = matches!(mode, AppMode::Add | AppMode::Visuals);

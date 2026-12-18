@@ -38,9 +38,18 @@ pub(crate) fn apply(ui: &MainWindow, state: &AppState) {
 }
 
 #[cfg(target_os = "linux")]
+static HANDLE: Mutex<Option<ksni::blocking::Handle<ArcanaTray>>> = Mutex::new(None);
+
+pub(crate) fn refresh_language() {
+    #[cfg(target_os = "linux")]
+    if let Some(handle) = HANDLE.lock().expect("tray").as_ref() {
+        // The menu reads the current language from SharedState.
+        handle.update(|_| ());
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn sync_icon(ui: &MainWindow, shared: &Arc<Mutex<SharedState>>, enabled: bool) {
-    use std::sync::Mutex as StdMutex;
-    static HANDLE: StdMutex<Option<ksni::blocking::Handle<ArcanaTray>>> = StdMutex::new(None);
     let mut slot = HANDLE.lock().expect("tray");
     if !enabled {
         if let Some(handle) = slot.take() {

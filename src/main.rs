@@ -275,8 +275,8 @@ pub(crate) fn launch_defaults(settings: &AppSettings) -> LaunchDefaults {
     }
 }
 
-fn ui_language(settings: &AppSettings) -> &'static str {
-    match settings.language.as_str() {
+fn ui_language(language: &str) -> &'static str {
+    match language {
         "fr" => "fr",
         "en" => "en",
         _ => language_code(),
@@ -290,7 +290,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     install_launcher();
     let settings_path = paths::settings_path();
     let settings = import::load_settings(&settings_path)?;
-    let lang = ui_language(&settings);
+    let lang = ui_language(&settings.language);
     let library_path = paths::library_path();
     let library_existed = library_path.is_file();
     let show_onboarding = force_onboarding || onboarding::needs_setup(&settings);

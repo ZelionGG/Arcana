@@ -169,6 +169,7 @@ fn apply_restore(window: &MainWindow, state: &AppState, library: Library, settin
         c.detail_lru.clear();
         c.shown_hero_key = None;
     });
+    crate::settings::apply_saved_language(window, state);
     crate::apply_window_settings(window, &settings);
     crate::gamepad::set_gamepad(window, settings.gamepad_navigation);
     let _ = arcana::import::sync_autostart(&settings);

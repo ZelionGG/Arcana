@@ -58,8 +58,10 @@ export component SettingsScreen inherits Rectangle {
                         background: #efe9de40;
                     }
                 }
-                for name[index] in [@tr("General"), @tr("Games and compatibility"), @tr("Library and data")]: Chip {
-                    label: name;
+                // Keep the tabs mounted so translation changes do not reclaim focus.
+                for index in [0, 1, 2]: Chip {
+                    label: index == 0 ? @tr("General")
+                        : index == 1 ? @tr("Games and compatibility") : @tr("Library and data");
                     active: SettingsBridge.tab == index;
                     init => { if self.active { self.focus(); } }
                     changed active => { if self.active { self.focus(); } }
@@ -95,12 +97,12 @@ export component SettingsScreen inherits Rectangle {
                                     title: @tr("Interface");
                                     FieldBlock {
                                         label: @tr("Language");
-                                        ComboBox { model: SettingsBridge.language-names; current-index <=> SettingsBridge.set-language; }
-                                        Text {
-                                            text: @tr("Applied on the next launch.");
-                                            color: root.muted;
-                                            font-size: 12px;
-                                            wrap: word-wrap;
+                                        ComboBox {
+                                            model: SettingsBridge.language-names;
+                                            current-index <=> SettingsBridge.set-language;
+                                            changed current-index => {
+                                                if root.mode == AppMode.settings { SettingsBridge.preview-language(); }
+                                            }
                                         }
                                     }
                                     VerticalLayout {

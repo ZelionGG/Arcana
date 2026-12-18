@@ -18,7 +18,7 @@ After setup, choose **Add a game**, press Enter or use the bottom face button on
 
 Arcana opens one window per library. Opening Arcana again brings that window back, including from the system tray. Game shortcuts still work independently and their playtime is added when the game closes.
 
-In **Settings**, use **General** for everyday preferences and **Games and compatibility** for Proton, prefixes and launch tools. Switching tabs keeps your edits until you choose **Save** or **Cancel**.
+In **Settings**, use **General** for everyday preferences and **Games and compatibility** for Proton, prefixes and launch tools. Switching tabs keeps your edits until you choose **Save** or **Cancel**. Changing the language updates the interface immediately. **Save** keeps the new language and **Cancel** restores the previous one.
 
 Open **Library and data** to back up your library, saved settings and artwork. Archives exclude installed games and game saves. A new backup replaces the previous archive only after compression succeeds. If artwork is being updated, wait for it to finish and try again.
 
