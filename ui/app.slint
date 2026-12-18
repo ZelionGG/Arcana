@@ -161,7 +161,7 @@ export component MainWindow inherits Window {
     property <length> row-pad: 8px;
     property <length> shelf-h: root.sel-outer + 24px;
     property <length> tile-top: root.shelf-y + root.row-pad;
-    property <length> focus-x: 32px + root.tile + root.gap;
+    property <length> focus-x: 32px;
     property <length> rail-x: root.focus-x + root.sel-outer + root.gap;
     property <color> ink: #efe9de;
     property <color> secondary: #cfc8bc;
@@ -199,7 +199,7 @@ export component MainWindow inherits Window {
     property <bool> prev-has-hero: false;
     property <bool> hero-fade-on: false;
     out property <float> hero-fade: 1.0;
-    property <length> rail-span: max(0px, root.width - root.rail-x - 32px);
+    property <length> rail-span: max(0px, root.width - root.rail-x - root.stride - 32px);
     property <length> min-scroll: root.cards.length <= 1
         ? 0px
         : -max(0px, (root.cards.length - 2 - root.selected) * root.stride + root.tile - root.rail-span);
@@ -396,7 +396,7 @@ export component MainWindow inherits Window {
     public function step-game(dir: int, pad: bool) {
         root.held-direction = 0;
         if root.cards.length == 0 { return; }
-        if dir < 0 && root.selected == 0 && root.clamped-scroll == 0px {
+        if dir > 0 && root.selected == root.cards.length - 1 && root.clamped-scroll == 0px {
             shelf-layer.focus-add();
             return;
         }

@@ -87,7 +87,11 @@ export component ShelfLayer inherits Rectangle {
         property <bool> hovered: root.mode == AppMode.shelf && add-touch.has-hover;
         property <length> grow: self.hovered ? 4px : 0px;
         animate grow { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-        x: 32px;
+        property <length> after-games: root.rail-x + (root.cards.length - 1) * root.stride + root.rail-shift;
+        // Leave room for the back arrow when no games follow the selection.
+        property <length> first-slot: root.rail-x + (root.show-rail-left ? 60px : 0px);
+        x: root.cards.length == 0 ? parent.width - 32px - self.width
+            : clamp(self.after-games, self.first-slot, parent.width - 32px - self.width);
         y: root.tile-top + root.top-drift;
         width: root.tile;
         height: root.tile;
@@ -168,7 +172,7 @@ export component ShelfLayer inherits Rectangle {
     if root.mode == AppMode.shelf && root.cards.length > 0 && !root.draft-stage: TouchArea {
         x: root.focus-x;
         y: root.shelf-y;
-        width: parent.width - self.x;
+        width: add-tile.x - (root.stride - root.tile) - self.x;
         height: root.shelf-h;
         scroll-event(event) => { return root.row-scrolled(event); }
     }
@@ -249,7 +253,7 @@ export component ShelfLayer inherits Rectangle {
     if root.cards.length > 1 || root.row-slide: rail := Rectangle {
         x: root.rail-x - root.rail-pad-left;
         y: root.shelf-y + root.top-drift;
-        width: max(0px, parent.width - 32px + root.rail-pad-right - self.x);
+        width: root.rail-span + root.rail-pad-left + root.rail-pad-right;
         height: root.shelf-h;
         visible: root.show-library-ui;
         opacity: (root.draft-stage ? 0.22 : 1.0) * root.ui-alpha;
@@ -397,7 +401,7 @@ export component ShelfLayer inherits Rectangle {
     }
 
     if root.cards.length > 1: RailArrow {
-        x: parent.width - 32px - self.width;
+        x: root.rail-x + root.rail-span - self.width;
         y: root.tile-top + (root.tile - self.height) / 2 + root.top-drift;
         left-dir: false;
         shown: root.show-rail-right && root.show-library-ui;

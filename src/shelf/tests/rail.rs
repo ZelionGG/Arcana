@@ -24,6 +24,40 @@ fn set_magenta_hero(ui: &MainWindow) {
 }
 
 #[test]
+fn add_button_follows_visible_games_and_stops_at_the_right_margin() {
+    let ui = rail_window();
+    let adds = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = adds.clone();
+    ui.on_request_add(move || seen.set(seen.get() + 1));
+    for (count, selected, x) in [
+        (18, 0, 1268.),
+        (4, 0, 668.),
+        (4, 1, 532.),
+        (4, 3, 320.),
+        (1, 0, 260.),
+    ] {
+        ui.set_selected(selected);
+        ui.set_cards(ModelRc::new(VecModel::from(
+            (0..count).map(sample_card).collect::<Vec<_>>(),
+        )));
+        advance_ms(400);
+        let before = adds.get();
+        let position = LogicalPosition::new(x, 128.);
+        ui.window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+        assert_eq!(adds.get(), before + 1, "{count} games, selected {selected}");
+    }
+}
+
+#[test]
 fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
     let ui = rail_window();
     let selected_seen = std::rc::Rc::new(std::cell::Cell::new(0i32));
@@ -43,7 +77,7 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
         delta_y: -60.0,
     });
     ui.window().dispatch_event(WindowEvent::PointerScrolled {
-        position: LogicalPosition::new(60.0, 120.0),
+        position: LogicalPosition::new(1268.0, 120.0),
         delta_x: 0.0,
         delta_y: -60.0,
     });
@@ -93,7 +127,7 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
             delta_y: -60.0,
         });
     }
-    // 17 neighbor tiles -> right_extent = 16 * 136 + 120 = 2296, rail_span = 1360 - 336 - 32 = 992 -> min = -1304
+    // 17 neighbor tiles -> right_extent = 16 * 136 + 120 = 2296, rail_span = 1360 - 200 - 136 - 32 = 992 -> min = -1304
     assert_eq!(ui.get_scroll_target(), -1304.0);
 
     for _ in 0..30 {
@@ -118,9 +152,9 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
     assert_eq!(ui.get_scroll_target(), 544.0);
     advance_ms(200);
 
-    // Clicking the leftmost scrolled-in neighbor (`index = 0`, now at `x = 336..456`)
+    // Clicking the leftmost scrolled-in neighbor (`index = 0`, now at `x = 200..320`)
     // selects it and resets `scroll-target` to 0.
-    let click_pos = LogicalPosition::new(380.0, 120.0);
+    let click_pos = LogicalPosition::new(244.0, 120.0);
     ui.window().dispatch_event(WindowEvent::PointerMoved {
         position: click_pos,
     });
@@ -147,34 +181,34 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);
     });
-    let rest_px = fb[64 * 1360 + 532];
+    let rest_px = fb[64 * 1360 + 396];
     assert!(
         rest_px.r < 30 && rest_px.g < 30 && rest_px.b < 30,
         "expected dark bg at rest, got {rest_px:?}"
     );
 
     // Verify `CardFace` rounded corners (`radius: 14px`) actually clip the cover at `(x+1, y+1)`!
-    let active_corner = fb[75 * 1360 + 175];
-    let active_center = fb[144 * 1360 + 244];
+    let active_corner = fb[75 * 1360 + 39];
+    let active_center = fb[144 * 1360 + 108];
     assert!(
         active_corner.r < 80 && active_center.r > 180,
         "active tile corner must be rounded/clipped, got corner={active_corner:?} center={active_center:?}"
     );
-    let rail_corner = fb[69 * 1360 + 337];
-    let rail_center = fb[128 * 1360 + 396];
+    let rail_corner = fb[69 * 1360 + 201];
+    let rail_center = fb[128 * 1360 + 260];
     assert!(
         rail_corner.b < 45 && rail_center.b > 75,
         "rail tile corner must be rounded/clipped, got corner={rail_corner:?} center={rail_center:?}"
     );
 
     ui.window().dispatch_event(WindowEvent::PointerMoved {
-        position: LogicalPosition::new(532.0, 120.0),
+        position: LogicalPosition::new(396.0, 120.0),
     });
     advance_ms(200);
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);
     });
-    let hover_px = fb[64 * 1360 + 532];
+    let hover_px = fb[64 * 1360 + 396];
     assert!(
         hover_px.r > 180 && hover_px.g > 175 && hover_px.b > 165,
         "expected bright zoomed highlight border above opaque cover, got {hover_px:?}"
@@ -193,7 +227,7 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);
     });
-    let start_active = fb[144 * 1360 + 244];
+    let start_active = fb[144 * 1360 + 108];
     advance_ms(20);
     let mid = ui.get_active_fade();
     assert!(
@@ -203,7 +237,7 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);
     });
-    let center_active = fb[144 * 1360 + 244];
+    let center_active = fb[144 * 1360 + 108];
     assert!(
         start_active.r > 180 && center_active.r > 40 && center_active.b > 60,
         "expected red underlay at t=0 ({start_active:?}) and blend at t=20ms ({center_active:?}, mid={mid})"
@@ -453,7 +487,7 @@ fn rail_arrows_clamp_and_clip_the_visible_tiles() {
     assert!(ui.get_show_rail_right());
 
     // Clicking `‹` reveals the three tiles before the selection (`3 * 136px`).
-    let left_arrow = LogicalPosition::new(360.0, 128.0);
+    let left_arrow = LogicalPosition::new(224.0, 128.0);
     ui.window().dispatch_event(WindowEvent::PointerMoved {
         position: left_arrow,
     });
@@ -483,10 +517,10 @@ fn rail_arrows_clamp_and_clip_the_visible_tiles() {
         right_margin_px.r > 55 && right_margin_px.g < 28 && right_margin_px.b > 65,
         "tiles must stop cleanly at width - 32px, got {right_margin_px:?}"
     );
-    // Full 7th rail tile (`x = 1200, y = 165`) stays 100% opaque (`r == 30, g == 50`),
-    // whereas the clipped 8th tile (`x = 1305, y = 165`) blends smoothly with the magenta hero.
-    let full_tile_px = fb[165 * 1360 + 1200];
-    let soft_edge_px = fb[165 * 1360 + 1305];
+    // Full 7th rail tile (`x = 1064, y = 165`) stays 100% opaque (`r == 30, g == 50`),
+    // whereas the clipped 8th tile (`x = 1169, y = 165`) blends smoothly with the magenta hero.
+    let full_tile_px = fb[165 * 1360 + 1064];
+    let soft_edge_px = fb[165 * 1360 + 1169];
     assert!(
         full_tile_px.r < 36
             && soft_edge_px.r > full_tile_px.r + 6
@@ -514,9 +548,9 @@ fn rail_arrows_clamp_and_clip_the_visible_tiles() {
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);
     });
-    // First rail tile (`x = 336..456, y = 68..188`), inside its transparent cutout margin at `(352, 165)`:
+    // First rail tile (`x = 200..320, y = 68..188`), inside its transparent cutout margin at `(216, 165)`:
     // must be dark `#19191b` (`~25, 25, 27`), NOT magenta hero (`160, 25, 180`).
-    let cutout_bg_px = fb[165 * 1360 + 352];
+    let cutout_bg_px = fb[165 * 1360 + 216];
     assert!(
         cutout_bg_px.r < 35 && cutout_bg_px.g < 35 && cutout_bg_px.b < 40,
         "cutout icon tile must keep dark #19191b card background, got {cutout_bg_px:?}"
@@ -528,9 +562,9 @@ fn rail_arrows_clamp_and_clip_the_visible_tiles() {
     ui.set_selected(0);
     advance_ms(300);
 
-    // Clicking `›` (`x = 1308, y = 128`) scrolls right by 3 tiles (`-408px`) without changing `selected`,
+    // Clicking `›` (`x = 1172, y = 128`) scrolls right by 3 tiles (`-408px`) without changing `selected`,
     // and reveals `‹`.
-    let right_arrow = LogicalPosition::new(1308.0, 128.0);
+    let right_arrow = LogicalPosition::new(1172.0, 128.0);
     ui.window().dispatch_event(WindowEvent::PointerMoved {
         position: right_arrow,
     });
@@ -548,8 +582,8 @@ fn rail_arrows_clamp_and_clip_the_visible_tiles() {
     assert!(ui.get_show_rail_right());
     advance_ms(400);
 
-    // Clicking `‹` (`x = 360, y = 128`) returns to `0px` and hides `‹` again.
-    let left_arrow = LogicalPosition::new(360.0, 128.0);
+    // Clicking `‹` (`x = 224, y = 128`) returns to `0px` and hides `‹` again.
+    let left_arrow = LogicalPosition::new(224.0, 128.0);
     ui.window().dispatch_event(WindowEvent::PointerMoved {
         position: left_arrow,
     });

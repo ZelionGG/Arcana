@@ -162,9 +162,11 @@ fn reference_screens_hold_in_both_languages_and_sizes() {
                 3800,
                 bright,
             );
-            for (x, y, width, height) in
-                [(65, 100, 54, 60), (72, 14, 32, 32), (cx - 140, 16, 280, 28)]
-            {
+            for (x, y, width, height) in [
+                (233, 100, 54, 60),
+                (72, 14, 32, 32),
+                (cx - 140, 16, 280, 28),
+            ] {
                 assert!(
                     !empty
                         .as_slice()
@@ -187,10 +189,10 @@ fn reference_screens_hold_in_both_languages_and_sizes() {
                 600,
                 bright,
             );
-            check(&shelf, "add tile", (65, 100, 54, 60), 20, bright);
+            check(&shelf, "add tile", (233, 100, 54, 60), 20, bright);
             check(&shelf, "search", (72, 14, 32, 32), 10, bright);
             check(&shelf, "filters", (cx - 140, 16, 280, 28), 60, bright);
-            check(&shelf, "selected tile", (180, 80, 120, 120), 8000, red);
+            check(&shelf, "selected tile", (44, 80, 120, 120), 8000, red);
             check(&shelf, "play", (32, h - 195, 120, 90), 1700, bright);
             ui.set_current_locked(true);
             let missing = snapshot(&ui);
@@ -482,7 +484,7 @@ fn both_titles_shade_only_the_text_on_bright_artwork() {
             continue;
         }
         match (i % 1280, i / 1280) {
-            (325..420, 190..235) => caption += 1,
+            (189..284, 190..235) => caption += 1,
             (24..165, 480..540) => brand += 1,
             point => panic!("unexpected shading at {point:?}"),
         }

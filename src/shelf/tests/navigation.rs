@@ -381,21 +381,19 @@ fn the_add_tile_and_the_game_row_are_horizontal_neighbors() {
     let pad = |action| apply_pad(&ui.as_weak(), &state, action);
     press(&ui, Key::Tab);
     assert!(!ui.get_window_focused());
-    pad(PadAction::Right);
-    assert!(
-        ui.get_window_focused(),
-        "Right from + must reach the current game"
-    );
-    assert_eq!(ui.get_selected(), 0);
-    pad(PadAction::Right);
-    assert_eq!(ui.get_selected(), 1);
-    press(&ui, Key::LeftArrow);
-    assert_eq!(ui.get_selected(), 0);
     pad(PadAction::Left);
-    assert!(!ui.get_window_focused());
-    press(&ui, Key::RightArrow);
-    press(&ui, Key::RightArrow);
+    assert!(ui.get_window_focused());
+    assert_eq!(ui.get_selected(), 0);
+    pad(PadAction::Right);
     assert_eq!(ui.get_selected(), 1);
+    pad(PadAction::Right);
+    assert!(!ui.get_window_focused());
+    press(&ui, Key::LeftArrow);
+    assert!(ui.get_window_focused());
+    assert_eq!(ui.get_selected(), 1);
+    press(&ui, Key::RightArrow);
+    assert!(!ui.get_window_focused());
+    pad(PadAction::Left);
     pad(PadAction::Left);
     assert_eq!(ui.get_selected(), 0);
 }
@@ -564,9 +562,9 @@ fn focus_outline_follows_navigation_without_changing_selection() {
     publish(&ui, &state);
     settle(&ui);
     // The top edge of the selected card gains a dark inner stroke.
-    let edge = || ui.window().take_snapshot().unwrap().as_slice()[70 * 1280 + 240];
+    let edge = || ui.window().take_snapshot().unwrap().as_slice()[70 * 1280 + 104];
     let pointer = edge();
-    press(&ui, Key::RightArrow);
+    press(&ui, Key::LeftArrow);
     assert!(ui.get_show_focus());
     let keyboard = edge();
     assert_ne!(pointer, keyboard);
@@ -574,7 +572,7 @@ fn focus_outline_follows_navigation_without_changing_selection() {
     assert_eq!(pointer, edge());
     apply_pad(&ui.as_weak(), &state, PadAction::ReleaseRow);
     assert!(!ui.get_show_focus());
-    apply_pad(&ui.as_weak(), &state, PadAction::Right);
+    apply_pad(&ui.as_weak(), &state, PadAction::Left);
     assert_eq!(keyboard, edge());
     assert_eq!(ui.get_selected(), 0);
 }

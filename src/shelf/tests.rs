@@ -761,33 +761,33 @@ fn tile_marks_split_the_corners() {
     });
     let px = |x: usize, y: usize| fb[y * 1360 + x];
 
-    // Focused CardFace is inset 6px in the 152px tile at (168, 68). Both discs are 22px at 8px.
-    let live = px(295, 93);
+    // Focused CardFace is inset 6px in the 152px tile at (32, 68). Both discs are 22px at 8px.
+    let live = px(159, 93);
     assert!(
         live.g > 180 && live.r < 120 && live.b < 180,
         "running dot sits in the top-right disc, got {live:?}"
     );
-    let left = px(193, 93);
+    let left = px(57, 93);
     assert!(
         left.g < 120,
         "the top-left disc is the heart, not the running dot, got {left:?}"
     );
     let heart = (82..104).any(|y| {
-        (182..204).any(|x| {
+        (46..68).any(|x| {
             let pixel = px(x, y);
             pixel.r > 150 && pixel.g < 90 && pixel.b < 90
         })
     });
     assert!(heart, "the heart stays in the top-left disc");
 
-    // The ring leaves the 22px disc (right edge 306) and is greenest a little way out.
-    let rest = fb[93 * 1360 + 306];
+    // The ring leaves the 22px disc (right edge 170) and is greenest a little way out.
+    let rest = fb[93 * 1360 + 170];
     advance_ms(270);
     sw.draw_if_needed(|renderer| {
         renderer.render(&mut fb, 1360);
     });
-    let pulsed = fb[93 * 1360 + 306];
-    let dot = fb[93 * 1360 + 295];
+    let pulsed = fb[93 * 1360 + 170];
+    let dot = fb[93 * 1360 + 159];
     assert!(
         pulsed.g > rest.g + 25 && pulsed.g > rest.b,
         "the outer ring pulses outward, rest {rest:?} pulsed {pulsed:?}"
@@ -833,7 +833,7 @@ fn hearts_fade_on_toggle_and_snap_on_selection() {
     paint(&mut fb);
     let settled = fb.clone();
 
-    let tile = glyph_in(&settled, 182, 204, 82, 104).expect("tile heart");
+    let tile = glyph_in(&settled, 46, 68, 82, 104).expect("tile heart");
     let button = glyph_in(&settled, 200, 520, 560, 780).expect("stage heart");
     let start_tile = start[tile.1 * 1360 + tile.0];
     let mid_tile = mid[tile.1 * 1360 + tile.0];
@@ -1073,11 +1073,11 @@ fn store_badge_renders_colored_svg_in_bottom_right_corner() {
         renderer.render(&mut fb, 1360);
     });
 
-    // Active card inner face sits at x: 168 + 6 = 174..314, y: 68 + 6 = 74..214.
-    // Bottom-right 22x22 badge at 8px inset is x: 284..306, y: 184..206.
+    // Active card inner face sits at x: 32 + 6 = 38..178, y: 68 + 6 = 74..214.
+    // Bottom-right 22x22 badge at 8px inset is x: 148..170, y: 184..206.
     let mut steam_blue = 0usize;
     for y in 184..206 {
-        for x in 284..306 {
+        for x in 148..170 {
             let px = fb[y * 1360 + x];
             if px.b > px.r.saturating_add(30) {
                 steam_blue += 1;
@@ -1089,11 +1089,11 @@ fn store_badge_renders_colored_svg_in_bottom_right_corner() {
         "expected Steam blue badge pixels, got {steam_blue}"
     );
 
-    // First rail card (epic_card, index 1) sits at x: 336..456, y: 68..188.
-    // Bottom-right 22x22 badge at 8px inset is x: 426..448, y: 158..180.
+    // First rail card (epic_card, index 1) sits at x: 200..320, y: 68..188.
+    // Bottom-right 22x22 badge at 8px inset is x: 290..312, y: 158..180.
     let mut epic_white = 0usize;
     for y in 158..180 {
-        for x in 426..448 {
+        for x in 290..312 {
             let px = fb[y * 1360 + x];
             if px.r > 200 && px.g > 200 && px.b > 200 {
                 epic_white += 1;
@@ -1105,11 +1105,11 @@ fn store_badge_renders_colored_svg_in_bottom_right_corner() {
         "expected Epic white shield/letter pixels, got {epic_white}"
     );
 
-    // Second rail card (plain_card, index 2) sits at x: 472..592, y: 68..188.
-    // Bottom-right 22x22 area x: 562..584, y: 158..180 should remain flat cover gray (40,40,40).
+    // Second rail card (plain_card, index 2) sits at x: 336..456, y: 68..188.
+    // Bottom-right 22x22 area x: 426..448, y: 158..180 should remain flat cover gray (40,40,40).
     let mut plain_non_gray = 0usize;
     for y in 158..180 {
-        for x in 562..584 {
+        for x in 426..448 {
             let px = fb[y * 1360 + x];
             if px.r.abs_diff(40) > 8 || px.g.abs_diff(40) > 8 || px.b.abs_diff(40) > 8 {
                 plain_non_gray += 1;
@@ -1127,7 +1127,7 @@ fn store_badge_renders_colored_svg_in_bottom_right_corner() {
     });
     let mut hidden_steam = 0usize;
     for y in 184..206 {
-        for x in 284..306 {
+        for x in 148..170 {
             let px = fb[y * 1360 + x];
             if px.b > px.r.saturating_add(30) {
                 hidden_steam += 1;
@@ -1140,7 +1140,7 @@ fn store_badge_renders_colored_svg_in_bottom_right_corner() {
     );
     let mut hidden_epic = 0usize;
     for y in 158..180 {
-        for x in 426..448 {
+        for x in 290..312 {
             let px = fb[y * 1360 + x];
             if px.r > 200 && px.g > 200 && px.b > 200 {
                 hidden_epic += 1;

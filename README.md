@@ -76,7 +76,7 @@ The library shows hints for the last keyboard or controller input. Use a control
 | Switch Settings tab | Ctrl+Tab / Ctrl+Shift+Tab | RB / LB |
 | Toggle fullscreen from the library | F11 | Start |
 
-Press Right from **+** to focus the selected game. Tap Left or Right to move one game, or hold the arrow key, D-pad or left stick to keep scrolling. After two seconds, scrolling speeds up until you release or change direction. Scrolling stops at the first or last game. Press Left again on the first game to return to **+**.
+The **+** button follows the last visible game and stays at the right edge when the row fills up. From the game row, press Tab or D-pad Down to reach it directly. Press Left from **+** to return to the selected game. Tap Left or Right to move one game, or hold the arrow key, D-pad or left stick to keep scrolling. After two seconds, scrolling speeds up until you release or change direction. Scrolling stops at the first or last game. Press Right again on the last game to return to **+**.
 
 A two-tone outline marks the game or button focused by the keyboard or controller. Moving the mouse hides the outline and keeps your selection. On a controller, press Down from the game row to reach the controls and East to return. In a panel, the focus stays put at the edge of a row. Open a dropdown before using Up and Down to change its value.
 
