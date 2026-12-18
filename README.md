@@ -78,7 +78,7 @@ The library shows hints for the last keyboard or controller input. Use a control
 
 Press Right from **+** to focus the selected game. Tap Left or Right to move one game, or hold the arrow key, D-pad or left stick to keep scrolling. After two seconds, scrolling speeds up until you release or change direction. Scrolling stops at the first or last game. Press Left again on the first game to return to **+**.
 
-A two-tone outline marks the focused button. On a controller, press Down from the game row to reach the controls and East to return. In a panel, the focus stays put at the edge of a row. Open a dropdown before using Up and Down to change its value.
+A two-tone outline marks the game or button focused by the keyboard or controller. Moving the mouse hides the outline and keeps your selection. On a controller, press Down from the game row to reach the controls and East to return. In a panel, the focus stays put at the edge of a row. Open a dropdown before using Up and Down to change its value.
 
 Tab and Shift+Tab still move through controls in order. Left and Right move the text cursor. Up and Down also move the cursor in multiline fields. Use a keyboard to type. System file and folder pickers follow your desktop’s controls and may require a keyboard or mouse.
 

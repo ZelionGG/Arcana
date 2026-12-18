@@ -42,11 +42,21 @@ pub(crate) fn accepts_pad(nav: bool, os_active: bool, game_in_front: bool) -> bo
 }
 
 fn watch_window_active(ui: &MainWindow) {
-    use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
+    use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
 
-    ui.window().on_winit_window_event(|_, event| {
-        if let winit::event::WindowEvent::Focused(active) = event {
-            set_window_active(*active);
+    let weak = ui.as_weak();
+    ui.window().on_winit_window_event(move |_, event| {
+        match event {
+            WindowEvent::Focused(active) => set_window_active(*active),
+            WindowEvent::CursorMoved { .. }
+            | WindowEvent::MouseInput { .. }
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::Touch(_) => {
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_show_focus(false);
+                }
+            }
+            _ => {}
         }
         EventResult::Propagate
     });
@@ -297,6 +307,7 @@ pub(crate) fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: 
         ui.invoke_release_pad();
         return;
     }
+    ui.set_show_focus(true);
     ui.set_pad_hints(true);
     let ob = ui.global::<OnboardingBridge>();
     let settings = ui.global::<SettingsBridge>();

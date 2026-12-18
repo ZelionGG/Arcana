@@ -552,6 +552,34 @@ fn long_row_hold_accelerates_and_resets_on_reversal_and_release() {
 }
 
 #[test]
+fn focus_outline_follows_navigation_without_changing_selection() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    super::attach(&ui, &state);
+    ui.window().set_size(PhysicalSize::new(1280, 720));
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    publish(&ui, &state);
+    settle(&ui);
+    // The top edge of the selected card gains a dark inner stroke.
+    let edge = || ui.window().take_snapshot().unwrap().as_slice()[70 * 1280 + 240];
+    let pointer = edge();
+    press(&ui, Key::RightArrow);
+    assert!(ui.get_show_focus());
+    let keyboard = edge();
+    assert_ne!(pointer, keyboard);
+    ui.set_show_focus(false);
+    assert_eq!(pointer, edge());
+    apply_pad(&ui.as_weak(), &state, PadAction::ReleaseRow);
+    assert!(!ui.get_show_focus());
+    apply_pad(&ui.as_weak(), &state, PadAction::Right);
+    assert_eq!(keyboard, edge());
+    assert_eq!(ui.get_selected(), 0);
+}
+
+#[test]
 fn shelf_hints_follow_input_even_when_the_pad_sends_keyboard_events() {
     if !isolated() {
         return;

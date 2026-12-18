@@ -1,10 +1,11 @@
-import { ArtworkTitle, ButtonFocus } from "chrome.slint";
+import { ArtworkTitle, ButtonFocus, FocusRing } from "chrome.slint";
 import { PrimaryStageButton } from "stage_controls.slint";
 import { CardFace, RailArrow, SlideTile } from "shelf_rail.slint";
 import { AppMode, GameCard, ShelfTile } from "types.slint";
 
 export component ShelfLayer inherits Rectangle {
     in property <AppMode> mode;
+    in property <bool> highlight-game;
     in property <[GameCard]> cards;
     in property <[ShelfTile]> shelf;
     in property <int> selected;
@@ -201,7 +202,11 @@ export component ShelfLayer inherits Rectangle {
         opacity: root.ui-alpha * root.hero-live;
         border-radius: 20px;
         border-width: 2.5px;
-        border-color: #ffffff;
+        border-color: root.highlight-game ? transparent : #ffffff;
+        if root.highlight-game: FocusRing {
+            highlighted: true;
+            border-radius: parent.border-radius;
+        }
         background: #00000000;
 
         Rectangle {

@@ -3,12 +3,13 @@ use slint::{platform::Key, ComponentHandle};
 
 slint::slint! {
     #[edition = "1.19"]
-    import { DialogButton, ToggleRow } from "../../../ui/chrome.slint";
+    import { DialogButton, Navigation, ToggleRow } from "../../../ui/chrome.slint";
     export component TestControls inherits Window {
         width: 240px;
         height: 140px;
         background: #101010;
         in-out property <int> count;
+        in-out property <bool> show-focus <=> Navigation.show-focus;
         out property <bool> checked: row.checked;
         start := FocusScope { width: 0px; }
         init => { start.focus(); }
@@ -26,6 +27,7 @@ fn first_click_and_keyboard_activation_are_independent() {
     window.set_size(slint::PhysicalSize::new(240, 140));
     window.dispatch_event(WindowEvent::WindowActiveChanged(true));
     let click = |y| {
+        ui.set_show_focus(false);
         let position = LogicalPosition::new(100., y);
         window.dispatch_event(WindowEvent::PointerMoved { position });
         window.dispatch_event(WindowEvent::PointerPressed {
@@ -38,6 +40,7 @@ fn first_click_and_keyboard_activation_are_independent() {
         });
     };
     let key = |k: Key| {
+        ui.set_show_focus(true);
         window.dispatch_event(WindowEvent::KeyPressed { text: k.into() });
         window.dispatch_event(WindowEvent::KeyReleased { text: k.into() });
     };
@@ -66,5 +69,6 @@ fn first_click_and_keyboard_activation_are_independent() {
     key(Key::Space);
     assert!(ui.get_checked());
     click(110.);
+    assert_eq!(lit_edge(90), 0);
     assert!(!ui.get_checked());
 }
