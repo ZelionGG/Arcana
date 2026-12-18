@@ -12,6 +12,16 @@ Steam games open through Steam. Epic games open through the Epic Games Launcher.
 
 You need a Linux desktop, Steam, and `umu-run` on your PATH. Proton builds that Arcana can find show up in its list. You choose one when a game needs it.
 
+## Install Arcana
+
+[GitHub Releases](https://github.com/ZelionGG/Arcana/releases) is where we publish Linux x86_64 builds. If no release is listed yet, [build from source](#build-it-yourself).
+
+Download one file and `SHA256SUMS` from the same release into an empty folder. In that folder, run `sha256sum --check --ignore-missing SHA256SUMS`. Make sure the file you chose shows `OK` before you run it.
+
+- **AppImage** — Keep the file in a permanent location. Run `chmod +x arcana-*.AppImage` and then `./arcana-*.AppImage`. If FUSE is unavailable, try `./arcana-*.AppImage --appimage-extract-and-run`.
+- **Arch Linux** — Run `sudo pacman -U ./arcana-*.pkg.tar.zst`, then open Arcana from the applications menu.
+- **Manual installation** — Run `tar -xzf arcana-*-x86_64.tar.gz` in the empty download folder, then `./arcana`. This build uses your system libraries. See [runtime dependencies](#build-it-yourself).
+
 ## Using it
 
 After setup, choose **Add a game**, press Enter or use the bottom face button on your controller to start an empty library. The row, search and filters appear after you add your first game.
@@ -85,8 +95,6 @@ Tab and Shift+Tab still move through controls in order. Left and Right move the 
 Arcana ignores controller input while its window is in the background or a game is on screen.
 
 ## Build it yourself
-
-There is no download yet. You can build it from this repository.
 
 Install Rust 1.95 or newer. The window is drawn with Slint, and that is the version it asks for. [rustup](https://rustup.rs) is the direct way to get it. `rustc --version` tells you what you have.
 

@@ -1,73 +1,97 @@
 name: release
 
 on:
+  workflow_dispatch:
   push:
     tags: ["v*"]
 
 permissions:
-  contents: write
-
-env:
-  CARGO_TERM_COLOR: always
+  contents: read
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      arch_version: ${{ steps.check.outputs.arch_version }}
     steps:
       - uses: actions/checkout@v4
+      - id: check
+        run: bash packaging/release-version.sh >> "$GITHUB_OUTPUT"
 
-      - name: Check tag matches Cargo.toml
-        run: |
-          ver="${GITHUB_REF_NAME#v}"
-          cargo_ver="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
-          test "$ver" = "$cargo_ver"
-          echo "VERSION=$ver" >> "$GITHUB_ENV"
+  linux:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
 
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config clang patchelf \
-            libfontconfig1-dev libxkbcommon-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev \
-            gettext desktop-file-utils libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libudev-dev \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
-
-      - name: Validate translations and desktop entry
-        run: |
-          for catalog in lang/*/LC_MESSAGES/arcana.po; do
-            msgfmt --check-format -o /dev/null "$catalog"
-          done
-          desktop-file-validate packaging/arcana.desktop
-
-      - uses: dtolnay/rust-toolchain@master
+  arch:
+    needs: version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
         with:
-          toolchain: 1.95
-
-      - uses: Swatinem/rust-cache@v2
-
-      - run: cargo test --locked
-      - run: cargo build --release --locked
-      - run: strip --strip-unneeded target/release/arcana
-
-      - name: Build AppImage
+          persist-credentials: false
+      - name: Build and test Arch package
+        env:
+          PKGVER: ${{ needs.version.outputs.arch_version }}
         run: |
-          chmod +x packaging/make-appimage.sh
-          packaging/make-appimage.sh "$VERSION"
-
-      - name: Build Arch package
-        run: |
-          chmod +x packaging/make-arch-pkg.sh
-          mkdir -p dist
-          docker run --rm \
-            -e PKGVER="$VERSION" \
-            -e CARGO_TERM_COLOR=always \
-            -e SRC=/src \
-            -v "$PWD":/src \
-            archlinux:base-devel \
+          docker run --rm -e PKGVER -v "$PWD":/src \
+            archlinux:base-devel@sha256:77c25013573c376b92eb96021aa0e2920d7430c0cb81c44dcfe98838d4b05b4a \
             bash /src/packaging/make-arch-pkg.sh
-
-      - uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          files: dist/*
-          fail_on_unmatched_files: true
-          generate_release_notes: true
+          name: arch
+          overwrite: true
+          path: dist/
+          if-no-files-found: error
+
+  verify:
+    needs: [version, linux, arch]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: "@(linux|arch)"
+          merge-multiple: true
+      - name: Check release files and generate checksums
+        working-directory: dist
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          PKGVER: ${{ needs.version.outputs.arch_version }}
+        run: |
+          files=("arcana-$VERSION-x86_64.AppImage" "arcana-$VERSION-x86_64.tar.gz" "arcana-$PKGVER-1-x86_64.pkg.tar.zst")
+          entries=(*)
+          test "${#entries[@]}" -eq 3
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: dist
+      - name: Publish verified files
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum --check SHA256SUMS
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes "${flags[@]}" ./*
+          gh release edit "$GITHUB_REF_NAME" --draft=false

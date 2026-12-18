@@ -4,24 +4,36 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config clang \
+            build-essential pkg-config clang patchelf \
             libfontconfig1-dev libxkbcommon-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev \
             gettext desktop-file-utils libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libudev-dev \
-            gstreamer1.0-plugins-good gstreamer1.0-libav
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
 
       - name: Validate translations and desktop entry
         run: |
@@ -36,4 +48,22 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - run: cargo test
+      - run: cargo test --locked
+
+      - name: Build and test Linux distributions
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          cargo build --release --locked
+          strip --strip-unneeded target/release/arcana
+          bash packaging/make-tarball.sh "$VERSION"
+          bash packaging/make-appimage.sh "$VERSION"
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.version != ''
+        with:
+          name: linux
+          overwrite: true
+          path: dist/
+          if-no-files-found: error

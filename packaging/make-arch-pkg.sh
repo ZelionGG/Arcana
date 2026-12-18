@@ -26,9 +26,12 @@ install -Dm644 LICENSE "$stage/LICENSE"
 sed "s/^pkgver=.*/pkgver=${version}/" packaging/arch/PKGBUILD >"$stage/PKGBUILD"
 
 id builder >/dev/null 2>&1 || useradd -m -U builder
-mkdir -p "$root/dist"
-chown -R builder:builder "$stage" "$root/dist"
-su - builder -c "cd '$stage' && PKGDEST='$root/dist' makepkg -f"
+chown -R builder:builder "$stage"
+su - builder -c "cd '$stage' && makepkg -f"
 
-tar -C "$stage" -czf "$root/dist/arcana-${version}-x86_64.tar.gz" \
-  arcana arcana.desktop arcana.svg arcana.png LICENSE
+package="arcana-${version}-1-x86_64.pkg.tar.zst"
+pacman -Qip "$stage/$package"
+pacman -U --noconfirm "$stage/$package"
+bash packaging/smoke-test.sh /usr/bin/arcana
+mkdir -p "$root/dist"
+install -m644 "$stage/$package" "$root/dist/$package"
