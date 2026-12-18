@@ -111,8 +111,11 @@ export component SettingsScreen inherits Rectangle {
                                 }
                                 if SettingsBridge.tab == 0: SettingsCard {
                                     title: @tr("While playing");
-                                    ToggleRow { label: @tr("Hide when a game starts"); checked <=> SettingsBridge.set-close-launch; }
-                                    ToggleRow { label: @tr("Quit Steam when a game closes"); checked <=> SettingsBridge.set-quit-steam; }
+                                    VerticalLayout {
+                                        spacing: 0px;
+                                        ToggleRow { label: @tr("Hide when a game starts"); checked <=> SettingsBridge.set-close-launch; }
+                                        ToggleRow { label: @tr("Quit Steam when a game closes"); checked <=> SettingsBridge.set-quit-steam; }
+                                    }
                                     Text {
                                         text: @tr("Only the Steam client Arcana opened, and only once no Steam game is still running.");
                                         color: root.muted;
@@ -211,31 +214,37 @@ export component SettingsScreen inherits Rectangle {
                                             current-index <=> SettingsBridge.set-startup-category;
                                         }
                                     }
-                                    ToggleRow { label: @tr("System tray"); checked <=> SettingsBridge.set-tray; }
-                                    if SettingsBridge.set-tray: ToggleRow { label: @tr("Start minimized"); checked <=> SettingsBridge.set-minimized; }
-                                    ToggleRow { label: @tr("Start in fullscreen"); checked <=> SettingsBridge.set-start-fullscreen; }
+                                    VerticalLayout {
+                                        spacing: 0px;
+                                        ToggleRow { label: @tr("System tray"); checked <=> SettingsBridge.set-tray; }
+                                        if SettingsBridge.set-tray: ToggleRow { label: @tr("Start minimized"); checked <=> SettingsBridge.set-minimized; }
+                                        ToggleRow { label: @tr("Start in fullscreen"); checked <=> SettingsBridge.set-start-fullscreen; }
+                                        ToggleRow { label: @tr("Start with the session"); checked <=> SettingsBridge.set-autostart; }
+                                    }
                                     if SettingsBridge.set-tray && SettingsBridge.set-minimized: Text {
                                         text: @tr("When Arcana also starts minimized, it stays hidden. Fullscreen applies the first time the window is shown.");
                                         color: root.muted;
                                         font-size: 12px;
                                         wrap: word-wrap;
                                     }
-                                    ToggleRow { label: @tr("Start with the session"); checked <=> SettingsBridge.set-autostart; }
                                 }
                                 if SettingsBridge.tab == 0: SettingsCard {
                                     title: @tr("Library");
-                                    ToggleRow { label: @tr("Create shortcuts automatically"); checked <=> SettingsBridge.set-shortcuts; }
-                                    HorizontalLayout {
-                                        spacing: 8px;
-                                        cross-axis-alignment: center;
-                                        ToggleRow {
-                                            label: @tr("Lock Hidden with a PIN");
-                                            checked <=> SettingsBridge.set-hidden-lock;
-                                        }
-                                        if SettingsBridge.hidden-pin-set: DialogButton {
-                                            quiet: true;
-                                            label: @tr("Change PIN");
-                                            clicked => { SettingsBridge.change-hidden-pin(); }
+                                    VerticalLayout {
+                                        spacing: 0px;
+                                        ToggleRow { label: @tr("Create shortcuts automatically"); checked <=> SettingsBridge.set-shortcuts; }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            cross-axis-alignment: center;
+                                            ToggleRow {
+                                                label: @tr("Lock Hidden with a PIN");
+                                                checked <=> SettingsBridge.set-hidden-lock;
+                                            }
+                                            if SettingsBridge.hidden-pin-set: DialogButton {
+                                                quiet: true;
+                                                label: @tr("Change PIN");
+                                                clicked => { SettingsBridge.change-hidden-pin(); }
+                                            }
                                         }
                                     }
                                     if SettingsBridge.set-hidden-lock: FieldBlock {
