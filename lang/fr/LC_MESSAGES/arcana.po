@@ -200,7 +200,7 @@ msgid "Launching {}…"
 msgstr "Lancement en cours de {}…"
 
 msgid "Installing…"
-msgstr "Installation en cours"
+msgstr "Installation…"
 
 msgid "{} will open"
 msgstr "{} va s'ouvrir"
@@ -297,9 +297,6 @@ msgstr "Impossible de télécharger l'installeur."
 
 msgid "Downloading…"
 msgstr "Téléchargement…"
-
-msgid "Installing…"
-msgstr "Installation…"
 
 msgid "Windows executable"
 msgstr "Exécutable Windows"

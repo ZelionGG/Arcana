@@ -298,9 +298,6 @@ msgstr "Could not download the installer."
 msgid "Downloading…"
 msgstr "Downloading…"
 
-msgid "Installing…"
-msgstr "Installing…"
-
 msgid "Windows executable"
 msgstr "Windows executable"
 
