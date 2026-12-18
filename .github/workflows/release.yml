@@ -15,7 +15,7 @@ jobs:
       version: ${{ steps.check.outputs.version }}
       arch_version: ${{ steps.check.outputs.arch_version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: check
         run: bash packaging/release-version.sh >> "$GITHUB_OUTPUT"
 
@@ -29,7 +29,7 @@ jobs:
     needs: version
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Build and test Arch package
