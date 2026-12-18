@@ -162,74 +162,16 @@ export component FilterBar inherits Rectangle {
             height: 28px;
             spacing: 8px;
             alignment: start;
-            FilterChip {
-                label: @tr("All");
-                active: root.filter-index == 0;
+            for name[index] in [
+                @tr("All"), @tr("Favorites"), @tr("Recently played"), @tr("Hidden"), @tr("Uncategorized"),
+            ]: FilterChip {
+                label: name;
+                active: root.filter-index == index;
                 interactive: root.mode == AppMode.shelf;
                 view-origin: root.clamped-filter-scroll;
                 view-width: chip-clip.width;
                 nudge-seq: root.filter-nudge-seq;
-                picked(cx, cw) => { root.click-filter(0, cx, cw); }
-                scrolled(event) => { return root.handle-filter-scroll(event); }
-                drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
-                drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
-                drag-ended => { root.end-filter-drag(); }
-                ensure-shown(cx, cw) => { root.reveal-filter-chip(cx, cw); }
-                nudge-offer(seq, cx, cw) => { root.propose-filter-nudge(seq, cx, cw); }
-            }
-            FilterChip {
-                label: @tr("Favorites");
-                active: root.filter-index == 1;
-                interactive: root.mode == AppMode.shelf;
-                view-origin: root.clamped-filter-scroll;
-                view-width: chip-clip.width;
-                nudge-seq: root.filter-nudge-seq;
-                picked(cx, cw) => { root.click-filter(1, cx, cw); }
-                scrolled(event) => { return root.handle-filter-scroll(event); }
-                drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
-                drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
-                drag-ended => { root.end-filter-drag(); }
-                ensure-shown(cx, cw) => { root.reveal-filter-chip(cx, cw); }
-                nudge-offer(seq, cx, cw) => { root.propose-filter-nudge(seq, cx, cw); }
-            }
-            FilterChip {
-                label: @tr("Recently played");
-                active: root.filter-index == 2;
-                interactive: root.mode == AppMode.shelf;
-                view-origin: root.clamped-filter-scroll;
-                view-width: chip-clip.width;
-                nudge-seq: root.filter-nudge-seq;
-                picked(cx, cw) => { root.click-filter(2, cx, cw); }
-                scrolled(event) => { return root.handle-filter-scroll(event); }
-                drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
-                drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
-                drag-ended => { root.end-filter-drag(); }
-                ensure-shown(cx, cw) => { root.reveal-filter-chip(cx, cw); }
-                nudge-offer(seq, cx, cw) => { root.propose-filter-nudge(seq, cx, cw); }
-            }
-            FilterChip {
-                label: @tr("Hidden");
-                active: root.filter-index == 3;
-                interactive: root.mode == AppMode.shelf;
-                view-origin: root.clamped-filter-scroll;
-                view-width: chip-clip.width;
-                nudge-seq: root.filter-nudge-seq;
-                picked(cx, cw) => { root.click-filter(3, cx, cw); }
-                scrolled(event) => { return root.handle-filter-scroll(event); }
-                drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
-                drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
-                drag-ended => { root.end-filter-drag(); }
-                ensure-shown(cx, cw) => { root.reveal-filter-chip(cx, cw); }
-                nudge-offer(seq, cx, cw) => { root.propose-filter-nudge(seq, cx, cw); }
-            }
-            FilterChip {
-                label: @tr("Uncategorized");
-                active: root.filter-index == 4;
-                interactive: root.mode == AppMode.shelf;
-                view-origin: root.clamped-filter-scroll;
-                view-width: chip-clip.width;
-                nudge-seq: root.filter-nudge-seq;
-                picked(cx, cw) => { root.click-filter(4, cx, cw); }
+                picked(cx, cw) => { root.click-filter(index, cx, cw); }
                 scrolled(event) => { return root.handle-filter-scroll(event); }
                 drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
                 drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }

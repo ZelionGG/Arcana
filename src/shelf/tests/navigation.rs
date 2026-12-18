@@ -693,3 +693,37 @@ fn language_preview_keeps_the_draft_until_cancel_or_save() {
         settle(&ui);
     }
 }
+
+#[test]
+fn filter_chips_resize_when_the_language_changes_in_place() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    ui.window().set_size(PhysicalSize::new(1360, 800));
+    publish(&ui, &state);
+    ui.set_extra_filters(string_model(&[
+        "Launchers".into(),
+        "Simulation".into(),
+        "Indie".into(),
+    ]));
+    let chip_width = |lang| {
+        ui.set_mode(AppMode::Settings);
+        settle(&ui);
+        slint::select_bundled_translation(lang).unwrap();
+        settle(&ui);
+        ui.set_mode(AppMode::Shelf);
+        settle(&ui);
+        let frame = ui.window().take_snapshot().unwrap();
+        // Measure the cream band above the label, clear of the shortcut keys.
+        let row = &frame.as_slice()[19 * 1360 + 348..19 * 1360 + 1012];
+        row.split(|p| p.r < 225 || p.g < 220 || p.b < 205)
+            .map(<[_]>::len)
+            .max()
+            .unwrap()
+    };
+    let all = chip_width("en");
+    assert!(all > 20);
+    assert!(chip_width("fr") > all + 6);
+    assert_eq!(chip_width("en"), all);
+}
