@@ -8,7 +8,7 @@ cd "$root"
 
 pacman -Syu --noconfirm --needed \
   rust clang pkgconf git \
-  gtk3 gstreamer gst-plugins-base gst-plugins-good gst-libav \
+  xdg-desktop-portal gstreamer gst-plugins-base gst-plugins-good gst-libav \
   libxkbcommon libxcb wayland fontconfig
 
 export CARGO_TERM_COLOR="${CARGO_TERM_COLOR:-always}"

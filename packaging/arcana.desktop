@@ -6,6 +6,6 @@ Exec=arcana %f
 Icon=arcana
 Terminal=false
 Categories=Game;
-MimeType=application/x-ms-dos-executable;application/x-msi;application/x-ms-shortcut;
+MimeType=application/x-ms-dos-executable;application/x-msi;
 StartupNotify=true
 StartupWMClass=arcana

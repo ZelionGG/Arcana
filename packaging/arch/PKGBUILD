@@ -13,7 +13,7 @@ depends=(
   gst-plugins-base
   gst-plugins-good
   gstreamer
-  gtk3
+  xdg-desktop-portal
   hicolor-icon-theme
   libxkbcommon
 )

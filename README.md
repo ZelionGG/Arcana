@@ -90,12 +90,12 @@ There is no download yet. You can build it from this repository.
 
 Install Rust 1.95 or newer. The window is drawn with Slint, and that is the version it asks for. [rustup](https://rustup.rs) is the direct way to get it. `rustc --version` tells you what you have.
 
-The build also needs a C compiler, pkg-config, clang (for Skia), GTK 3 (file dialogs), GStreamer (trailers), udev (controllers), and the libraries the window talks to: fontconfig, xkbcommon, xcb, and Wayland.
+The build also needs a C compiler, pkg-config, clang (for Skia), GStreamer (trailers), udev (controllers), and the libraries the window talks to: fontconfig, xkbcommon, xcb, and Wayland.
 
 On Arch and its derivatives:
 
 ```sh
-sudo pacman -S --needed base-devel pkgconf clang fontconfig libxkbcommon libxcb wayland gtk3 \
+sudo pacman -S --needed base-devel pkgconf clang fontconfig libxkbcommon libxcb wayland xdg-desktop-portal \
   gstreamer gst-plugins-base gst-plugins-good gst-libav systemd-libs
 ```
 
@@ -104,7 +104,7 @@ On Debian and Ubuntu:
 ```sh
 sudo apt install build-essential pkg-config clang \
   libfontconfig1-dev libxkbcommon-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev \
-  libgtk-3-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libudev-dev \
+  xdg-desktop-portal libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libudev-dev \
   gstreamer1.0-plugins-good gstreamer1.0-libav
 ```
 
@@ -114,11 +114,13 @@ Then, from this directory:
 cargo run
 ```
 
-A binary you already built still needs GStreamer (good plugins and libav for HLS), fontconfig, xkbcommon, and GTK 3 at runtime. `umu-run` and Steam are still required when you actually start a game.
+A binary you already built still needs GStreamer (good plugins and libav for HLS), fontconfig, and xkbcommon at runtime. File dialogs use XDG Desktop Portal and the file chooser provided by your desktop environment. `umu-run` and Steam are still required when you actually start a game.
 
 ## Screenshots
 
-TBD
+| Add a game | General settings |
+| --- | --- |
+| [![Choose a Windows executable, title and artwork](assets/screenshots/add-game.png)](assets/screenshots/add-game.png) | [![Configure the interface, startup and library](assets/screenshots/settings.png)](assets/screenshots/settings.png) |
 
 ## Faugus and Arcane
 
