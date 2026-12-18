@@ -164,7 +164,7 @@ fn reference_screens_hold_in_both_languages_and_sizes() {
             );
             for (x, y, width, height) in [
                 (233, 100, 54, 60),
-                (72, 14, 32, 32),
+                (32, 14, 32, 32),
                 (cx - 140, 16, 280, 28),
             ] {
                 assert!(
@@ -190,7 +190,7 @@ fn reference_screens_hold_in_both_languages_and_sizes() {
                 bright,
             );
             check(&shelf, "add tile", (233, 100, 54, 60), 20, bright);
-            check(&shelf, "search", (72, 14, 32, 32), 10, bright);
+            check(&shelf, "search", (32, 14, 32, 32), 10, bright);
             check(&shelf, "filters", (cx - 140, 16, 280, 28), 60, bright);
             check(&shelf, "selected tile", (44, 80, 120, 120), 8000, red);
             check(&shelf, "play", (32, h - 195, 120, 90), 1700, bright);
@@ -572,5 +572,59 @@ fn play_returns_to_the_bottom_only_after_browsing_stops() {
         advance_ms(200);
         advance_ms(250);
         assert!(controls(&ui.window().take_snapshot().unwrap()) == low);
+    }
+}
+
+#[test]
+fn about_opens_with_and_without_the_clock_and_closes_on_return() {
+    let _ = slint::platform::set_platform(Box::new(TestPlatform));
+    let ui = MainWindow::new().unwrap();
+    let window = ui.window();
+    window.set_size(PhysicalSize::new(1280, 720));
+    window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+    ui.set_app_version(env!("CARGO_PKG_VERSION").into());
+    ui.set_current_clock("21:30".into());
+    let weak = ui.as_weak();
+    ui.on_close_panel(move || weak.unwrap().set_mode(AppMode::Shelf));
+    let releases = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = releases.clone();
+    ui.on_open_release(move || seen.set(seen.get() + 1));
+    let project = std::rc::Rc::new(std::cell::Cell::new(None));
+    let destination = project.clone();
+    ui.on_open_project(move |issues| destination.set(Some(issues)));
+    let click = |position| {
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+    };
+    for (empty, x) in [(true, 1192.), (false, 1112.)] {
+        ui.set_library_empty(empty);
+        slint::select_bundled_translation(if empty { "fr" } else { "en" }).unwrap();
+        snapshot(&ui);
+        click(LogicalPosition::new(x, 30.));
+        assert_eq!(ui.get_mode(), AppMode::About);
+        snapshot(&ui);
+        let before = releases.get();
+        click(LogicalPosition::new(640., 348.));
+        assert_eq!(releases.get(), before + 1);
+        click(LogicalPosition::new(570., 504.));
+        assert_eq!(project.take(), Some(false));
+        click(LogicalPosition::new(690., 504.));
+        assert_eq!(project.take(), Some(true));
+        assert_eq!(ui.get_mode(), AppMode::About);
+        snapshot(&ui);
+        window.dispatch_event(WindowEvent::KeyPressed {
+            text: slint::platform::Key::Return.into(),
+        });
+        window.dispatch_event(WindowEvent::KeyReleased {
+            text: slint::platform::Key::Return.into(),
+        });
+        assert_eq!(ui.get_mode(), AppMode::Shelf);
     }
 }

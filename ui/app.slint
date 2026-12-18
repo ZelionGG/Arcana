@@ -8,6 +8,7 @@ import {
     ArtBridge, HiddenPinBridge, LaunchBridge, OnboardingBridge, SettingsBridge, SheetBridge,
 } from "bridges.slint";
 import { FilterBar, TopBarChrome } from "filter_bar.slint";
+import { AboutDialog } from "about.slint";
 import { Navigation } from "chrome.slint";
 import { ShelfLayer } from "shelf_layer.slint";
 import { FloatingBrand, HeroBackdrop, NoticeBanner, StageDetails } from "stage_hero.slint";
@@ -106,6 +107,9 @@ export component MainWindow inherits Window {
     callback request-add();
     callback step-focus(int, int) -> bool;
     out property <bool> search-focused: search-field.has-focus;
+    in property <string> app-version;
+    callback open-project(bool);
+    callback open-release();
     callback request-settings();
     callback request-visuals();
     callback close-panel();
@@ -231,6 +235,7 @@ export component MainWindow inherits Window {
     property <length> smooth-shots-lift: root.target-shots-lift;
     property <length> stage-bottom: root.height - root.smooth-shots-lift;
     out property <float> launch-t: root.mode == AppMode.launching ? 1.0 : 0.0;
+    out property <float> about-t: root.mode == AppMode.about ? 1.0 : 0.0;
     out property <float> shot-t: root.mode == AppMode.shots ? 1.0 : 0.0;
     property <float> panel-t: (root.mode == AppMode.options || root.mode == AppMode.add || root.mode == AppMode.visuals) ? 1.0 : 0.0;
     // 0 keeps the options page in the sheet. 1 parks the artwork page there.
@@ -299,6 +304,10 @@ export component MainWindow inherits Window {
     }
     animate settings-t {
         duration: 280ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    animate about-t {
+        duration: root.mode == AppMode.about ? 220ms : 160ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
     animate shot-t {
@@ -771,6 +780,7 @@ export component MainWindow inherits Window {
         top-drift: root.top-drift;
         current-clock: root.current-clock;
         ink: root.ink;
+        request-about => { root.mode = AppMode.about; }
         request-settings => { root.request-settings(); }
         toggle-search => {
             if (root.search-open) {
@@ -783,7 +793,7 @@ export component MainWindow inherits Window {
     }
 
     search-field := LineEdit {
-        x: 112px;
+        x: 72px;
         y: 14px + root.top-drift;
         width: root.search-field-width;
         height: 32px;
@@ -922,6 +932,15 @@ export component MainWindow inherits Window {
         secondary: root.secondary;
         settings-t: root.settings-t;
         close-panel => { root.close-panel(); }
+    }
+
+    if root.mode == AppMode.about || root.about-t > 0.001: AboutDialog {
+        active: root.mode == AppMode.about;
+        progress: root.about-t;
+        version: root.app-version;
+        open-release => { root.open-release(); }
+        open-project(issues) => { root.open-project(issues); }
+        close => { root.close-panel(); }
     }
 
     HiddenPinModal {}

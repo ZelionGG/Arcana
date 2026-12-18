@@ -302,14 +302,14 @@ fn settings_and_artwork_cover_the_expected_regions() {
     let sw = TEST_WIN.with(|slot| slot.borrow().clone().expect("software window"));
     let mut fb = vec![slint::Rgb8Pixel::new(0, 0, 0); 1360 * 800];
     set_magenta_hero(&ui);
-    // Top-left gear button (`x = 32..64, y = 14..46`) opens Global Settings (`mode == 4`).
+    ui.set_current_clock("21:30".into());
     let ui_weak_settings = ui.as_weak();
     ui.on_request_settings(move || {
         if let Some(w) = ui_weak_settings.upgrade() {
             w.set_mode(AppMode::Settings);
         }
     });
-    let gear_pos = LogicalPosition::new(48.0, 30.0);
+    let gear_pos = LogicalPosition::new(1232.0, 30.0);
     ui.window()
         .dispatch_event(WindowEvent::PointerMoved { position: gear_pos });
     ui.window().dispatch_event(WindowEvent::PointerPressed {
@@ -835,4 +835,20 @@ fn pending_logo_hides_the_monogram_fallback() {
         panel_px.b > panel_px.r + 20,
         "expected blue hero tint through translucent side-panel, got {panel_px:?}"
     );
+}
+
+#[test]
+fn about_transition_reverses_during_opening() {
+    let ui = rail_window();
+    assert_eq!(ui.get_about_t(), 0.0);
+    ui.set_mode(AppMode::About);
+    advance_ms(48);
+    let opening = ui.get_about_t();
+    assert!(opening > 0.0 && opening < 1.0);
+    ui.set_mode(AppMode::Shelf);
+    advance_ms(32);
+    let closing = ui.get_about_t();
+    assert!(closing > 0.0 && closing < opening);
+    advance_ms(180);
+    assert_eq!(ui.get_about_t(), 0.0);
 }

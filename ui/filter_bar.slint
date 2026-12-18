@@ -1,3 +1,5 @@
+import { Icon, IconDisplay, IconSet } from "@lucide";
+import { Palette, Controls } from "theme.slint";
 import { ButtonFocus, Keycap } from "chrome.slint";
 import { FilterChip, FilterChevron } from "shelf_rail.slint";
 import { AppMode } from "types.slint";
@@ -226,6 +228,35 @@ export component FilterBar inherits Rectangle {
     }
 }
 
+component TopButton inherits Rectangle {
+    in property <Icon> glyph;
+    in property <bool> enabled;
+    callback clicked();
+    accessible-role: button;
+    accessible-enabled: root.enabled;
+    width: Controls.height;
+    height: Controls.height;
+    border-radius: Controls.pill-radius;
+    background: touch.has-hover ? Palette.cream-wash : Palette.clear;
+    animate background { duration: Controls.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    IconDisplay {
+        icon: root.glyph;
+        size: 18px;
+        stroke: touch.has-hover ? Palette.cream : #efe9ded9;
+        stroke-width: 1.85;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    ButtonFocus {
+        enabled: root.enabled;
+        border-radius: root.border-radius;
+        activate => { root.clicked(); }
+    }
+}
+
 export component TopBarChrome inherits Rectangle {
     in property <bool> library-empty;
     in property <float> navigation-alpha;
@@ -243,78 +274,49 @@ export component TopBarChrome inherits Rectangle {
     height: 100%;
     background: #00000000;
 
-    settings-btn := Rectangle {
-        x: 32px;
-        y: 14px + root.top-drift;
-        width: 32px;
-        height: 32px;
-        visible: root.show-library-ui;
-        opacity: root.ui-alpha;
-        border-radius: 16px;
-        background: settings-touch.has-hover ? #efe9de1f : #00000000;
-        animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-        Path {
-            x: 7px;
-            y: 7px;
-            width: 18px;
-            height: 18px;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            fill: #00000000;
-            stroke: settings-touch.has-hover ? root.ink : #efe9ded9;
-            stroke-width: 1.85px;
-            commands: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z";
-        }
-        settings-touch := TouchArea {
-            enabled: root.mode == AppMode.shelf;
-            mouse-cursor: pointer;
-            clicked => { root.request-settings(); }
-        }
-        ButtonFocus {
-            enabled: root.mode == AppMode.shelf;
-            border-radius: 14px;
-            activate => { root.request-settings(); }
-        }
-    }
+    callback request-about();
 
-    search-btn := Rectangle {
-        x: 72px;
-        y: 14px + root.top-drift;
-        width: 32px;
-        height: 32px;
+    TopButton {
+        x: 28px;
+        y: 10px + root.top-drift;
         visible: root.show-library-ui && !root.library-empty;
         opacity: root.ui-alpha * root.navigation-alpha;
-        border-radius: 16px;
-        background: search-touch.has-hover ? #efe9de1f : #00000000;
-        animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-        Path {
-            x: 7px;
-            y: 7px;
-            width: 18px;
-            height: 18px;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            fill: #00000000;
-            stroke: search-touch.has-hover ? root.ink : #efe9ded9;
-            stroke-width: 1.85px;
-            commands: "M10.5 18 a7.5 7.5 0 1 1 0 -15 a7.5 7.5 0 1 1 0 15 M16 16 L21 21";
-        }
-        search-touch := TouchArea {
-            enabled: root.mode == AppMode.shelf;
-            mouse-cursor: pointer;
-            clicked => { root.toggle-search(); }
-        }
-        ButtonFocus {
-            enabled: root.mode == AppMode.shelf;
-            border-radius: 14px;
-            activate => { root.toggle-search(); }
-        }
+        enabled: root.mode == AppMode.shelf;
+        glyph: IconSet.Search;
+        accessible-label: @tr("Search");
+        clicked => { root.toggle-search(); }
+    }
+
+    TopButton {
+        x: settings-btn.x - self.width;
+        y: settings-btn.y;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
+        enabled: root.mode == AppMode.shelf;
+        glyph: IconSet.Info;
+        accessible-label: @tr("About Arcana");
+        clicked => { root.request-about(); }
+        // Slint drops the 0.01-unit stroke of the Lucide info dot.
+        Rectangle { y: 16px; width: 2px; height: 2px; border-radius: 1px; background: Palette.cream; }
+    }
+
+    settings-btn := TopButton {
+        x: (clock.visible ? clock.x - 12px : parent.width - 28px) - self.width;
+        y: 10px + root.top-drift;
+        visible: root.show-library-ui;
+        opacity: root.ui-alpha;
+        enabled: root.mode == AppMode.shelf;
+        glyph: IconSet.Settings;
+        accessible-label: @tr("Settings");
+        clicked => { root.request-settings(); }
     }
 
     clock := Text {
         x: parent.width - self.width - 32px;
         y: 16px + root.top-drift;
-        width: 96px;
+        width: 64px;
+        height: 28px;
+        vertical-alignment: center;
         horizontal-alignment: right;
         visible: root.show-library-ui && !root.library-empty && root.current-clock != "";
         opacity: root.ui-alpha;

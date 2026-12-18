@@ -535,7 +535,7 @@ pub(crate) fn set_notice(ui: &MainWindow, kind: NoticeKind, log: Option<&Path>) 
     ui.set_notice(kind);
 }
 
-pub(crate) fn open_attached_notice_log(path: &str) {
+pub(crate) fn open_external(path: &str) {
     if path.is_empty() {
         return;
     }

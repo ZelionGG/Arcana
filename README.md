@@ -24,6 +24,8 @@ Download one file and `SHA256SUMS` from the same release into an empty folder. I
 
 ## Using it
 
+Select the **ⓘ** next to Settings in the upper right to see your Arcana version, visit GitHub or report a bug. Select the version number to open its release notes on GitHub.
+
 After setup, choose **Add a game**, press Enter or use the bottom face button on your controller to start an empty library. The row, search and filters appear after you add your first game.
 
 Arcana opens one window per library. Opening Arcana again brings that window back, including from the system tray. Game shortcuts still work independently and their playtime is added when the game closes.
@@ -135,6 +137,8 @@ A binary you already built still needs GStreamer (good plugins and libav for HLS
 Arcana can open a library you already keep in [Faugus](https://github.com/Faugus/faugus-launcher). Prefixes follow the same idea, including the umu game id Faugus uses. Faugus is MIT.
 
 The library screen follows [Arcane](https://github.com/Bium23/NxLibrary) closely. Arcane is the MIT launcher for Mac, published as NxLibrary.
+
+The GitHub icon in About comes from [Exafunction’s VS Code Codicons](https://github.com/Exafunction/vscode-codicons) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Arcana adjusts its color to match the link.
 
 ## License
 

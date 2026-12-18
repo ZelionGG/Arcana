@@ -626,8 +626,8 @@ fn focus_chrome_uses_cream_instead_of_the_accent() {
     for (name, x, y) in [
         ("top", 222usize, 14usize),
         ("bottom", 222, 45),
-        ("left", 112, 28),
-        ("right", 331, 28),
+        ("left", 72, 28),
+        ("right", 291, 28),
     ] {
         let px = fb[y * 1360 + x];
         assert!(

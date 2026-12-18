@@ -693,3 +693,15 @@ msgstr "Library restored."
 
 msgid "Close games and finish installations before restoring."
 msgstr "Close games and finish installations before restoring."
+
+msgid "About Arcana"
+msgstr "About Arcana"
+
+msgid "Your game library for Linux"
+msgstr "Your game library for Linux"
+
+msgid "GNU GPLv3"
+msgstr "GNU GPLv3"
+
+msgid "Report a bug"
+msgstr "Report a bug"

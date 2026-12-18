@@ -373,6 +373,20 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     loader.set_viewport(init_bw, init_bh, init_pct);
     ui.set_filter_index(startup_chip);
     ui.set_protons(string_model(&protons));
+    ui.set_app_version(env!("CARGO_PKG_VERSION").into());
+    ui.on_open_release(|| {
+        app_state::open_external(concat!(
+            "https://github.com/ZelionGG/Arcana/releases/tag/v",
+            env!("CARGO_PKG_VERSION")
+        ));
+    });
+    ui.on_open_project(|issues| {
+        app_state::open_external(if issues {
+            "https://github.com/ZelionGG/Arcana/issues"
+        } else {
+            "https://github.com/ZelionGG/Arcana"
+        });
+    });
     ui.set_current_clock(local_clock().into());
     stage::spawn_detail_loader(ui.as_weak(), state.shared.clone(), loader.clone());
     shelf::publish(&ui, &state);

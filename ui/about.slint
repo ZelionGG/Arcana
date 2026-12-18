@@ -1,0 +1,133 @@
+import { IconDisplay, IconSet } from "@lucide";
+import { ButtonFocus, DialogButton } from "chrome.slint";
+import { Controls, Palette } from "theme.slint";
+
+component AboutLink inherits Rectangle {
+    in property <string> label;
+    in property <bool> github;
+    in property <bool> enabled;
+    callback clicked();
+    property <color> ink: touch.has-hover ? Palette.link-hover : Palette.link;
+    animate ink { duration: Controls.feedback; easing: ease-out; }
+    width: row.preferred-width + 24px;
+    height: 40px;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    row := HorizontalLayout {
+        alignment: center;
+        cross-axis-alignment: center;
+        spacing: 6px;
+        if root.github: Image {
+            source: @image-url("../assets/github.svg");
+            width: 16px;
+            height: 16px;
+            colorize: root.ink;
+        }
+        Rectangle {
+            width: caption.preferred-width;
+            height: caption.preferred-height;
+            caption := Text { text: root.label; font-size: 15px; color: root.ink; }
+            Rectangle {
+                y: parent.height;
+                width: parent.width;
+                height: 1px;
+                background: root.ink;
+                opacity: touch.has-hover ? 1 : 0;
+                animate opacity { duration: Controls.feedback; easing: ease-out; }
+            }
+        }
+        IconDisplay {
+            icon: IconSet.ExternalLink;
+            size: 14px;
+            stroke: root.ink;
+            stroke-width: 1.85;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    ButtonFocus {
+        enabled: root.enabled;
+        border-radius: 10px;
+        activate => { root.clicked(); }
+    }
+}
+
+export component AboutDialog inherits Rectangle {
+    in property <string> version;
+    in property <bool> active;
+    in property <float> progress;
+    opacity: root.progress;
+    callback open-project(bool);
+    callback open-release();
+    callback close();
+    width: 100%;
+    height: 100%;
+    background: #000000aa;
+    TouchArea {}
+    Rectangle {
+        y: (parent.height - self.height) / 2 + 12px * (1 - root.progress);
+        width: 500px;
+        height: 456px;
+        border-radius: 20px;
+        border-width: 1px;
+        border-color: Palette.hairline;
+        background: Palette.canvas;
+        Image {
+            y: 0px;
+            width: 240px;
+            height: 180px;
+            source: @image-url("../assets/arcana-glow.svg");
+        }
+        VerticalLayout {
+            padding: 32px;
+            spacing: 8px;
+            Image { height: 104px; source: @image-url("../assets/arcana-mark.svg"); image-fit: contain; }
+            Text { text: "Arcana"; font-size: 32px; font-weight: 700; color: Palette.cream; horizontal-alignment: center; }
+            HorizontalLayout {
+                alignment: center;
+                AboutLink {
+                    label: "Version " + root.version;
+                    accessible-label: self.label + " · GitHub";
+                    enabled: root.active;
+                    clicked => { root.open-release(); }
+                }
+            }
+            Rectangle { vertical-stretch: 1; }
+            Text { text: @tr("Your game library for Linux"); font-size: 18px; color: Palette.cream; horizontal-alignment: center; }
+            Text { text: "© 2026 ZelionGG  ·  " + @tr("GNU GPLv3"); font-size: 14px; color: Palette.muted; horizontal-alignment: center; }
+            Text { text: "Slint  ·  Proton  ·  umu"; font-size: 14px; color: Palette.muted; horizontal-alignment: center; }
+            Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                alignment: center;
+                cross-axis-alignment: center;
+                AboutLink {
+                    label: "GitHub";
+                    github: true;
+                    enabled: root.active;
+                    clicked => { root.open-project(false); }
+                }
+                Rectangle { width: 1px; height: 14px; background: #efe9de40; }
+                AboutLink {
+                    label: @tr("Report a bug");
+                    enabled: root.active;
+                    clicked => { root.open-project(true); }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                DialogButton {
+                    label: @tr("Close");
+                    primary: true;
+                    enabled: root.active;
+                    init => { if self.enabled { self.focus(); } }
+                    changed enabled => { if self.enabled { self.focus(); } }
+                    clicked => { root.close(); }
+                }
+            }
+        }
+    }
+}

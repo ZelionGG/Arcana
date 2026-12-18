@@ -744,7 +744,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     let ui_weak = ui.as_weak();
     ui.on_play(move || play_selected(&ui_weak, &ui_state));
 
-    ui.on_open_notice_log(|path| open_attached_notice_log(path.as_str()));
+    ui.on_open_notice_log(|path| open_external(path.as_str()));
 
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
