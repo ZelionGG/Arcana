@@ -135,3 +135,7 @@ A binary you already built still needs GStreamer (good plugins and libav for HLS
 Arcana can open a library you already keep in [Faugus](https://github.com/Faugus/faugus-launcher). Prefixes follow the same idea, including the umu game id Faugus uses. Faugus is MIT.
 
 The library screen follows [Arcane](https://github.com/Bium23/NxLibrary) closely. Arcane is the MIT launcher for Mac, published as NxLibrary.
+
+## License
+
+Copyright © 2026 ZelionGG. Arcana is licensed under the [GNU General Public License, version 3 only](LICENSE).

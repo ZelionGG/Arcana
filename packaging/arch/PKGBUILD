@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="Linux game library, launches via umu and Steam"
 arch=('x86_64')
 url="https://github.com/ZelionGG/Arcana"
-license=('MIT')
+license=('GPL-3.0-only')
 depends=(
   fontconfig
   gst-libav
