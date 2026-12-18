@@ -32,13 +32,40 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Build and test Arch package
+      - name: Prepare Arch toolchain
+        id: toolchain
+        shell: bash
         env:
           PKGVER: ${{ needs.version.outputs.arch_version }}
         run: |
-          docker run --rm -e PKGVER -v "$PWD":/src \
+          mkdir -p "$RUNNER_TEMP/arch-cache"
+          docker run --detach --rm --name arcana-arch -e PKGVER -v "$PWD":/src \
+            -v "$RUNNER_TEMP/arch-cache":/cache \
+            -e CARGO_HOME=/cache/cargo -e CARGO_TARGET_DIR=/cache/target \
             archlinux:base-devel@sha256:77c25013573c376b92eb96021aa0e2920d7430c0cb81c44dcfe98838d4b05b4a \
-            bash /src/packaging/make-arch-pkg.sh
+            sleep infinity
+          docker exec arcana-arch bash /src/packaging/make-arch-pkg.sh --prepare
+          fingerprint=$(docker exec arcana-arch pacman -Q rust clang glibc gstreamer | sha256sum)
+          echo "id=${fingerprint%% *}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/arch-cache/cargo/registry/index
+            ${{ runner.temp }}/arch-cache/cargo/registry/cache
+            ${{ runner.temp }}/arch-cache/target/release
+          key: arch-x86_64-${{ steps.toolchain.outputs.id }}-${{ hashFiles('.cargo/config.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            arch-x86_64-${{ steps.toolchain.outputs.id }}-${{ hashFiles('.cargo/config.toml') }}-
+
+      - name: Build and test Arch package
+        run: |
+          docker exec arcana-arch bash /src/packaging/make-arch-pkg.sh --build-only
+          docker exec -w /src arcana-arch cargo clean --release -p arcana
+          docker exec arcana-arch chown -R "$(id -u):$(id -g)" /cache
+      - name: Stop Arch container
+        if: always()
+        run: docker rm -f arcana-arch
       - uses: actions/upload-artifact@v4
         with:
           name: arch

@@ -28,6 +28,10 @@ The tag starts a fresh build. Only the publish job has write access. It checks S
 
 If a build fails, inspect the failing job and retry transient failures. If publication fails, check for an existing draft and verify its files before publishing or discarding it. For a code fix, release a new version. Never move a published tag.
 
+## Check the Arch cache
+
+The first run builds dependencies from scratch. To warm the cache before tagging, run the manual workflow on main. Check the Arch job’s cache restore log on the next run. The cache key includes the installed Rust, Clang, glibc and GStreamer versions, Cargo configuration and lockfile. A lockfile change can reuse compatible dependencies from a previous build. Cargo removes Arcana’s own build outputs before saving the cache. System packages are installed on every run.
+
 ## Maintain the build tools
 
 When updating linuxdeploy or its GStreamer plugin, review the upstream release or commit and refresh its SHA-256 in `packaging/make-appimage.sh`. Update the Arch image digest in `.github/workflows/release.yml` periodically and rehearse the change. Arch updates system packages during the build, so two builds of one commit can differ. The checksums detect damaged downloads and do not provide a publisher signature.

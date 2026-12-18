@@ -6,10 +6,15 @@ root="${SRC:-/src}"
 version="${PKGVER:?PKGVER is required}"
 cd "$root"
 
-pacman -Syu --noconfirm --needed \
-  rust clang pkgconf git \
-  xdg-desktop-portal gstreamer gst-plugins-base gst-plugins-good gst-libav \
-  libxkbcommon libxcb wayland fontconfig
+if [[ "${1:-}" != --build-only ]]; then
+  pacman -Syu --noconfirm --needed \
+    rust clang pkgconf git \
+    xdg-desktop-portal gstreamer gst-plugins-base gst-plugins-good gst-libav \
+    libxkbcommon libxcb wayland fontconfig
+fi
+if [[ "${1:-}" == --prepare ]]; then
+  exit 0
+fi
 
 export CARGO_TERM_COLOR="${CARGO_TERM_COLOR:-always}"
 export CARGO_HOME="${CARGO_HOME:-/tmp/cargo}"
