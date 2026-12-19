@@ -1095,3 +1095,36 @@ fn game_menu_play_opens_launch_before_runtime_progress() {
     settle(&ui);
     assert_eq!(ui.get_current_title(), "Amber");
 }
+
+#[test]
+fn game_menu_edits_keep_the_scrolled_rail_in_place() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = game_menu_fixture();
+    for n in 2..16 {
+        let id = format!("tile{n}");
+        state
+            .shared()
+            .library
+            .games
+            .push(row_game(&id, &id, false, ""));
+    }
+    publish(&ui, &state);
+    settle(&ui);
+    ui.set_scroll_target(-408.);
+    settle(&ui);
+    let shift = ui.get_rail_shift();
+    assert!(shift < 0.);
+    for action in [crate::GameAction::Favorite, crate::GameAction::Category] {
+        ui.invoke_request_game_menu("tile8".into());
+        ui.invoke_game_action(action, "Adventure".into());
+        settle(&ui);
+        assert_eq!(ui.get_rail_shift(), shift);
+        assert_eq!(ui.get_selected(), 0);
+    }
+    let app = state.shared();
+    let game = app.library.games.iter().find(|g| g.id == "tile8").unwrap();
+    assert!(game.favorite);
+    assert_eq!(game.categories, ["Adventure"]);
+}

@@ -463,7 +463,11 @@ fn publish_gap(ui: &MainWindow, state: &AppState, gap: SelectGap) {
         })
         .collect();
     let filters = ModelRc::new(VecModel::from(filters));
-    let animate = ui.get_row_seen() && old_ids != new_ids;
+    let row_changed = old_ids != new_ids;
+    if row_changed {
+        ui.set_scroll_target(0.0);
+    }
+    let animate = ui.get_row_seen() && row_changed;
     if animate {
         let sliding = ui.get_row_slide() && with_ui_caches(|c| c.shelf_model.is_some());
         if sliding {

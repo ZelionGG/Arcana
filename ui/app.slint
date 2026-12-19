@@ -481,7 +481,6 @@ export component MainWindow inherits Window {
     }
 
     changed cards => {
-        root.scroll-target = 0px;
         shelf-layer.clear-hover();
         if (root.cards.length > 0) {
             let next-card = root.cards[clamp(root.selected, 0, root.cards.length - 1)];
