@@ -77,6 +77,7 @@ pub(crate) fn start(
     begin(
         ui,
         title,
+        None,
         proton_name,
         runtime::Prepare {
             refresh,
@@ -87,20 +88,24 @@ pub(crate) fn start(
     );
 }
 
-pub(crate) fn start_linux(
+pub(crate) fn start_game(
     ui: slint::Weak<MainWindow>,
+    id: String,
     title: String,
+    proton: Option<String>,
     refresh: bool,
     done: impl FnOnce(FetchOutcome) + Send + 'static,
 ) {
+    let needs_proton = proton.is_some();
     begin(
         ui,
         title,
-        String::new(),
+        Some(id),
+        proton.unwrap_or_default(),
         runtime::Prepare {
             refresh,
-            runtimes: false,
-            proton: false,
+            runtimes: needs_proton,
+            proton: needs_proton,
         },
         done,
     );
@@ -109,6 +114,7 @@ pub(crate) fn start_linux(
 fn begin(
     ui: slint::Weak<MainWindow>,
     title: String,
+    game_id: Option<String>,
     proton_name: String,
     options: runtime::Prepare,
     done: impl FnOnce(FetchOutcome) + Send + 'static,
@@ -130,15 +136,19 @@ fn begin(
             previous_mode,
         });
     }
+    let launching_game = game_id.is_some();
+    if let Some(id) = game_id {
+        crate::play::show_game_launch(&window, &id, &title);
+    }
     std::thread::spawn(move || {
         let ui_progress = ui.clone();
-        let title_progress = title;
+        let mut pending_title = (!launching_game).then_some(title);
         let result = runtime::prepare(&proton_name, options, &cancel, |event| {
             if !fetch_live(gen) {
                 return;
             }
             let ui_progress = ui_progress.clone();
-            let title_progress = title_progress.clone();
+            let title = pending_title.take();
             let _ = slint::invoke_from_event_loop(move || {
                 if !fetch_live(gen) {
                     return;
@@ -146,11 +156,13 @@ fn begin(
                 let Some(window) = ui_progress.upgrade() else {
                     return;
                 };
-                let launch = window.global::<LaunchBridge>();
-                launch.set_launching_title(title_progress.into());
-                launch.set_launch_install(false);
-                launch.set_launch_note(slint::SharedString::new());
-                window.set_mode(AppMode::Launching);
+                if let Some(title) = title {
+                    let launch = window.global::<LaunchBridge>();
+                    launch.set_launching_title(title.into());
+                    launch.set_launch_install(false);
+                    launch.set_launch_note(slint::SharedString::new());
+                    window.set_mode(AppMode::Launching);
+                }
                 paint_transfer(&window, &event);
             });
         });
@@ -172,6 +184,10 @@ fn begin(
                 if guard.as_ref().map(|slot| slot.gen) == Some(gen) {
                     *guard = None;
                 }
+            }
+            // Cancel can arrive after preparation finished but before this UI callback.
+            if launching_game && cancel.load(Ordering::Relaxed) {
+                return;
             }
             if let Some(window) = ui.upgrade() {
                 window.global::<LaunchBridge>().set_launch_fetch(false);

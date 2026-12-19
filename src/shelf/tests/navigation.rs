@@ -987,3 +987,111 @@ fn game_menu_hover_follows_the_pointer_without_pressing() {
         assert!((514..=517).contains(&center), "row {y}, center {center}");
     }
 }
+
+#[test]
+fn game_menu_launch_shows_target_art_then_restores_selection() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = game_menu_fixture();
+    state.shared().library.games[1].banner = "blue.png".into();
+    crate::stage::set_hero_smooth(
+        &ui,
+        "amber.png",
+        sample_card(0).cover,
+        sample_card(0).cover,
+        true,
+    );
+    ui.set_current_has_logo(true);
+    ui.invoke_request_game_menu("blue".into());
+    let app = state.shared();
+    let fp = crate::stage_cache::fingerprint_of(&app.library.games[1]);
+    let bucket = app.loader.bucket();
+    assert!(app.loader.queue.lock().unwrap().prefetch.first() == Some(&fp));
+    drop(app);
+    assert_eq!(ui.get_current_title(), "Amber");
+    let launch = ui.global::<LaunchBridge>();
+    launch.set_launching_id("blue".into());
+    launch.set_launching_title("Blue".into());
+    ui.set_mode(AppMode::Launching);
+    advance_ms(16);
+    advance_ms(32);
+    assert!(ui.get_launch_t() > 0.0);
+    assert!(!ui.get_current_has_logo());
+    settle(&ui);
+
+    let pixel = || {
+        let frame = ui.window().take_snapshot().unwrap();
+        frame.as_slice()[420 * frame.width() as usize + 900]
+    };
+    let before = pixel();
+    assert!(before.r > before.b);
+    crate::stage_cache::detail_lru_put(crate::app_state::CachedDetail {
+        fp,
+        bucket,
+        hero: sample_card(3).cover,
+        blurred_hero: sample_card(3).cover,
+        has_hero: true,
+        logo: Default::default(),
+        has_logo: false,
+        shots: vec![],
+        shot_videos: vec![],
+    });
+    launch.invoke_sync_launch_art();
+    advance_ms(40);
+    let mid = pixel();
+    settle(&ui);
+    let after = pixel();
+    assert!(
+        before.r > mid.r && mid.r > after.r,
+        "{before:?} {mid:?} {after:?}"
+    );
+    assert!(
+        before.b < mid.b && mid.b < after.b,
+        "{before:?} {mid:?} {after:?}"
+    );
+    assert_eq!(ui.get_launch_t(), 1.0);
+    assert_eq!(ui.get_current_title(), "Blue");
+    assert!(!ui.get_current_has_logo());
+    assert_eq!(ui.get_selected(), 0);
+    ui.set_mode(AppMode::Shelf);
+    settle(&ui);
+    assert_eq!(ui.get_current_title(), "Amber");
+
+    launch.set_launching_id("blue".into());
+    ui.set_mode(AppMode::Launching);
+    advance_ms(16);
+    let cached = pixel();
+    assert!(cached.b > 90 && cached.r < 80, "{cached:?}");
+}
+
+#[test]
+fn game_menu_play_opens_launch_before_runtime_progress() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = game_menu_fixture();
+    let exe = arcana::paths::home_dir().join("blue");
+    std::fs::write(&exe, []).unwrap();
+    std::fs::write(arcana::paths::umu_bin(), []).unwrap();
+    {
+        let mut app = state.shared();
+        app.settings.umu_auto_update = false;
+        app.library.games[1].path = exe.to_string_lossy().into_owned();
+        app.library.games[1].runtime.clear();
+    }
+    ui.invoke_request_game_menu("blue".into());
+    ui.invoke_game_action(crate::GameAction::Play, "".into());
+    let launch = ui.global::<LaunchBridge>();
+    assert_eq!(ui.get_mode(), AppMode::Launching);
+    assert_eq!(launch.get_launching_id(), "blue");
+    assert_eq!(launch.get_launching_title(), "Blue");
+    assert!(!launch.get_launch_fetch());
+    advance_ms(16);
+    advance_ms(16);
+    assert!(ui.get_launch_t() > 0.0);
+    launch.invoke_cancel_launch();
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
+    settle(&ui);
+    assert_eq!(ui.get_current_title(), "Amber");
+}

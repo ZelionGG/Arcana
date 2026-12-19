@@ -10,6 +10,8 @@ export component LaunchScreen inherits Rectangle {
     visible: root.launch-t > 0.005 || root.loader-alpha > 0.005;
 
     in property <length> center-logo-h;
+    in property <image> prev-blurred-hero;
+    in property <float> hero-fade;
     in property <image> current-blurred-hero;
     in property <bool> current-has-hero;
     in property <bool> current-has-logo;
@@ -30,16 +32,30 @@ export component LaunchScreen inherits Rectangle {
         background: #0f0f10eb;
         clip: true;
 
-        if root.current-has-hero && root.current-blurred-hero.width > 0: Image {
-            // A panoramic hero is shorter than the window so the screenshots fit.
-            // The loader still has to cover the whole frame.
+        Rectangle {
+            // Keep both blurred images aligned as the launch view zooms in.
             x: -parent.width * 0.02 * root.launch-t;
             y: -parent.height * 0.02 * root.launch-t;
             width: parent.width * (1.0 + 0.04 * root.launch-t);
             height: parent.height * (1.0 + 0.04 * root.launch-t);
-            source: root.current-blurred-hero;
-            image-fit: cover;
-            image-rendering: smooth;
+
+            if root.hero-fade < 1 && root.prev-blurred-hero.width > 0: Image {
+                width: 100%;
+                height: 100%;
+                source: root.prev-blurred-hero;
+                opacity: root.current-has-hero ? 1 : 1 - root.hero-fade;
+                image-fit: cover;
+                image-rendering: smooth;
+            }
+
+            if root.current-has-hero && root.current-blurred-hero.width > 0: Image {
+                width: 100%;
+                height: 100%;
+                source: root.current-blurred-hero;
+                opacity: root.hero-fade;
+                image-fit: cover;
+                image-rendering: smooth;
+            }
         }
 
         if root.current-has-hero: Rectangle {

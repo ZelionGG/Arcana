@@ -226,6 +226,8 @@ export component MainWindow inherits Window {
     property <image> prev-hero;
     property <image> prev-blurred-hero;
     property <bool> prev-has-hero: false;
+    property <bool> blend-launch-art;
+    property <float> backdrop-fade: root.mode == AppMode.launching && !root.blend-launch-art ? 1.0 : root.hero-fade;
     property <bool> hero-fade-on: false;
     out property <float> hero-fade: 1.0;
     property <length> rail-span: max(0px, root.width - root.rail-x - root.stride - 32px);
@@ -506,6 +508,14 @@ export component MainWindow inherits Window {
     }
 
     changed mode => {
+        if (LaunchBridge.launching-id != "") {
+            if (root.mode != AppMode.launching) {
+                LaunchBridge.launching-id = "";
+                LaunchBridge.launch-art-ready = false;
+            }
+            LaunchBridge.sync-launch-art();
+            root.blend-launch-art = LaunchBridge.waiting-for-art;
+        }
         if (root.mode == AppMode.options) {
             root.panel-is-options = true;
         }
@@ -723,7 +733,7 @@ export component MainWindow inherits Window {
         prev-has-hero: root.prev-has-hero;
         current-hero: root.current-hero;
         current-has-hero: root.current-has-hero;
-        hero-fade: root.hero-fade;
+        hero-fade: root.backdrop-fade;
         launch-t: root.launch-t;
         top-drift: root.top-drift;
         bottom-drift: root.bottom-drift;
@@ -886,6 +896,8 @@ export component MainWindow inherits Window {
 
     launch-loader := LaunchScreen {
         center-logo-h: root.center-logo-h;
+        prev-blurred-hero: root.prev-blurred-hero;
+        hero-fade: root.backdrop-fade;
         current-blurred-hero: root.current-blurred-hero;
         current-has-hero: root.current-has-hero;
         current-has-logo: root.current-has-logo;

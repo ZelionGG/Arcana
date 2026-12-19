@@ -153,6 +153,16 @@ impl DetailLoader {
         self.cv.notify_one();
     }
 
+    pub(crate) fn prioritize_prefetch(&self, fp: AssetFingerprint) {
+        let mut q = self.queue.lock().expect("detail queue");
+        if q.primary.as_ref().is_some_and(|(_, cur, _)| cur == &fp) {
+            return;
+        }
+        q.prefetch.retain(|other| other != &fp);
+        q.prefetch.insert(0, fp);
+        self.cv.notify_one();
+    }
+
     pub(crate) fn enqueue_prefetch(&self, extra: Vec<AssetFingerprint>) {
         if extra.is_empty() {
             return;

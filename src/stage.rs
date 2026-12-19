@@ -18,7 +18,7 @@ use crate::stage_cache::{
     detail_lru_contains, detail_lru_get, detail_lru_put, fingerprint_of, forget_details_for,
     keep_detail_bucket, load_image,
 };
-use crate::{AppMode, MainWindow, NoticeKind};
+use crate::{AppMode, LaunchBridge, MainWindow, NoticeKind};
 
 pub(crate) use crate::stage_cache::{
     cached_cover, hidden_prefetch_fingerprints, invalidate_game_caches, missing_hidden_covers,
@@ -166,7 +166,7 @@ pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: AppState) {
                     if !previewing && (did_change || was_loading) {
                         refresh_card_running(&window, state, &id);
                     }
-                    let is_sel = selected_id(&state.ui()).as_deref() == Some(id.as_str());
+                    let is_sel = stage_id(&window, &state.ui()).as_deref() == Some(id.as_str());
                     if did_change && is_sel && !previewing {
                         invalidate_game_caches(&id, &[]);
                         sync_selection(&window, state, false);
@@ -248,6 +248,17 @@ fn apply_cached_detail(ui: &MainWindow, detail: &CachedDetail) {
     );
 }
 
+fn stage_id(ui: &MainWindow, state: &UiState) -> Option<String> {
+    if ui.get_mode() == AppMode::Launching {
+        let launch = ui.global::<LaunchBridge>();
+        let id = launch.get_launching_id();
+        if launch.get_launch_art_ready() && !id.is_empty() {
+            return Some(id.to_string());
+        }
+    }
+    selected_id(state)
+}
+
 fn sync_tick(ui: &MainWindow, state: &AppState) {
     let clock = local_clock();
     if ui.get_current_clock().as_str() != clock {
@@ -261,7 +272,7 @@ fn sync_tick(ui: &MainWindow, state: &AppState) {
                 ui.set_confirm_stop(false);
             }
         }
-        let Some(id) = selected_id(&ui_st) else {
+        let Some(id) = stage_id(ui, &ui_st) else {
             return;
         };
         id
@@ -301,7 +312,7 @@ fn hero_meta(game: &Game, live_elapsed: Option<u64>, confirming: bool) -> HeroMe
 pub(crate) fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game> {
     let (id, confirming_for) = {
         let ui_st = state.ui();
-        let Some(id) = selected_id(&ui_st) else {
+        let Some(id) = stage_id(ui, &ui_st) else {
             ui.set_current_title(SharedString::new());
             ui.set_current_locked(false);
             ui.set_current_running(false);
@@ -357,7 +368,28 @@ pub(crate) fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game
     Some(game)
 }
 
+pub(crate) fn prefetch_launch_art(loader: &DetailLoader, game: &Game) -> bool {
+    let fp = fingerprint_of(game);
+    if fp.is_empty() || detail_lru_contains(&fp, loader.bucket()) {
+        return false;
+    }
+    loader.prioritize_prefetch(fp);
+    true
+}
+
 pub(crate) fn sync_selection(ui: &MainWindow, state: &AppState, coalesce: bool) {
+    let launch = ui.global::<LaunchBridge>();
+    if ui.get_mode() == AppMode::Launching && launch.get_waiting_for_art() {
+        let id = launch.get_launching_id();
+        let shared = state.shared();
+        if let Some(game) = shared.library.games.iter().find(|g| g.id == id.as_str()) {
+            if prefetch_launch_art(&shared.loader, game) {
+                ui.set_current_has_logo(false);
+                return;
+            }
+        }
+        launch.set_launch_art_ready(true);
+    }
     let current = sync_detail_meta(ui, state);
     let (neighbors, loader) = {
         let ui_st = state.ui();
@@ -485,7 +517,12 @@ pub(crate) fn spawn_detail_loader(
                     let cached = build_cached_detail(decoded);
                     detail_lru_put(cached.clone());
                     if let Some(window) = ui_handle.upgrade() {
-                        apply_cached_detail(&window, &cached);
+                        let launch = window.global::<LaunchBridge>();
+                        if launch.get_waiting_for_art() {
+                            launch.invoke_sync_launch_art();
+                        } else {
+                            apply_cached_detail(&window, &cached);
+                        }
                     }
                 });
             }
@@ -496,6 +533,14 @@ pub(crate) fn spawn_detail_loader(
                 }) else {
                     continue;
                 };
+                {
+                    // Play can request the same image while the menu prefetch is decoding.
+                    let mut q = loader.queue.lock().expect("detail queue");
+                    if loader.generation.load(Ordering::SeqCst) != gen_id {
+                        continue;
+                    }
+                    q.prefetch.retain(|fp| fp != &decoded.fp);
+                }
                 let ui_handle = ui.clone();
                 let shared_handle = shared.clone();
                 let loader_handle = loader.clone();
@@ -507,8 +552,15 @@ pub(crate) fn spawn_detail_loader(
                     let fp = cached.fp.clone();
                     detail_lru_put(cached.clone());
                     if let Some(window) = ui_handle.upgrade() {
+                        let launch = window.global::<LaunchBridge>();
+                        if launch.get_waiting_for_art() {
+                            if launch.get_launching_id().as_str() == fp.id {
+                                launch.invoke_sync_launch_art();
+                            }
+                            return;
+                        }
                         with_app_state(&shared_handle, |state| {
-                            let current_matches = selected_id(&state.ui())
+                            let current_matches = stage_id(&window, &state.ui())
                                 .and_then(|id| {
                                     state
                                         .shared()

@@ -32,6 +32,9 @@ fn open(ui: &MainWindow, state: &AppState, id: &str) {
             return;
         };
         let running = app.live.contains_key(id);
+        if !running && crate::app_state::selected_id(&row).as_deref() != Some(id) {
+            crate::stage::prefetch_launch_art(&app.loader, game);
+        }
         let platform = match game.kind {
             GameKind::Umu => "Proton",
             GameKind::Native => "Linux",

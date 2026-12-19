@@ -199,17 +199,23 @@ pub(crate) fn play_game(window: &MainWindow, state: &AppState, id: String, confi
                     begin_launch(&ui_done, state, &window, id_done, &game_done, plan);
                 });
             };
-            match prep {
-                GamePrepare::LinuxRuntime => {
-                    crate::fetch::start_linux(ui.clone(), game.title.clone(), refresh, finish);
-                }
-                GamePrepare::Proton(name) => {
-                    crate::fetch::start(ui.clone(), game.title.clone(), name, refresh, finish);
-                }
+            let proton = match prep {
+                GamePrepare::LinuxRuntime => None,
+                GamePrepare::Proton(name) => Some(name),
                 GamePrepare::Direct => unreachable!(),
-            }
+            };
+            crate::fetch::start_game(ui, id, game.title, proton, refresh, finish);
         }
     }
+}
+
+pub(crate) fn show_game_launch(window: &MainWindow, id: &str, title: &str) {
+    let launch = window.global::<LaunchBridge>();
+    launch.set_launching_id(id.into());
+    launch.set_launching_title(title.into());
+    launch.set_launch_install(false);
+    launch.set_launch_note(slint::SharedString::new());
+    window.set_mode(AppMode::Launching);
 }
 
 fn begin_launch(
@@ -262,10 +268,9 @@ fn begin_launch(
             if hide_on_launch {
                 state.ui_mut().hide_on_launch = true;
             }
-            window
-                .global::<LaunchBridge>()
-                .set_launching_title(game.title.clone().into());
-            window.set_mode(AppMode::Launching);
+            if window.get_mode() != AppMode::Launching {
+                show_game_launch(window, &id, &game.title);
+            }
             refresh_card_running(window, state, &id);
             let _ = sync_detail_meta(window, state);
             spawn_launch_watcher(overlay, ui.clone(), state.shared.clone());
@@ -300,7 +305,10 @@ fn begin_launch(
                 });
             }
         }
-        Err(_) => set_notice(window, NoticeKind::Start, plan.log_path.as_deref()),
+        Err(_) => {
+            window.set_mode(AppMode::Shelf);
+            set_notice(window, NoticeKind::Start, plan.log_path.as_deref());
+        }
     }
 }
 
@@ -753,6 +761,14 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_play(move || play_selected(&ui_weak, &ui_state));
+
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    ui.global::<LaunchBridge>().on_sync_launch_art(move || {
+        if let Some(window) = ui_weak.upgrade() {
+            crate::stage::sync_selection(&window, &ui_state, false);
+        }
+    });
 
     ui.on_open_notice_log(|path| open_external(path.as_str()));
 

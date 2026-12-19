@@ -3,6 +3,10 @@ import { OnboardingChoice } from "onboarding/widgets.slint";
 import { ArchivePhase, ArtChoiceMode, ArtTab, PinPrompt, TransferPhase } from "types.slint";
 
 export global LaunchBridge {
+    in-out property <string> launching-id;
+    in-out property <bool> launch-art-ready;
+    out property <bool> waiting-for-art: launching-id != "" && !launch-art-ready;
+    callback sync-launch-art();
     in-out property <string> launching-title: "";
     in-out property <bool> launch-fetch: false;
     in-out property <TransferPhase> launch-phase: TransferPhase.idle;
