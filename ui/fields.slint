@@ -416,6 +416,9 @@ component MenuRow inherits Rectangle {
 }
 
 export component ComboBox inherits Rectangle {
+    in property <bool> enabled: true;
+    accessible-enabled: root.enabled;
+    opacity: root.enabled ? 1 : 0.45;
     in property <[string]> model;
     in-out property <int> current-index: 0;
     out property <bool> has-focus: keys.has-focus || menu.is-open;
@@ -477,6 +480,7 @@ export component ComboBox inherits Rectangle {
     }
 
     touch := TouchArea {
+        enabled: root.enabled;
         clicked => {
             keys.focus();
             menu.show();
@@ -499,6 +503,7 @@ export component ComboBox inherits Rectangle {
     }
 
     keys := FocusScope {
+        enabled: root.enabled;
         x: 0px;
         width: 0px;
 

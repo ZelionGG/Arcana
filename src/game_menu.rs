@@ -55,7 +55,7 @@ fn open(ui: &MainWindow, state: &AppState, id: &str) {
             platform: platform.into(),
             running,
             favorite: game.favorite,
-            hidden: game.hidden,
+            hidden: app.settings.filter_visibility.hidden_enabled && game.hidden,
             missing: game.is_locked(),
             store: matches!(game.kind, GameKind::Steam | GameKind::Epic),
             windows: game.kind == GameKind::Umu,
@@ -81,6 +81,13 @@ fn act(ui: &MainWindow, state: &AppState, action: GameAction, category: &str) {
     }
     let sheet = ui.global::<SheetBridge>();
     match action {
+        GameAction::ManageCategories => {
+            return ui.global::<crate::Categories>().invoke_act(
+                crate::CategoryAction::Manage,
+                0,
+                id.into(),
+            );
+        }
         GameAction::Options | GameAction::Remove => {
             ui.invoke_request_options();
             if action == GameAction::Remove && ui.get_mode() == AppMode::Options {
@@ -105,6 +112,9 @@ fn act(ui: &MainWindow, state: &AppState, action: GameAction, category: &str) {
         GameAction::Favorite => shelf::favorite_by_id(ui, state, id),
         GameAction::Hide | GameAction::Category => {
             let mut app = state.shared();
+            if action == GameAction::Hide && !app.settings.filter_visibility.hidden_enabled {
+                return;
+            }
             let Some(game) = app.library.games.iter_mut().find(|g| g.id == id) else {
                 return;
             };

@@ -39,10 +39,12 @@ export enum AppMode {
     launching,
     about,
     sort,
+    categories,
+    category-manager,
     game-menu,
 }
 
-export enum GameAction { play, stop, favorite, hide, category, options, visuals, shortcut, folder, prefix, log, remove }
+export enum GameAction { play, stop, favorite, hide, category, manage-categories, options, visuals, shortcut, folder, prefix, log, remove }
 
 export struct MenuCategory { name: string, checked: bool }
 

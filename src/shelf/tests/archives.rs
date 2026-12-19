@@ -36,13 +36,18 @@ impl EventLoopProxy for ArchivePlatform {
     }
 }
 
+pub(super) fn event_queue() -> mpsc::Receiver<Event> {
+    let (sender, events) = mpsc::channel();
+    slint::platform::set_platform(Box::new(ArchivePlatform(sender))).unwrap();
+    events
+}
+
 #[test]
 fn slow_backup_and_confirmed_restore_keep_settings_responsive() {
     if !crate::test_home::isolated() {
         return;
     }
-    let (sender, events) = mpsc::channel();
-    slint::platform::set_platform(Box::new(ArchivePlatform(sender))).unwrap();
+    let events = event_queue();
     let (ui, state) = persistence::fixture();
     crate::settings::attach(&ui, &state);
     crate::art_panel::attach(&ui, &state);

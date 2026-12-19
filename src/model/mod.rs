@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 pub use filter::{
-    category_names, filter_chip_index, filter_from_chip_index, row_games, search_games,
-    startup_focus, visible_games, FIXED_FILTER_COUNT,
+    category_names, category_names_with_empty, filter_chip_index, filter_from_chip_index,
+    fold_search, row_games, search_games, startup_focus, visible_games, FIXED_FILTER_COUNT,
 };
 pub use format::{
     format_bytes, format_last_played, format_session, format_total, game_id_from_arguments,
@@ -122,9 +122,48 @@ pub enum GameSort {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FilterVisibility {
+    pub favorites: bool,
+    pub recently_played: bool,
+    // Legacy "hidden" only controlled the chip and cannot authorize revealing games.
+    pub hidden_enabled: bool,
+    pub uncategorized: bool,
+}
+
+impl Default for FilterVisibility {
+    fn default() -> Self {
+        Self {
+            favorites: true,
+            recently_played: true,
+            hidden_enabled: true,
+            uncategorized: true,
+        }
+    }
+}
+
+impl FilterVisibility {
+    pub fn shows(&self, filter: &LibraryFilter) -> bool {
+        match filter {
+            LibraryFilter::All | LibraryFilter::Category(_) => true,
+            LibraryFilter::Favorites => self.favorites,
+            LibraryFilter::RecentlyPlayed => self.recently_played,
+            LibraryFilter::Hidden => self.hidden_enabled,
+            LibraryFilter::Uncategorized => self.uncategorized,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppSettings {
+    #[serde(default)]
+    pub filter_visibility: FilterVisibility,
     #[serde(default = "default_true")]
     pub check_updates: bool,
+    #[serde(default)]
+    pub pinned_categories: Vec<String>,
+    #[serde(default)]
+    pub empty_categories: Vec<String>,
     #[serde(default)]
     pub game_sort: GameSort,
     #[serde(default)]
@@ -342,6 +381,9 @@ impl Default for AppSettings {
             startup_category: StartupCategory::All,
             last_selected_id: String::new(),
             onboarding_done: false,
+            filter_visibility: FilterVisibility::default(),
+            pinned_categories: Vec::new(),
+            empty_categories: Vec::new(),
             game_sort: GameSort::Library,
             check_updates: true,
             autostart: false,

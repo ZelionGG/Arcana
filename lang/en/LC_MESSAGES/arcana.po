@@ -774,3 +774,75 @@ msgstr "View log"
 
 msgid "Edit categories…"
 msgstr "Edit categories…"
+
+msgid "Search categories"
+msgstr "Search categories"
+
+msgid "No categories found"
+msgstr "No categories found"
+
+msgid "Manage categories"
+msgstr "Manage categories"
+
+msgid "Category manager"
+msgstr "Category manager"
+
+msgid "New category"
+msgstr "New category"
+
+msgid "Pin"
+msgstr "Pin"
+
+msgid "Unpin"
+msgstr "Unpin"
+
+msgid "Rename"
+msgstr "Rename"
+
+msgid "Delete"
+msgstr "Delete"
+
+msgid "Delete this category? Games will be kept."
+msgstr "Delete this category? Games will be kept."
+
+msgid "Category name"
+msgstr "Category name"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Enter a unique name without commas."
+msgstr "Enter a unique name without commas."
+
+msgid "Search games"
+msgstr "Search games"
+
+msgid "No games found"
+msgstr "No games found"
+
+msgid "My categories"
+msgstr "My categories"
+
+msgid "Show Favorites"
+msgstr "Show Favorites"
+
+msgid "Show Recently played"
+msgstr "Show Recently played"
+
+msgid "Enable Hidden"
+msgstr "Enable Hidden"
+
+msgid "Disable Hidden?"
+msgstr "Disable Hidden?"
+
+msgid "Disable Hidden"
+msgstr "Disable Hidden"
+
+msgid "Games that will become visible when you save: {}"
+msgstr "Games that will become visible when you save: {}"
+
+msgid "Enabling Hidden again will hide the same games. Your PIN settings will be kept."
+msgstr "Enabling Hidden again will hide the same games. Your PIN settings will be kept."
+
+msgid "Show Uncategorized"
+msgstr "Show Uncategorized"

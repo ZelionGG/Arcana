@@ -428,3 +428,29 @@ fn sort_visible_results_without_changing_library_or_recent_order() {
     };
     assert_eq!(startup_focus(&games, &settings, 110).1, 2);
 }
+
+#[test]
+fn filter_visibility_defaults_to_all_and_preserves_the_startup_choice() {
+    let mut settings: AppSettings = serde_json::from_str("{}").unwrap();
+    for index in 0..FIXED_FILTER_COUNT {
+        assert!(settings
+            .filter_visibility
+            .shows(&filter_from_chip_index(index, &[])));
+    }
+    settings.startup_category = StartupCategory::Favorites;
+    settings.filter_visibility.favorites = false;
+    assert_eq!(startup_focus(&[], &settings, 0).0, LibraryFilter::All);
+    settings.filter_visibility.favorites = true;
+    assert_eq!(startup_focus(&[], &settings, 0).0, LibraryFilter::Favorites);
+}
+
+#[test]
+fn hiding_the_legacy_chip_never_reveals_games_on_upgrade() {
+    let settings: AppSettings =
+        serde_json::from_str(r#"{"filter_visibility":{"hidden":false}}"#).unwrap();
+    assert!(settings.filter_visibility.hidden_enabled);
+    let games = [sample("secret", true, vec![])];
+    assert!(settings
+        .library_row(&games, &LibraryFilter::All, "", 0)
+        .is_empty());
+}

@@ -7,16 +7,18 @@ const RECENT_SECS: u64 = 30 * 24 * 60 * 60;
 pub const FIXED_FILTER_COUNT: i32 = 5;
 
 pub fn category_names(games: &[Game]) -> Vec<String> {
-    let mut names = Vec::new();
-    for game in games {
-        for category in &game.categories {
-            if !names.iter().any(|known| known == category) {
-                names.push(category.clone());
-            }
-        }
-    }
-    names.sort();
-    names
+    category_names_with_empty(games, &[])
+}
+
+pub fn category_names_with_empty(games: &[Game], empty: &[String]) -> Vec<String> {
+    games
+        .iter()
+        .flat_map(|game| &game.categories)
+        .chain(empty)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .cloned()
+        .collect()
 }
 
 pub fn visible_games<'a>(
@@ -24,42 +26,14 @@ pub fn visible_games<'a>(
     filter: &LibraryFilter,
     now_unix: u64,
 ) -> Vec<&'a Game> {
-    let mut rows: Vec<&Game> = games
-        .iter()
-        .filter(|game| match filter {
-            LibraryFilter::Hidden => game.hidden,
-            LibraryFilter::Favorites => game.favorite && !game.hidden,
-            LibraryFilter::RecentlyPlayed => {
-                !game.hidden
-                    && played_stamp(&game.last_played)
-                        .is_some_and(|stamp| now_unix.saturating_sub(stamp) < RECENT_SECS)
-            }
-            LibraryFilter::All => !game.hidden,
-            LibraryFilter::Uncategorized => !game.hidden && game.categories.is_empty(),
-            LibraryFilter::Category(name) => {
-                !game.hidden && game.categories.iter().any(|c| c == name)
-            }
-        })
-        .collect();
-    if matches!(filter, LibraryFilter::RecentlyPlayed) {
-        rows.sort_by(|left, right| {
-            let left_at = played_stamp(&left.last_played).unwrap_or(0);
-            let right_at = played_stamp(&right.last_played).unwrap_or(0);
-            right_at.cmp(&left_at)
-        });
-    }
-    rows
+    row_games(games, filter, "", now_unix, GameSort::Library)
 }
 
 pub fn search_games<'a>(games: &'a [Game], query: &str) -> Vec<&'a Game> {
-    let needle = fold_search(query.trim());
-    if needle.is_empty() {
+    if query.trim().is_empty() {
         return Vec::new();
     }
-    games
-        .iter()
-        .filter(|game| !game.hidden && fold_search(&game.title).contains(&needle))
-        .collect()
+    row_games(games, &LibraryFilter::All, query, 0, GameSort::Library)
 }
 
 pub fn row_games<'a>(
@@ -69,14 +43,63 @@ pub fn row_games<'a>(
     now_unix: u64,
     sort: GameSort,
 ) -> Vec<&'a Game> {
+    filtered_row(games, filter, query, now_unix, sort, true)
+}
+
+impl AppSettings {
+    pub fn library_row<'a>(
+        &self,
+        games: &'a [Game],
+        filter: &LibraryFilter,
+        query: &str,
+        now_unix: u64,
+    ) -> Vec<&'a Game> {
+        filtered_row(
+            games,
+            filter,
+            query,
+            now_unix,
+            self.game_sort,
+            self.filter_visibility.hidden_enabled,
+        )
+    }
+}
+
+fn filtered_row<'a>(
+    games: &'a [Game],
+    filter: &LibraryFilter,
+    query: &str,
+    now_unix: u64,
+    sort: GameSort,
+    hidden_enabled: bool,
+) -> Vec<&'a Game> {
     use std::cmp::Reverse;
-    let mut row = if query.trim().is_empty() {
-        if matches!(filter, LibraryFilter::RecentlyPlayed) {
-            return visible_games(games, filter, now_unix);
-        }
-        visible_games(games, filter, now_unix)
+    let needle = fold_search(query.trim());
+    let mut row: Vec<_> = games
+        .iter()
+        .filter(|game| {
+            let hidden = hidden_enabled && game.hidden;
+            if !needle.is_empty() {
+                return !hidden && fold_search(&game.title).contains(&needle);
+            }
+            if hidden {
+                return matches!(filter, LibraryFilter::Hidden);
+            }
+            match filter {
+                LibraryFilter::Hidden => false,
+                LibraryFilter::Favorites => game.favorite,
+                LibraryFilter::RecentlyPlayed => played_stamp(&game.last_played)
+                    .is_some_and(|stamp| now_unix.saturating_sub(stamp) < RECENT_SECS),
+                LibraryFilter::All => true,
+                LibraryFilter::Uncategorized => game.categories.is_empty(),
+                LibraryFilter::Category(name) => game.categories.contains(name),
+            }
+        })
+        .collect();
+    let sort = if needle.is_empty() && matches!(filter, LibraryFilter::RecentlyPlayed) {
+        GameSort::LastPlayed
     } else {
-        search_games(games, query)
+        sort
     };
     match sort {
         GameSort::Library => (),
@@ -127,8 +150,18 @@ pub fn startup_focus(
     settings: &AppSettings,
     now_unix: u64,
 ) -> (LibraryFilter, usize) {
-    let filter = startup_filter(&settings.startup_category, games);
-    let row = row_games(games, &filter, "", now_unix, settings.game_sort);
+    let filter = match &settings.startup_category {
+        StartupCategory::Category(name) if settings.empty_categories.contains(name) => {
+            LibraryFilter::Category(name.clone())
+        }
+        category => startup_filter(category, games),
+    };
+    let filter = if settings.filter_visibility.shows(&filter) {
+        filter
+    } else {
+        LibraryFilter::All
+    };
+    let row = settings.library_row(games, &filter, "", now_unix);
     if row.is_empty() {
         return (filter, 0);
     }
@@ -173,7 +206,7 @@ fn newest_played_index(row: &[&Game]) -> usize {
     best.map(|(index, _)| index).unwrap_or(0)
 }
 
-fn fold_search(raw: &str) -> String {
+pub fn fold_search(raw: &str) -> String {
     let mut out = String::new();
     for ch in raw.chars() {
         for lower in ch.to_lowercase() {

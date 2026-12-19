@@ -309,8 +309,8 @@ fn apply_mode_pad(ui: &MainWindow, state: &AppState, action: PadAction) {
         PadAction::Settings => ui.invoke_request_settings(),
         PadAction::Options => ui.invoke_request_options(),
         PadAction::Favorite => toggle_favorite(ui, state),
-        PadAction::FilterPrev => shift_filter(ui, state, -1),
-        PadAction::FilterNext => shift_filter(ui, state, 1),
+        PadAction::FilterPrev => shift_filter(ui, -1),
+        PadAction::FilterNext => shift_filter(ui, 1),
     }
 }
 
@@ -326,6 +326,16 @@ pub(crate) fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: 
     ui.set_pad_hints(true);
     let ob = ui.global::<OnboardingBridge>();
     let settings = ui.global::<SettingsBridge>();
+    if settings.get_disable_count() >= 0 {
+        match action {
+            PadAction::Back => settings.invoke_finish_disable(false),
+            PadAction::Left => crate::navigation::step(&ui, -1, 0),
+            PadAction::Right => crate::navigation::step(&ui, 1, 0),
+            PadAction::Confirm => send_key(&ui, Key::Return),
+            _ => {}
+        }
+        return;
+    }
     if settings.get_archive_phase() == crate::ArchivePhase::Confirm {
         match action {
             PadAction::Back => settings.invoke_cancel_restore(),

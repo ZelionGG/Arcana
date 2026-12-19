@@ -2,16 +2,24 @@ import { Icon, IconDisplay, IconSet } from "@lucide";
 import { Palette, Controls } from "theme.slint";
 import { ButtonFocus, Keycap } from "chrome.slint";
 import { FilterChip, FilterChevron } from "shelf_rail.slint";
+import { SettingsBridge } from "bridges.slint";
 import { AppMode } from "types.slint";
 
 export component FilterBar inherits Rectangle {
     in property <bool> pad-hints;
     in property <AppMode> mode;
     in property <int> filter-index;
+    property <[string]> labels: [
+        @tr("All"), @tr("Favorites"), @tr("Recently played"), @tr("Hidden"), @tr("Uncategorized"),
+    ];
     in property <[string]> extra-filters;
+    in property <[int]> pinned-indices;
+    in property <string> current;
+    callback open-menu();
+    out property <length> menu-right: menu.x + menu.width;
     in-out property <length> filter-scroll: 0px;
 
-    property <length> filter-room: max(0px, root.width - q-key.width - e-key.width - 16px);
+    property <length> filter-room: max(0px, root.width - q-key.width - e-key.width - menu.width - 24px);
     property <bool> filter-fits: chip-row.preferred-width <= root.filter-room;
     property <length> filter-overflow: max(0px, chip-row.preferred-width - chip-clip.width);
     out property <length> clamped-filter-scroll: clamp(root.filter-scroll, 0px, root.filter-overflow);
@@ -120,7 +128,7 @@ export component FilterBar inherits Rectangle {
 
     q-key := Keycap {
         x: root.filter-fits
-            ? max(0px, (parent.width - self.width - e-key.width - chip-row.preferred-width - 16px) / 2)
+            ? max(0px, (parent.width - self.width - e-key.width - menu.width - 8px - chip-row.preferred-width - 16px) / 2)
             : 0px;
         y: 4px;
         label: root.pad-hints ? "LB" : "Q";
@@ -134,7 +142,7 @@ export component FilterBar inherits Rectangle {
         y: 0px;
         width: root.filter-fits
             ? chip-row.preferred-width
-            : max(0px, e-key.x - 8px - self.x);
+            : max(0px, menu.x - 8px - self.x);
         height: 28px;
         clip: true;
 
@@ -164,10 +172,8 @@ export component FilterBar inherits Rectangle {
             height: 28px;
             spacing: 8px;
             alignment: start;
-            for name[index] in [
-                @tr("All"), @tr("Favorites"), @tr("Recently played"), @tr("Hidden"), @tr("Uncategorized"),
-            ]: FilterChip {
-                label: name;
+            for index in SettingsBridge.visible-filters: FilterChip {
+                label: root.labels[index];
                 active: root.filter-index == index;
                 interactive: root.mode == AppMode.shelf;
                 view-origin: root.clamped-filter-scroll;
@@ -183,12 +189,14 @@ export component FilterBar inherits Rectangle {
             }
             for name[index] in root.extra-filters: FilterChip {
                 label: name;
-                active: root.filter-index == index + 5;
+                property <int> target: index < root.pinned-indices.length ? root.pinned-indices[index] : index + 5;
+                pinned: true;
+                active: root.filter-index == self.target;
                 interactive: root.mode == AppMode.shelf;
                 view-origin: root.clamped-filter-scroll;
                 view-width: chip-clip.width;
                 nudge-seq: root.filter-nudge-seq;
-                picked(cx, cw) => { root.click-filter(index + 5, cx, cw); }
+                picked(cx, cw) => { root.click-filter(self.target, cx, cw); }
                 scrolled(event) => { return root.handle-filter-scroll(event); }
                 drag-started(rx) => { root.begin-filter-drag(chip-row.x + rx); }
                 drag-moved(rx) => { root.update-filter-drag(chip-row.x + rx); }
@@ -216,9 +224,33 @@ export component FilterBar inherits Rectangle {
         }
     }
 
+    menu := Rectangle {
+        x: e-key.x - self.width - 8px;
+        width: min(196px, label.preferred-width + 54px, max(0px, root.width - 90px));
+        height: 28px;
+        border-radius: 14px;
+        property <bool> selected: !root.current.is-empty;
+        background: self.selected ? Palette.cream : hover.has-hover ? Palette.cream-wash : Palette.clear;
+        accessible-role: button;
+        accessible-label: label.text;
+        IconDisplay { x: 10px; icon: IconSet.Tags; size: 15px; stroke: label.color; }
+        label := Text {
+            x: 31px; width: max(0px, parent.width - 54px);
+            text: menu.selected ? root.current : @tr("Categories");
+            overflow: elide; color: menu.selected ? Palette.ink : Palette.cream;
+            font-size: 14px; font-weight: 500;
+        }
+        IconDisplay { x: parent.width - 21px; icon: IconSet.ChevronDown; size: 14px; stroke: label.color; }
+        hover := TouchArea {
+            enabled: root.mode == AppMode.shelf;
+            mouse-cursor: pointer;
+            clicked => { root.open-menu(); }
+        }
+    }
+
     e-key := Keycap {
         x: root.filter-fits
-            ? q-key.x + q-key.width + chip-row.preferred-width + 16px
+            ? q-key.x + q-key.width + chip-row.preferred-width + menu.width + 24px
             : parent.width - self.width;
         y: 4px;
         label: root.pad-hints ? "RB" : "E";

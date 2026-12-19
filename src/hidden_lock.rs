@@ -61,9 +61,9 @@ fn start_fail_pause(ui: &MainWindow, mismatch: bool) {
 
 fn prompt_kind(pending: &HiddenPinPending) -> PinPrompt {
     match pending {
-        HiddenPinPending::SettingsChange | HiddenPinPending::SettingsClear { .. } => {
-            PinPrompt::Current
-        }
+        HiddenPinPending::DisableHidden
+        | HiddenPinPending::SettingsChange
+        | HiddenPinPending::SettingsClear { .. } => PinPrompt::Current,
         HiddenPinPending::SettingsSetup { first, .. } if first.is_empty() => PinPrompt::Choose,
         HiddenPinPending::SettingsSetup { .. } => PinPrompt::Confirm,
         _ => PinPrompt::Enter,
@@ -74,6 +74,8 @@ fn tries_apply(pending: &HiddenPinPending) -> bool {
     matches!(
         pending,
         HiddenPinPending::EnterFilter(_)
+            | HiddenPinPending::ManageHidden
+            | HiddenPinPending::DisableHidden
             | HiddenPinPending::SettingsClear { .. }
             | HiddenPinPending::SettingsChange
     )
@@ -227,7 +229,7 @@ fn finish_verify(ui: &MainWindow, state: &AppState, pending: HiddenPinPending, v
         return;
     }
     match pending {
-        HiddenPinPending::EnterFilter(index) => {
+        HiddenPinPending::EnterFilter(_) | HiddenPinPending::ManageHidden => {
             {
                 let mut ui_st = state.ui_mut();
                 ui_st.hidden_unlocked = true;
@@ -237,7 +239,24 @@ fn finish_verify(ui: &MainWindow, state: &AppState, pending: HiddenPinPending, v
             }
             persist_tries(ui, state);
             reset_overlay(ui);
-            shelf::apply_filter(ui, state, index);
+            if let HiddenPinPending::EnterFilter(index) = pending {
+                shelf::apply_filter(ui, state, index);
+            } else if ui.get_mode() == crate::AppMode::CategoryManager {
+                ui.global::<crate::Categories>().invoke_act(
+                    crate::CategoryAction::Hidden,
+                    0,
+                    "".into(),
+                );
+            }
+        }
+        HiddenPinPending::DisableHidden => {
+            state.ui_mut().hidden_pin_pending = HiddenPinPending::None;
+            state.ui_mut().hidden_pin_tries.clear();
+            persist_tries(ui, state);
+            reset_overlay(ui);
+            if ui.get_mode() == crate::AppMode::Settings {
+                crate::settings::confirm_disable_hidden(ui, state);
+            }
         }
         HiddenPinPending::SettingsClear { leave } => {
             {
@@ -325,6 +344,14 @@ fn submit_setup(ui: &MainWindow, state: &AppState, pin: &str, first: String, rep
     });
 }
 
+fn relock(ui: &MainWindow, state: &AppState) {
+    shelf::relock_hidden(ui, state);
+    if ui.get_mode() == crate::AppMode::CategoryManager {
+        ui.global::<crate::Categories>()
+            .invoke_act(crate::CategoryAction::Relock, 0, "".into());
+    }
+}
+
 pub(crate) fn on_session_locked(ui: &MainWindow, state: &AppState) {
     let should = {
         let app = state.shared();
@@ -336,11 +363,14 @@ pub(crate) fn on_session_locked(ui: &MainWindow, state: &AppState) {
     }
     if ui.global::<HiddenPinBridge>().get_open() {
         let pending = state.ui().hidden_pin_pending.clone();
-        if matches!(pending, HiddenPinPending::EnterFilter(_)) {
+        if matches!(
+            pending,
+            HiddenPinPending::EnterFilter(_) | HiddenPinPending::ManageHidden
+        ) {
             close_modal(ui, state);
         }
     }
-    shelf::relock_hidden(ui, state);
+    relock(ui, state);
 }
 
 pub(crate) fn tick_relock(ui: &MainWindow, state: &AppState) {
@@ -351,7 +381,7 @@ pub(crate) fn tick_relock(ui: &MainWindow, state: &AppState) {
             && hidden_pin::relock_due(relock, ui_st.hidden_unlocked_at, Instant::now())
     };
     if due {
-        shelf::relock_hidden(ui, state);
+        relock(ui, state);
     }
     if ui.global::<HiddenPinBridge>().get_open() {
         sync_wait(ui, state);

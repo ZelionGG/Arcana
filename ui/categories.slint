@@ -1,0 +1,310 @@
+import { IconDisplay, IconSet } from "@lucide";
+import { SettingsBridge } from "bridges.slint";
+import { ScrollView } from "std-widgets.slint";
+import { LineEdit, CheckBoxMark } from "fields.slint";
+import { ButtonFocus, DialogButton } from "chrome.slint";
+import { Palette } from "theme.slint";
+
+export enum CategoryView { custom, favorites, hidden, uncategorized }
+export enum CategoryAction { open, pick, manage, search, search-games, select, toggle, pin, create, rename, remove, save, cancel, favorites, hidden, uncategorized, relock }
+export struct CategoryRow { name: string, index: int, count: int, pinned: bool }
+export struct CategoryGame { title: string, id: string, checked: bool, cover-path: string, initial: string }
+export global Categories {
+    out property <length> tile-size: 44px;
+    in property <bool> from-settings;
+    in property <[int]> indices;
+    in property <string> current;
+    in property <[CategoryRow]> rows;
+    in property <[CategoryGame]> games;
+    in property <CategoryView> view;
+    in property <int> favorites;
+    in property <int> hidden;
+    in property <int> uncategorized;
+    in property <bool> locked;
+    in property <int> selected;
+    in property <string> name;
+    in property <bool> pinned;
+    in property <bool> invalid;
+    pure callback thumbnail(string, int) -> image;
+    callback act(CategoryAction, int, string);
+}
+
+component Item inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> pinned;
+    in property <int> count: -1;
+    in property <bool> locked;
+    in property <bool> read-only;
+    in property <CategoryView> system-view;
+    in property <image> cover;
+    in property <string> initial;
+    in property <bool> checked;
+    callback choose();
+    height: self.count < 0 ? 62px : 42px;
+    border-radius: 9px;
+    background: self.selected ? Palette.cream : touch.has-hover ? Palette.cream-wash : Palette.clear;
+    accessible-role: button;
+    accessible-enabled: !root.read-only;
+    accessible-label: root.label;
+    HorizontalLayout {
+        padding-left: 12px; padding-right: 12px; spacing: 10px;
+        if root.count < 0: Rectangle {
+            width: Categories.tile-size;
+            Rectangle {
+                width: Categories.tile-size; height: Categories.tile-size;
+                border-radius: 8px; clip: true;
+                background: Palette.canvas;
+                if root.cover.width > 0: Image {
+                    width: 100%; height: 100%;
+                    source: root.cover;
+                    image-fit: contain;
+                    image-rendering: smooth;
+                }
+                if root.cover.width == 0: Text {
+                    text: root.initial;
+                    color: Palette.muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    font-size: 15px; font-weight: 600;
+                }
+            }
+        }
+        if root.system-view != CategoryView.custom: Rectangle {
+            width: 18px;
+            IconDisplay {
+                icon: root.system-view == CategoryView.favorites ? IconSet.Heart
+                    : root.system-view == CategoryView.hidden ? IconSet.EyeOff : IconSet.Inbox;
+                size: 17px; stroke: title.color;
+            }
+        }
+        title := Text {
+            text: root.label; vertical-alignment: center; overflow: elide; min-width: 0px; horizontal-stretch: 1;
+            color: root.selected ? Palette.ink : Palette.cream; font-size: 15px;
+        }
+        if root.pinned: Rectangle { width: 16px; IconDisplay { icon: IconSet.Pin; size: 15px; stroke: title.color; } }
+        if root.locked: Rectangle { width: 16px; IconDisplay { icon: IconSet.Lock; size: 15px; stroke: title.color; } }
+        if root.count >= 0 && !root.locked: Text { text: root.count; vertical-alignment: center; color: title.color; font-size: 14px; }
+        if root.count < 0 && !root.read-only: Rectangle { width: 20px; CheckBoxMark { checked: root.checked; } }
+    }
+    touch := TouchArea { enabled: !root.read-only; mouse-cursor: pointer; clicked => { root.choose(); } }
+    ButtonFocus { border-radius: 9px; activate => { if !root.read-only { root.choose(); } } }
+}
+
+component CategoryList inherits ScrollView {
+    in property <bool> managing;
+    callback selecting();
+    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+    content-width: self.visible-width;
+    content-height: max(42px, Categories.rows.length * 42px);
+    if Categories.rows.length == 0: Text {
+        height: 42px; text: @tr("No categories found"); color: Palette.muted;
+    }
+    VerticalLayout {
+        spacing: 0px;
+        for row in Categories.rows: Item {
+            label: row.name; count: row.count; pinned: row.pinned;
+            selected: row.index == Categories.selected;
+            choose => { root.selecting(); Categories.act(root.managing ? CategoryAction.select : CategoryAction.pick, row.index, ""); }
+        }
+    }
+}
+
+component Surface inherits Rectangle {
+    background: Palette.ink; border-radius: 12px;
+    border-width: 1px; border-color: Palette.hairline;
+}
+
+export component CategoryMenu inherits Rectangle {
+    in property <length> anchor;
+    callback dismiss();
+    TouchArea { clicked => { root.dismiss(); } }
+    Surface {
+        x: max(8px, root.anchor - self.width); y: 58px;
+        width: min(354px, root.width - 16px);
+        height: min(root.height - 70px, 550px, 128px + max(1, Categories.rows.length) * 42px);
+        drop-shadow-color: #00000066; drop-shadow-blur: 24px;
+        TouchArea {}
+        VerticalLayout {
+            padding: 14px; spacing: 10px;
+            LineEdit {
+                placeholder-text: @tr("Search categories");
+                init => { self.focus(); }
+                edited(t) => { Categories.act(CategoryAction.search, 0, t); list.content-y = 0px; }
+                accepted(t) => {
+                    if Categories.rows.length > 0 { Categories.act(CategoryAction.pick, Categories.rows[0].index, ""); }
+                }
+            }
+            list := CategoryList { vertical-stretch: 1; }
+            DialogButton { label: @tr("Manage categories"); clicked => { Categories.act(CategoryAction.manage, 0, ""); } }
+        }
+    }
+}
+
+export component CategoryManager inherits Rectangle {
+    background: Palette.canvas;
+    property <bool> editing;
+    property <bool> creating;
+    property <bool> deleting;
+    property <string> favorites: @tr("Favorites");
+    property <string> hidden: @tr("Hidden");
+    property <string> uncategorized: @tr("Uncategorized");
+    property <bool> in-hidden: Categories.view == CategoryView.hidden;
+    changed in-hidden => {
+        if !root.in-hidden { game-query.text = ""; }
+        games.content-y = 0px;
+    }
+    function system(action: CategoryAction) {
+        root.editing = false;
+        root.deleting = false;
+        Categories.act(action, 0, "");
+        games.content-y = 0px;
+    }
+    function edit(create: bool) {
+        root.deleting = false;
+        root.creating = create;
+        root.editing = true;
+        name.text = create ? "" : Categories.name;
+        name.focus();
+    }
+    function submit() {
+        Categories.act(root.creating ? CategoryAction.create : CategoryAction.rename, 0, name.text);
+        if !Categories.invalid {
+            root.editing = false;
+            query.text = "";
+            categories.content-y = 0px;
+        }
+    }
+    TouchArea {}
+    VerticalLayout {
+        padding: 28px; spacing: 20px;
+        Text { text: @tr("Category manager"); color: Palette.cream; font-size: 28px; font-weight: 600; }
+        HorizontalLayout {
+            spacing: 16px; vertical-stretch: 1;
+            Surface {
+                width: min(320px, root.width * 0.32);
+                VerticalLayout {
+                    padding: 14px; spacing: 12px;
+                    Text { text: @tr("System"); color: Palette.muted; font-size: 14px; font-weight: 600; }
+                    VerticalLayout {
+                        spacing: 0px;
+                        Item {
+                            label: root.favorites; count: Categories.favorites;
+                            system-view: CategoryView.favorites; selected: Categories.view == self.system-view;
+                            choose => { root.system(CategoryAction.favorites); }
+                        }
+                        if SettingsBridge.hidden-enabled: Item {
+                            label: root.hidden; count: Categories.hidden; locked: Categories.locked;
+                            system-view: CategoryView.hidden; selected: Categories.view == self.system-view;
+                            choose => { root.system(CategoryAction.hidden); }
+                        }
+                        Item {
+                            label: root.uncategorized; count: Categories.uncategorized;
+                            system-view: CategoryView.uncategorized; selected: Categories.view == self.system-view;
+                            choose => { root.system(CategoryAction.uncategorized); }
+                        }
+                    }
+                    Rectangle { height: 1px; background: Palette.hairline; }
+                    Text { text: @tr("My categories"); color: Palette.muted; font-size: 14px; font-weight: 600; }
+                    query := LineEdit {
+                        placeholder-text: @tr("Search categories");
+                        edited(t) => { Categories.act(CategoryAction.search, 0, t); categories.content-y = 0px; }
+                    }
+                    categories := CategoryList {
+                        managing: true; vertical-stretch: 1;
+                        selecting => { root.editing = false; root.deleting = false; }
+                    }
+                    DialogButton {
+                        label: @tr("New category");
+                        init => { self.focus(); }
+                        clicked => { root.edit(true); }
+                    }
+                }
+            }
+            Surface {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: 14px; spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: Categories.view == CategoryView.favorites ? root.favorites
+                                : Categories.view == CategoryView.hidden ? root.hidden
+                                : Categories.view == CategoryView.uncategorized ? root.uncategorized : Categories.name;
+                            height: 40px; vertical-alignment: center; min-width: 0px; overflow: elide;
+                            horizontal-stretch: 1; color: Palette.cream; font-size: 20px;
+                        }
+                        if Categories.selected >= 0 && !root.editing && !root.deleting: DialogButton {
+                            label: Categories.pinned ? @tr("Unpin") : @tr("Pin");
+                            clicked => { Categories.act(CategoryAction.pin, 0, ""); }
+                        }
+                        if Categories.selected >= 0 && !root.editing && !root.deleting: DialogButton {
+                            label: @tr("Rename"); clicked => { root.edit(false); }
+                        }
+                        if Categories.selected >= 0 && !root.editing && !root.deleting: DialogButton {
+                            label: @tr("Delete"); clicked => { root.deleting = true; }
+                        }
+                    }
+                    if root.deleting: HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: @tr("Delete this category? Games will be kept."); color: Palette.cream; wrap: word-wrap; }
+                        DialogButton { label: @tr("Cancel"); init => { self.focus(); } clicked => { root.deleting = false; } }
+                        DialogButton {
+                            label: @tr("Delete"); danger: true;
+                            clicked => { root.deleting = false; Categories.act(CategoryAction.remove, 0, ""); }
+                        }
+                    }
+                    HorizontalLayout {
+                        visible: root.editing; height: root.editing ? 40px : 0px; spacing: 8px;
+                        name := LineEdit {
+                            placeholder-text: @tr("Category name");
+                            enabled: root.editing;
+                            warn: Categories.invalid;
+                            accepted(t) => { root.submit(); }
+                        }
+                        DialogButton { label: @tr("Cancel"); clicked => { root.editing = false; } }
+                        DialogButton { label: @tr("OK"); primary: true; clicked => { root.submit(); } }
+                    }
+                    if root.editing && Categories.invalid: Text {
+                        text: @tr("Enter a unique name without commas."); color: Palette.warn;
+                    }
+                    game-query := LineEdit {
+                        placeholder-text: @tr("Search games");
+                        edited(t) => { Categories.act(CategoryAction.search-games, 0, t); games.content-y = 0px; }
+                    }
+                    games := ScrollView {
+                        vertical-stretch: 1;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                        content-width: self.visible-width;
+                        property <int> columns: self.visible-width >= 640px ? 2 : 1;
+                        content-height: max(62px, ceil(Categories.games.length / self.columns) * 62px);
+                        if Categories.games.length == 0: Text {
+                            height: 62px; color: Palette.muted;
+                            text: @tr("No games found");
+                        }
+                        for game[i] in Categories.games: Item {
+                            width: games.visible-width / games.columns;
+                            x: mod(i, games.columns) * self.width;
+                            y: floor(i / games.columns) * 62px;
+                            read-only: Categories.view == CategoryView.uncategorized;
+                            label: game.title; initial: game.initial; checked: game.checked;
+                            property <bool> in-view: self.y + self.height + games.content-y >= 0px
+                                && self.y + games.content-y < games.visible-height;
+                            cover: self.in-view && !game.cover-path.is-empty
+                                ? Categories.thumbnail(game.cover-path, round(Categories.tile-size / 1phx)) : @image-url("");
+                            choose => { Categories.act(CategoryAction.toggle, i, game.id); }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end; spacing: 10px;
+            DialogButton { label: @tr("Cancel"); clicked => { Categories.act(CategoryAction.cancel, 0, ""); } }
+            DialogButton {
+                label: @tr("Save"); primary: true; enabled: !root.editing && !root.deleting;
+                clicked => { Categories.act(CategoryAction.save, 0, ""); }
+            }
+        }
+    }
+}

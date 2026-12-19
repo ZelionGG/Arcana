@@ -267,6 +267,21 @@ export global SettingsBridge {
     in-out property <float> proton-progress: 0;
     in-out property <string> proton-amount: "";
     in-out property <[string]> language-names: [@tr("System"), "English", "Français"];
+    in property <[int]> visible-filters: [0, 1, 2, 3, 4];
+    in-out property <bool> set-show-favorites: true;
+    in-out property <bool> set-show-recent: true;
+    in property <bool> hidden-enabled: true;
+    in-out property <bool> set-hidden-enabled: true;
+    in-out property <int> disable-count: -1;
+    callback toggle-hidden();
+    callback finish-disable(bool);
+    finish-disable(confirm) => {
+        if self.disable-count >= 0 {
+            if confirm { self.set-hidden-enabled = false; }
+            self.disable-count = -1;
+        }
+    }
+    in-out property <bool> set-show-uncategorized: true;
     in-out property <bool> set-hidden-lock: false;
     in-out property <bool> hidden-pin-set: false;
     in-out property <int> set-hidden-relock: 0;

@@ -7,7 +7,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use arcana::hidden_pin;
 use arcana::model::{
-    category_names, game_monogram, row_games, Game, GameKind, GameSort, HiddenRelock, LibraryFilter,
+    category_names, game_monogram, Game, GameKind, GameSort, HiddenRelock, LibraryFilter,
 };
 
 use crate::app_state::*;
@@ -18,25 +18,42 @@ use crate::stage::{
 use crate::stage_cache::detail_lru_contains;
 use crate::{AppMode, GameCard, HiddenPinBridge, MainWindow, ShelfTile, StoreBadge};
 
-pub(crate) fn shift_filter(ui: &MainWindow, state: &AppState, delta: i32) {
+mod categories;
+
+pub(crate) fn sync_filter_bar(ui: &MainWindow, visibility: &arcana::model::FilterVisibility) {
+    ui.global::<crate::SettingsBridge>()
+        .set_hidden_enabled(visibility.hidden_enabled);
+    let indices: Vec<_> = (0..arcana::model::FIXED_FILTER_COUNT)
+        .filter(|&i| visibility.shows(&filter_from_index(i, &[])))
+        .collect();
+    ui.global::<crate::SettingsBridge>()
+        .set_visible_filters(ModelRc::new(VecModel::from(indices)));
+}
+
+pub(crate) fn shift_filter(ui: &MainWindow, delta: i32) {
     if ui.get_library_empty()
         || ui.get_mode() != AppMode::Shelf
         || ui.global::<HiddenPinBridge>().get_open()
     {
         return;
     }
-    let count = arcana::model::FIXED_FILTER_COUNT + state.ui().categories.len() as i32;
-    if count == 0 {
-        return;
+    let bridge = ui.global::<crate::Categories>();
+    let mut shortcuts: Vec<_> = ui
+        .global::<crate::SettingsBridge>()
+        .get_visible_filters()
+        .iter()
+        .collect();
+    shortcuts.extend(bridge.get_indices().iter());
+    let pos = shortcuts
+        .iter()
+        .position(|&i| i == ui.get_filter_index())
+        .unwrap_or(shortcuts.len());
+    let next = (pos as i32 + delta).rem_euclid(shortcuts.len() as i32 + 1);
+    if let Some(&index) = shortcuts.get(next as usize) {
+        ui.invoke_pick_filter(index);
+    } else {
+        bridge.invoke_act(crate::CategoryAction::Open, 0, SharedString::new());
     }
-    let mut index = ui.get_filter_index() + delta;
-    if index < 0 {
-        index = count - 1;
-    }
-    if index >= count {
-        index = 0;
-    }
-    ui.invoke_pick_filter(index);
 }
 
 fn filter_from_index(index: i32, categories: &[String]) -> LibraryFilter {
@@ -56,6 +73,11 @@ pub(crate) fn request_filter(ui: &MainWindow, state: &AppState, index: i32) {
     let (locked, leaving_hidden) = {
         let ui_st = state.ui();
         let shared = state.shared();
+        if matches!(target, LibraryFilter::Hidden)
+            && !shared.settings.filter_visibility.hidden_enabled
+        {
+            return;
+        }
         let locked = matches!(target, LibraryFilter::Hidden)
             && hidden_pin::view_locked(
                 &shared.settings.hidden_pin,
@@ -403,7 +425,10 @@ fn publish_gap(ui: &MainWindow, state: &AppState, gap: SelectGap) {
         let mut ui_st = state.ui_mut();
         let shared = state.shared();
         shared.loader.set_viewport(bw, bh, pct);
-        ui_st.categories = category_names(&shared.library.games);
+        ui_st.categories = arcana::model::category_names_with_empty(
+            &shared.library.games,
+            &shared.settings.empty_categories,
+        );
         if matches!(ui_st.filter, LibraryFilter::Category(_)) {
             let index = arcana::model::filter_chip_index(&ui_st.filter, &ui_st.categories);
             if index == 0 {
@@ -414,24 +439,40 @@ fn publish_gap(ui: &MainWindow, state: &AppState, gap: SelectGap) {
         let old_ids = ui_st.visible_ids.clone();
         let previous_id = ui_st.visible_ids.get(ui_st.selected).cloned();
         ui.set_sort_index(shared.settings.game_sort as i32);
-        let visible: Vec<Game> = row_games(
-            &shared.library.games,
-            &ui_st.filter,
-            &ui_st.search,
-            now_unix(),
-            shared.settings.game_sort,
-        )
-        .into_iter()
-        .cloned()
-        .collect();
+        let visible: Vec<Game> = shared
+            .settings
+            .library_row(
+                &shared.library.games,
+                &ui_st.filter,
+                &ui_st.search,
+                now_unix(),
+            )
+            .into_iter()
+            .cloned()
+            .collect();
         ui_st.selected = place_selection(ui_st.selected, &visible, previous_id.as_deref(), gap);
         let new_ids: Vec<String> = visible.iter().map(|game| game.id.clone()).collect();
         ui_st.visible_ids = new_ids.clone();
         let live_ids: HashSet<String> = shared.live.keys().cloned().collect();
         let loading_ids = shared.loading_art.clone();
+        let bridge = ui.global::<crate::Categories>();
+        let pins = &shared.settings.pinned_categories;
+        let indices: Vec<_> = ui_st
+            .categories
+            .iter()
+            .enumerate()
+            .filter(|(_, name)| pins.contains(name))
+            .map(|(i, _)| i as i32 + arcana::model::FIXED_FILTER_COUNT)
+            .collect();
+        bridge.set_indices(ModelRc::new(VecModel::from(indices)));
+        bridge.set_current(match &ui_st.filter {
+            LibraryFilter::Category(name) if !pins.contains(name) => name.as_str().into(),
+            _ => SharedString::new(),
+        });
         let filters: Vec<SharedString> = ui_st
             .categories
             .iter()
+            .filter(|name| pins.contains(name))
             .map(|name| name.as_str().into())
             .collect();
         (
@@ -661,6 +702,7 @@ pub(crate) fn refresh_card_running(ui: &MainWindow, state: &AppState, game_id: &
 }
 
 pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
+    categories::attach(ui, state);
     crate::game_menu::attach(ui, state);
     let weak = ui.as_weak();
     let sort_state = state.clone();
@@ -756,11 +798,10 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
         }
     });
 
-    let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     ui.on_step_filter(move |delta| {
         if let Some(ui) = ui_weak.upgrade() {
-            shift_filter(&ui, &ui_state, delta);
+            shift_filter(&ui, delta);
         }
     });
     let ui_state = state.clone();

@@ -17,6 +17,11 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &AppState) {
     };
     let sb = ui.global::<SettingsBridge>();
     sb.set_tab(0);
+    sb.set_set_show_favorites(settings.filter_visibility.favorites);
+    sb.set_set_show_recent(settings.filter_visibility.recently_played);
+    sb.set_set_hidden_enabled(settings.filter_visibility.hidden_enabled);
+    sb.set_disable_count(-1);
+    sb.set_set_show_uncategorized(settings.filter_visibility.uncategorized);
     sb.set_edit_sgdb_key(settings.steamgriddb_api_key.clone().into());
     sb.set_edit_sgdb_nsfw(settings.steamgriddb_nsfw);
     ui.global::<SettingsBridge>()
@@ -88,10 +93,7 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &AppState) {
     let categories = state.ui().categories.clone();
     ui.global::<SettingsBridge>()
         .set_set_startup_game(settings.startup_game.as_index());
-    ui.global::<SettingsBridge>()
-        .set_startup_category_names(string_model(&startup_category_names(ui, &categories)));
-    ui.global::<SettingsBridge>()
-        .set_set_startup_category(settings.startup_category.as_combo_index(&categories));
+    set_startup_categories(ui, &categories, &settings.startup_category);
     ui.global::<SettingsBridge>()
         .set_set_autostart(settings.autostart);
     ui.global::<SettingsBridge>()
@@ -107,6 +109,16 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &AppState) {
     ui.global::<SettingsBridge>().set_proton_open(false);
     ui.set_mode(AppMode::Settings);
     set_notice(ui, NoticeKind::None, None);
+}
+
+pub(crate) fn set_startup_categories(
+    ui: &MainWindow,
+    categories: &[String],
+    selected: &StartupCategory,
+) {
+    let settings = ui.global::<SettingsBridge>();
+    settings.set_startup_category_names(string_model(&startup_category_names(ui, categories)));
+    settings.set_set_startup_category(selected.as_combo_index(categories));
 }
 
 fn startup_category_names(ui: &MainWindow, categories: &[String]) -> Vec<String> {
@@ -161,7 +173,14 @@ fn draft_settings(window: &MainWindow, state: &AppState) -> AppSettings {
         .get_set_proton_index()
         .max(0) as usize;
     let app = state.shared();
+    let sb = window.global::<SettingsBridge>();
     AppSettings {
+        filter_visibility: arcana::model::FilterVisibility {
+            favorites: sb.get_set_show_favorites(),
+            recently_played: sb.get_set_show_recent(),
+            hidden_enabled: sb.get_set_hidden_enabled(),
+            uncategorized: sb.get_set_show_uncategorized(),
+        },
         steamgriddb_api_key: window
             .global::<SettingsBridge>()
             .get_edit_sgdb_key()
@@ -205,6 +224,8 @@ fn draft_settings(window: &MainWindow, state: &AppState) -> AppSettings {
         ),
         last_selected_id: app.settings.last_selected_id.clone(),
         onboarding_done: app.settings.onboarding_done,
+        pinned_categories: app.settings.pinned_categories.clone(),
+        empty_categories: app.settings.empty_categories.clone(),
         game_sort: app.settings.game_sort,
         check_updates: window.global::<SettingsBridge>().get_set_check_updates(),
         autostart: window.global::<SettingsBridge>().get_set_autostart(),
@@ -230,6 +251,7 @@ pub(crate) fn save_settings_panel(ui: &slint::Weak<MainWindow>, state: &AppState
         return;
     };
     if window.global::<SettingsBridge>().get_archive_phase() != crate::ArchivePhase::Idle
+        || window.global::<SettingsBridge>().get_disable_count() >= 0
         || window.global::<HiddenPinBridge>().get_open()
     {
         return;
@@ -251,6 +273,38 @@ pub(crate) fn save_settings_panel(ui: &slint::Weak<MainWindow>, state: &AppState
         return;
     }
     commit_settings(&window, state, PinWrite::Clear, true);
+}
+
+pub(crate) fn confirm_disable_hidden(ui: &MainWindow, state: &AppState) {
+    let count = state
+        .shared()
+        .library
+        .games
+        .iter()
+        .filter(|game| game.hidden)
+        .count();
+    ui.global::<SettingsBridge>()
+        .set_disable_count(count as i32);
+}
+
+fn toggle_hidden(ui: &MainWindow, state: &AppState) {
+    let sb = ui.global::<SettingsBridge>();
+    if ui.get_mode() != AppMode::Settings
+        || ui.global::<HiddenPinBridge>().get_open()
+        || sb.get_disable_count() >= 0
+    {
+        return;
+    }
+    if !sb.get_set_hidden_enabled() || !sb.get_hidden_enabled() {
+        sb.set_set_hidden_enabled(!sb.get_set_hidden_enabled());
+        return;
+    }
+    if !state.shared().settings.hidden_pin.is_empty() {
+        state.ui_mut().hidden_pin_pending = HiddenPinPending::DisableHidden;
+        crate::hidden_lock::open_modal(ui, state);
+    } else {
+        confirm_disable_hidden(ui, state);
+    }
 }
 
 pub(crate) fn toggle_hidden_lock(ui: &MainWindow, state: &AppState) {
@@ -316,11 +370,13 @@ fn commit_settings(window: &MainWindow, state: &AppState, write: PinWrite, leave
     } else {
         state.ui().hidden_pin_tries.saved()
     };
-    let (art_changed, has_key) = {
+    let (art_changed, has_key, hidden_changed) = {
         let mut app = state.shared();
         // A PIN change can be committed while the language is still a preview.
         if !leave {
             next.language.clone_from(&app.settings.language);
+            next.filter_visibility
+                .clone_from(&app.settings.filter_visibility);
         }
         let art_changed = app.settings.steamgriddb_api_key != next.steamgriddb_api_key
             || app.settings.steamgriddb_nsfw != next.steamgriddb_nsfw;
@@ -334,15 +390,19 @@ fn commit_settings(window: &MainWindow, state: &AppState, write: PinWrite, leave
             }
             return;
         }
+        let hidden_changed =
+            next.filter_visibility.hidden_enabled != app.settings.filter_visibility.hidden_enabled;
         app.settings = next.clone();
-        if reset {
+        if reset || hidden_changed {
             let mut ui = state.ui_mut();
             ui.hidden_unlocked = false;
             ui.hidden_unlocked_at = None;
-            ui.hidden_pin_tries.clear();
+            if reset {
+                ui.hidden_pin_tries.clear();
+            }
         }
         set_notice(window, NoticeKind::None, None);
-        (art_changed, has_key)
+        (art_changed, has_key, hidden_changed)
     };
     window
         .global::<SettingsBridge>()
@@ -366,6 +426,12 @@ fn commit_settings(window: &MainWindow, state: &AppState, write: PinWrite, leave
         spawn_wallpapers(window.as_weak(), state.clone());
     }
     if leave {
+        crate::shelf::sync_filter_bar(window, &next.filter_visibility);
+        if !next.filter_visibility.shows(&state.ui().filter) {
+            crate::shelf::request_filter(window, state, 0);
+        } else if hidden_changed {
+            publish(window, state);
+        }
         apply_saved_language(window, state);
         window.set_mode(AppMode::Shelf);
     }
@@ -531,6 +597,13 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     sb.on_save_settings(move || save_settings_panel(&ui_weak, &ui_state));
+    let ui_state = state.clone();
+    let ui_weak = ui.as_weak();
+    sb.on_toggle_hidden(move || {
+        if let Some(ui) = ui_weak.upgrade() {
+            toggle_hidden(&ui, &ui_state);
+        }
+    });
     let ui_state = state.clone();
     let ui_weak = ui.as_weak();
     sb.on_toggle_hidden_lock(move || {

@@ -774,3 +774,75 @@ msgstr "Voir le journal"
 
 msgid "Edit categories…"
 msgstr "Modifier les catégories…"
+
+msgid "Search categories"
+msgstr "Rechercher une catégorie"
+
+msgid "No categories found"
+msgstr "Aucune catégorie trouvée"
+
+msgid "Manage categories"
+msgstr "Gérer les catégories"
+
+msgid "Category manager"
+msgstr "Gestionnaire de catégories"
+
+msgid "New category"
+msgstr "Nouvelle catégorie"
+
+msgid "Pin"
+msgstr "Épingler"
+
+msgid "Unpin"
+msgstr "Désépingler"
+
+msgid "Rename"
+msgstr "Renommer"
+
+msgid "Delete"
+msgstr "Supprimer"
+
+msgid "Delete this category? Games will be kept."
+msgstr "Supprimer cette catégorie ? Les jeux seront conservés."
+
+msgid "Category name"
+msgstr "Nom de la catégorie"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Enter a unique name without commas."
+msgstr "Saisissez un nom unique sans virgule."
+
+msgid "Search games"
+msgstr "Rechercher un jeu"
+
+msgid "No games found"
+msgstr "Aucun jeu trouvé"
+
+msgid "My categories"
+msgstr "Mes catégories"
+
+msgid "Show Favorites"
+msgstr "Afficher « Favoris »"
+
+msgid "Show Recently played"
+msgstr "Afficher « Joués récemment »"
+
+msgid "Enable Hidden"
+msgstr "Activer les jeux masqués"
+
+msgid "Disable Hidden?"
+msgstr "Désactiver les jeux masqués ?"
+
+msgid "Disable Hidden"
+msgstr "Désactiver"
+
+msgid "Games that will become visible when you save: {}"
+msgstr "Nombre de jeux qui redeviendront visibles après enregistrement : {}"
+
+msgid "Enabling Hidden again will hide the same games. Your PIN settings will be kept."
+msgstr "Si vous réactivez cette option, les mêmes jeux seront de nouveau masqués. Vos réglages de PIN seront conservés."
+
+msgid "Show Uncategorized"
+msgstr "Afficher « Sans catégorie »"

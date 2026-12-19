@@ -748,6 +748,11 @@ export component Keycap inherits Rectangle {
 
 export component ToggleRow inherits Rectangle {
     in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> controlled;
+    callback request-toggle();
+    accessible-enabled: root.enabled;
+    opacity: root.enabled ? 1 : 0.45;
     in-out property <bool> checked;
     min-height: Controls.height;
     horizontal-stretch: 1;
@@ -759,10 +764,12 @@ export component ToggleRow inherits Rectangle {
     forward-focus: keys;
 
     function toggle() {
-        root.checked = !root.checked;
+        if root.controlled { root.request-toggle(); }
+        else { root.checked = !root.checked; }
     }
 
     TouchArea {
+        enabled: root.enabled;
         width: 100%;
         height: 100%;
         clicked => { root.toggle(); }
@@ -785,6 +792,7 @@ export component ToggleRow inherits Rectangle {
     }
 
     keys := ButtonFocus {
+        enabled: root.enabled;
         border-radius: 6px;
         activate => { root.toggle(); }
     }

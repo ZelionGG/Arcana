@@ -1,5 +1,6 @@
 import { Icon, IconDisplay, IconSet } from "@lucide";
 import { ScrollView } from "std-widgets.slint";
+import { SettingsBridge } from "bridges.slint";
 import { Navigation } from "chrome.slint";
 import { Palette } from "theme.slint";
 import { GameAction, MenuGame } from "types.slint";
@@ -119,7 +120,7 @@ export component GameMenu inherits FocusScope {
     function choose-child(i: int) {
         if !root.child-enabled(i) { return; }
         if root.categories {
-            if i == root.game.categories.length { root.act(GameAction.options, ""); }
+            if i == root.game.categories.length { root.act(GameAction.manage-categories, ""); }
             else { root.act(GameAction.category, root.game.categories[i].name); }
         } else if i == 0 { root.act(GameAction.folder, ""); }
         else if i == 1 && root.game.windows { root.act(GameAction.prefix, ""); }
@@ -136,7 +137,8 @@ export component GameMenu inherits FocusScope {
                 root.child = mod(root.child + root.count + d, root.count);
             } else {
                 let n = root.items.length - (root.game.running ? 1 : 0);
-                root.point(root.cursor < 0 ? (d > 0 ? 0 : n - 1) : mod(root.cursor + d + n, n));
+                let next = root.cursor < 0 ? (d > 0 ? 0 : n - 1) : mod(root.cursor + d + n, n);
+                root.point(!SettingsBridge.hidden-enabled && root.items[next].action == GameAction.hide ? next + d : next);
             }
         } else if e.text == Key.RightArrow && (root.cursor == 2 || root.cursor == 7) {
             root.child = 0;
@@ -175,7 +177,9 @@ export component GameMenu inherits FocusScope {
             Divider {}
             for item[i] in root.items: Rectangle {
                 property <bool> divider: item.action == GameAction.hide || item.action == GameAction.folder;
-                height: self.divider ? 48px : 36px;
+                property <bool> omitted: item.action == GameAction.hide && !SettingsBridge.hidden-enabled;
+                visible: !self.omitted;
+                height: self.omitted ? 0px : self.divider ? 48px : 36px;
                 Entry {
                     y: 0px;
                     width: parent.width;
@@ -197,7 +201,7 @@ export component GameMenu inherits FocusScope {
         width: 248px;
         height: min(root.height - 16px, root.count * 36px + 12px);
         x: panel.x + panel.width + self.width + 12px < root.width ? panel.x + panel.width + 4px : panel.x - self.width - 4px;
-        y: min(root.height - self.height - 8px, panel.y + (root.categories ? 120px : 312px));
+        y: min(root.height - self.height - 8px, panel.y + (root.categories ? 120px : SettingsBridge.hidden-enabled ? 312px : 264px));
         ScrollView {
             x: 6px; y: 6px;
             width: parent.width - 12px;

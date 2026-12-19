@@ -4,7 +4,7 @@ import { ComboBox, LineEdit, TextArea } from "fields.slint";
 import {
     ArtThumbCard, ButtonFocus, Chip, DialogButton, FieldBlock, SheetClose, SteamSelect, ToggleRow,
 } from "chrome.slint";
-import { ArtBridge, SheetBridge } from "bridges.slint";
+import { ArtBridge, SheetBridge, SettingsBridge } from "bridges.slint";
 import { ArtChoiceMode, ArtTab } from "types.slint";
 
 export component OptionsBody inherits VerticalLayout {
@@ -147,7 +147,7 @@ export component OptionsBody inherits VerticalLayout {
                     edited(text) => { SheetBridge.edit-category = text; }
                 }
             }
-            ToggleRow {
+            if SettingsBridge.hidden-enabled: ToggleRow {
                 label: @tr("Hide this game");
                 checked <=> SheetBridge.edit-hidden;
             }

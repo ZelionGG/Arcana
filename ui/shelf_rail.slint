@@ -1,3 +1,4 @@
+import { IconDisplay, IconSet } from "@lucide";
 import { Palette } from "theme.slint";
 import { SettingsBridge } from "bridges.slint";
 import { WarnMark } from "chrome.slint";
@@ -150,6 +151,7 @@ export component CardFace inherits Rectangle {
 }
 
 export component FilterChip inherits Rectangle {
+    in property <bool> pinned;
     in property <string> label;
     in property <bool> active;
     in property <bool> interactive: true;
@@ -192,6 +194,7 @@ export component FilterChip inherits Rectangle {
         padding-left: 12px;
         padding-right: 12px;
         alignment: center;
+        if root.pinned: IconDisplay { icon: IconSet.Pin; size: 14px; stroke: root.active ? Palette.ink : Palette.cream; }
         Text {
             text: root.label;
             color: active ? Palette.ink : #efe9dee6;

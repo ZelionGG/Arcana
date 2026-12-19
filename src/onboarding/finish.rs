@@ -4,7 +4,7 @@ use std::time::Duration;
 use slint::{ComponentHandle, SharedString};
 
 use arcana::import::{import_faugus_selected, merge_onboarding_games, save_settings};
-use arcana::model::{category_names, row_games};
+use arcana::model::category_names;
 use arcana::paths;
 use arcana::proton::{compatibility_dirs, list_proton_names, system_proton};
 use arcana::steam_library::InstalledGame;
@@ -256,16 +256,12 @@ pub(super) fn finish(ui: &MainWindow, state: &AppState) {
                     app.protons.push(proton);
                 }
             }
-            let visible: Vec<_> = row_games(
-                &app.library.games,
-                &filter,
-                &search,
-                now_unix(),
-                app.settings.game_sort,
-            )
-            .into_iter()
-            .cloned()
-            .collect();
+            let visible: Vec<_> = app
+                .settings
+                .library_row(&app.library.games, &filter, &search, now_unix())
+                .into_iter()
+                .cloned()
+                .collect();
             let mut cover_paths = Vec::new();
             for game in &visible {
                 if !game.cover.is_empty() && !cover_paths.contains(&game.cover) {

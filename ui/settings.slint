@@ -3,6 +3,7 @@ import { ComboBox, LineEdit } from "fields.slint";
 import {
     Chip, DialogButton, LaunchSpinner, FieldBlock, SettingsCard, SheetClose, ToggleRow,
 } from "chrome.slint";
+import { Categories, CategoryAction } from "categories.slint";
 import { SettingsBridge } from "bridges.slint";
 import { AppMode, ArchivePhase, TransferPhase } from "types.slint";
 
@@ -10,7 +11,7 @@ export component SettingsScreen inherits Rectangle {
     width: 100%;
     height: 100%;
     background: transparent;
-    visible: root.settings-t > 0.001;
+    visible: root.settings-t > 0.001 && root.mode != AppMode.category-manager;
 
     in property <color> ink;
     in property <AppMode> mode;
@@ -37,7 +38,7 @@ export component SettingsScreen inherits Rectangle {
         background: #0f0f10;
         TouchArea {}
         VerticalLayout {
-            visible: !SettingsBridge.proton-open;
+            visible: !SettingsBridge.proton-open && SettingsBridge.disable-count < 0;
             padding: 28px;
             spacing: 16px;
             HorizontalLayout {
@@ -173,6 +174,63 @@ export component SettingsScreen inherits Rectangle {
                                     }
                                 }
                                 if SettingsBridge.tab == 2: SettingsCard {
+                                    title: @tr("Categories");
+                                    DialogButton {
+                                        horizontal-stretch: 1;
+                                        property <bool> manager-open: root.mode == AppMode.category-manager;
+                                        changed manager-open => { if !self.manager-open { self.focus(); } }
+                                        label: @tr("Manage categories");
+                                        clicked => { Categories.act(CategoryAction.manage, 0, ""); }
+                                    }
+                                    VerticalLayout {
+                                        spacing: 0px;
+                                        HorizontalLayout {
+                                            spacing: 16px;
+                                            ToggleRow { label: @tr("Show Favorites"); checked <=> SettingsBridge.set-show-favorites; }
+                                            ToggleRow { label: @tr("Show Recently played"); checked <=> SettingsBridge.set-show-recent; }
+                                        }
+                                        ToggleRow { label: @tr("Show Uncategorized"); checked <=> SettingsBridge.set-show-uncategorized; }
+                                    }
+                                    Rectangle { height: 1px; background: #ffffff14; }
+                                    VerticalLayout {
+                                        spacing: 0px;
+                                        ToggleRow {
+                                            label: @tr("Enable Hidden");
+                                            controlled: true;
+                                            checked: SettingsBridge.set-hidden-enabled;
+                                            request-toggle => { SettingsBridge.toggle-hidden(); }
+                                            property <bool> confirming: SettingsBridge.disable-count >= 0;
+                                            changed confirming => { if !self.confirming { self.focus(); } }
+                                        }
+                                        VerticalLayout {
+                                            spacing: 8px;
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                cross-axis-alignment: center;
+                                                ToggleRow {
+                                                    enabled: SettingsBridge.set-hidden-enabled;
+                                                    label: @tr("Lock Hidden with a PIN");
+                                                    checked <=> SettingsBridge.set-hidden-lock;
+                                                }
+                                                if SettingsBridge.hidden-pin-set: DialogButton {
+                                                    enabled: SettingsBridge.set-hidden-enabled;
+                                                    quiet: true;
+                                                    label: @tr("Change PIN");
+                                                    clicked => { SettingsBridge.change-hidden-pin(); }
+                                                }
+                                            }
+                                            if SettingsBridge.set-hidden-lock: FieldBlock {
+                                                label: @tr("Lock again");
+                                                ComboBox {
+                                                    enabled: SettingsBridge.set-hidden-enabled;
+                                                    model: SettingsBridge.hidden-relock-names;
+                                                    current-index <=> SettingsBridge.set-hidden-relock;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if SettingsBridge.tab == 2: SettingsCard {
                                     title: @tr("Backup and restore");
                                     Text {
                                         text: @tr("Archives include your library, saved settings and artwork. They do not include installed games or game saves.");
@@ -233,27 +291,7 @@ export component SettingsScreen inherits Rectangle {
                                 }
                                 if SettingsBridge.tab == 0: SettingsCard {
                                     title: @tr("Library");
-                                    VerticalLayout {
-                                        spacing: 0px;
-                                        ToggleRow { label: @tr("Create shortcuts automatically"); checked <=> SettingsBridge.set-shortcuts; }
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            cross-axis-alignment: center;
-                                            ToggleRow {
-                                                label: @tr("Lock Hidden with a PIN");
-                                                checked <=> SettingsBridge.set-hidden-lock;
-                                            }
-                                            if SettingsBridge.hidden-pin-set: DialogButton {
-                                                quiet: true;
-                                                label: @tr("Change PIN");
-                                                clicked => { SettingsBridge.change-hidden-pin(); }
-                                            }
-                                        }
-                                    }
-                                    if SettingsBridge.set-hidden-lock: FieldBlock {
-                                        label: @tr("Lock again");
-                                        ComboBox { model: SettingsBridge.hidden-relock-names; current-index <=> SettingsBridge.set-hidden-relock; }
-                                    }
+                                    ToggleRow { label: @tr("Create shortcuts automatically"); checked <=> SettingsBridge.set-shortcuts; }
                                 }
                                 if SettingsBridge.tab == 1: SettingsCard {
                                     title: @tr("Default tools");
@@ -327,6 +365,32 @@ export component SettingsScreen inherits Rectangle {
                     label: @tr("Save");
                     primary: true;
                     clicked => { SettingsBridge.save-settings(); }
+                }
+            }
+        }
+        if SettingsBridge.disable-count >= 0: SettingsCard {
+            width: 480px;
+            height: self.preferred-height;
+            title: @tr("Disable Hidden?");
+            Text {
+                text: @tr("Games that will become visible when you save: {}", SettingsBridge.disable-count);
+                color: root.ink; wrap: word-wrap;
+            }
+            Text {
+                text: @tr("Enabling Hidden again will hide the same games. Your PIN settings will be kept.");
+                color: root.secondary; wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end; spacing: 8px;
+                cancel-hidden := DialogButton {
+                    label: @tr("Cancel");
+                    init => { self.focus(); }
+                    clicked => { SettingsBridge.finish-disable(false); }
+                }
+                disable-hidden := DialogButton {
+                    label: @tr("Disable Hidden");
+                    danger: true;
+                    clicked => { SettingsBridge.finish-disable(true); }
                 }
             }
         }

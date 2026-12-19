@@ -10,7 +10,9 @@ use arcana::launch::{
     any_steam_game_running, plan_game_with, shutdown_steam, spawn, steam_client_is_running,
     wait_steam_session, LaunchDefaults, SteamSessionEnd, SteamWaitControl, ToolPaths,
 };
-use arcana::model::{category_names, filter_chip_index, startup_focus, AppSettings, GameKind};
+use arcana::model::{
+    category_names_with_empty, filter_chip_index, startup_focus, AppSettings, GameKind,
+};
 use arcana::paths::{self, which};
 use arcana::proton::{compatibility_dirs, list_proton_names, system_proton};
 use arcana::runtime::{self, FetchEvent, PrepareStop};
@@ -309,7 +311,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
             protons.push(game.proton.clone());
         }
     }
-    let categories = category_names(&library.games);
+    let categories = category_names_with_empty(&library.games, &settings.empty_categories);
     let (startup_filter, startup_selected) = startup_focus(&library.games, &settings, now_unix());
     let startup_chip = filter_chip_index(&startup_filter, &categories);
     let _ = import::sync_autostart(&settings);
@@ -453,6 +455,7 @@ fn claim_interface(hidden: bool) -> std::io::Result<Option<std::fs::File>> {
 mod test_home;
 
 fn apply_window_settings(window: &MainWindow, settings: &AppSettings) {
+    shelf::sync_filter_bar(window, &settings.filter_visibility);
     window.set_preview_volume(settings.preview_volume);
     window.set_preview_muted(settings.preview_muted);
     window.set_preview_quality_choice(settings.preview_quality);

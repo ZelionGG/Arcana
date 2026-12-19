@@ -8,6 +8,7 @@ import {
     ArtBridge, HiddenPinBridge, LaunchBridge, OnboardingBridge, SettingsBridge, SheetBridge,
 } from "bridges.slint";
 import { FilterBar, TopBarChrome, SortMenu } from "filter_bar.slint";
+import { CategoryMenu, CategoryManager, Categories, CategoryAction, CategoryView, CategoryRow, CategoryGame } from "categories.slint";
 import { GameMenu } from "game_menu.slint";
 import { AboutDialog } from "about.slint";
 import { Navigation } from "chrome.slint";
@@ -21,6 +22,7 @@ import { SettingsScreen } from "settings.slint";
 import { SheetScreen } from "sheet.slint";
 
 export {
+    Categories, CategoryAction, CategoryView, CategoryRow, CategoryGame,
     GameAction, MenuGame, MenuCategory, AppMode, ArchivePhase, ArtBridge, ArtChoiceMode, ArtTab, GameCard, HiddenPinBridge, LaunchBridge,
     NoticeKind, OnboardingBridge, OnboardingChoice, PinPrompt, SettingsBridge, SheetBridge,
     ShelfTile, StoreBadge, TransferPhase,
@@ -267,7 +269,8 @@ export component MainWindow inherits Window {
     property <float> panel-t: (root.mode == AppMode.options || root.mode == AppMode.add || root.mode == AppMode.visuals) ? 1.0 : 0.0;
     // 0 keeps the options page in the sheet. 1 parks the artwork page there.
     property <float> sheet-page: root.panel-is-options ? 0.0 : 1.0;
-    property <float> settings-t: root.mode == AppMode.settings ? 1.0 : 0.0;
+    property <float> settings-t: root.mode == AppMode.settings
+        || (root.mode == AppMode.category-manager && Categories.from-settings) ? 1.0 : 0.0;
     property <bool> panel-is-add: false;
     property <bool> panel-is-options: false;
     property <bool> art-from-options: false;
@@ -612,6 +615,9 @@ export component MainWindow inherits Window {
             } else if root.archive-phase == ArchivePhase.confirm && event.text == Key.Escape {
                 SettingsBridge.cancel-restore();
                 accept
+            } else if SettingsBridge.disable-count >= 0 && event.text == Key.Escape {
+                SettingsBridge.finish-disable(false);
+                accept
             } else if event.text == Key.F11 {
                 root.toggle-fullscreen();
                 accept
@@ -642,7 +648,7 @@ export component MainWindow inherits Window {
             } else if event.text == Key.Escape && SettingsBridge.proton-open {
                 SettingsBridge.close-proton-manager();
                 accept
-            } else if root.mode == AppMode.settings && !SettingsBridge.proton-open && root.archive-phase == ArchivePhase.idle && event.modifiers.control && (event.text == Key.Tab || event.text == Key.Backtab) {
+            } else if root.mode == AppMode.settings && SettingsBridge.disable-count < 0 && !SettingsBridge.proton-open && root.archive-phase == ArchivePhase.idle && event.modifiers.control && (event.text == Key.Tab || event.text == Key.Backtab) {
                 SettingsBridge.tab = mod(SettingsBridge.tab + (event.modifiers.shift || event.text == Key.Backtab ? 2 : 1), 3);
                 accept
             } else if event.text == Key.Escape && root.mode == AppMode.options && SheetBridge.delete-ask {
@@ -653,6 +659,9 @@ export component MainWindow inherits Window {
                 accept
             } else if event.text == Key.Escape && root.mode == AppMode.add && SheetBridge.add-art-open {
                 SheetBridge.add-art-open = false;
+                accept
+            } else if event.text == Key.Escape && root.mode == AppMode.category-manager {
+                Categories.act(CategoryAction.cancel, 0, "");
                 accept
             } else if event.text == Key.Escape && root.mode != AppMode.shelf {
                 root.close-panel();
@@ -803,13 +812,16 @@ export component MainWindow inherits Window {
         pad-hints: root.pad-hints;
         x: root.side-slot;
         y: 16px + root.top-drift;
-        width: max(0px, parent.width - root.side-slot - root.side-slot);
+        width: max(0px, parent.width - root.side-slot - 196px);
         height: 28px;
         visible: root.show-library-ui && !root.library-empty;
         opacity: root.ui-alpha * root.navigation-alpha;
         mode: root.mode;
         filter-index: root.filter-index;
         extra-filters: root.extra-filters;
+        pinned-indices: Categories.indices;
+        current: Categories.current;
+        open-menu => { Categories.act(CategoryAction.open, 0, ""); }
         filter-scroll <=> root.filter-scroll;
         pick-filter(idx) => { root.pick-filter(idx); }
         step-filter(dir) => { root.step-filter(dir); }
@@ -989,6 +1001,12 @@ export component MainWindow inherits Window {
         dismiss => { root.mode = AppMode.shelf; }
         act(action, category) => { root.game-action(action, category); }
     }
+
+    if root.mode == AppMode.categories: CategoryMenu {
+        anchor: filter-lane.x + filter-lane.menu-right;
+        dismiss => { root.mode = AppMode.shelf; }
+    }
+    if root.mode == AppMode.category-manager: CategoryManager {}
 
     if root.mode == AppMode.sort: SortMenu {
         selected: root.sort-index;

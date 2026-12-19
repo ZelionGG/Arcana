@@ -455,6 +455,8 @@ pub(crate) enum HiddenPinPending {
     #[default]
     None,
     EnterFilter(i32),
+    ManageHidden,
+    DisableHidden,
     SettingsClear {
         leave: bool,
     },

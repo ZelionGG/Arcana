@@ -105,6 +105,7 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &AppState) {
             app.protons.get(proton_index).cloned()
         };
         let running = app.live.contains_key(&id);
+        let hidden_enabled = app.settings.filter_visibility.hidden_enabled;
         let Some(game) = app.library.games.iter_mut().find(|game| game.id == id) else {
             return;
         };
@@ -153,7 +154,9 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &AppState) {
             .map(|part| part.trim().to_string())
             .filter(|part| !part.is_empty())
             .collect();
-        game.hidden = window.global::<SheetBridge>().get_edit_hidden();
+        if hidden_enabled {
+            game.hidden = window.global::<SheetBridge>().get_edit_hidden();
+        }
         game.path = decision.path;
         game.prefix = decision.prefix;
         let title_changed = apply_renamed_title(game, &edited_title);
