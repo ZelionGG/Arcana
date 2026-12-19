@@ -231,6 +231,22 @@ fn library_dirs(steam_roots: &[PathBuf]) -> Vec<PathBuf> {
     libraries
 }
 
+pub fn install_dir(app_id: &str, roots: &[PathBuf]) -> Option<PathBuf> {
+    if app_id.is_empty() || !app_id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    library_dirs(roots).into_iter().find_map(|library| {
+        let apps = library.join("steamapps");
+        let text = std::fs::read_to_string(apps.join(format!("appmanifest_{app_id}.acf"))).ok()?;
+        let name = acf_value(&text, "installdir")?;
+        if Path::new(&name).file_name()? != name.as_str() {
+            return None;
+        }
+        let dir = apps.join("common").join(name);
+        dir.is_dir().then_some(dir)
+    })
+}
+
 pub fn installed_games(steam_roots: &[PathBuf]) -> Vec<InstalledGame> {
     let libraries = library_dirs(steam_roots);
 
@@ -535,6 +551,21 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
+
+    #[test]
+    fn install_folder_uses_the_manifest_directory_inside_common() {
+        let root = tempfile::tempdir().unwrap();
+        let roots = [root.path().to_owned()];
+        let apps = root.path().join("steamapps");
+        let game = apps.join("common/Space Game");
+        std::fs::create_dir_all(&game).unwrap();
+        let manifest = apps.join("appmanifest_42.acf");
+        std::fs::write(&manifest, r#""installdir" "Space Game""#).unwrap();
+        assert_eq!(install_dir("42", &roots), Some(game));
+        assert_eq!(install_dir("99", &roots), None);
+        std::fs::write(&manifest, r#""installdir" "..""#).unwrap();
+        assert_eq!(install_dir("42", &roots), None);
+    }
 
     #[test]
     fn reads_installed_games_and_skips_tools() {

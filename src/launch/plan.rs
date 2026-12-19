@@ -310,14 +310,19 @@ fn umu_plan(
 }
 
 fn plan_log_path(game: &Game, defaults: &LaunchDefaults) -> Option<PathBuf> {
-    defaults.log_dir.as_ref().map(|dir| {
-        let name = if game.id.is_empty() {
-            "default"
-        } else {
-            &game.id
-        };
-        dir.join(format!("{name}.log"))
-    })
+    defaults
+        .log_dir
+        .as_deref()
+        .map(|dir| game_log_path(game, dir))
+}
+
+pub fn game_log_path(game: &Game, dir: &Path) -> PathBuf {
+    let name = if game.id.is_empty() {
+        "default"
+    } else {
+        &game.id
+    };
+    dir.join(format!("{name}.log"))
 }
 
 pub struct SpawnedProcess {
