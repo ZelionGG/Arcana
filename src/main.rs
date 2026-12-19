@@ -29,6 +29,7 @@ mod art_panel;
 mod art_session;
 mod fetch;
 mod file_launch;
+mod game_menu;
 mod gamepad;
 mod hidden_lock;
 mod install_client;

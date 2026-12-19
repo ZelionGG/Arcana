@@ -50,6 +50,8 @@ Running Arcana also adds Arcana itself to the application menu.
 - Optionally lock the Hidden view with a four-digit PIN. Turn it on or change the PIN from Settings. The Hidden chip stays visible whenever the library contains games. The PIN hides that row. Your library stays unencrypted. The first wrong try starts a five-minute window. A third wrong try during that window pauses the pad until the window ends, even if you restart Arcana. If you forget the PIN, remove `hidden_pin` from `~/.local/share/arcana/settings.json`.
 - Use the sort button beside Search, press **T**, or click the left stick. Choose date added (oldest first, with imported games in import order), title (A to Z), last played (newest first), playtime (most first), or release year (newest first). Arcana keeps the selected game and remembers the order across filters, searches and restarts. Recently played always puts the latest launch first.
 - Search the row by title with the magnifying glass, or with S. Hidden games stay out of the results. If nothing matches, choose **Clear search** to return to the previous filter. From an empty filter, choose **View all games** to return to All.
+- Right-click a game tile to act on that game while keeping your current selection and background. The menu shows the game title and platform. Play, stop, locate a missing file, change favorites or visibility, open options or artwork, create a shortcut, or remove the game. Stop and removal require confirmation.
+- In the game menu, **Categories** toggles membership in existing categories. Choose **Edit categories…** to enter a new name in Options. **Files** opens the game folder, the Windows prefix or the launch log when available. Steam and Epic games only offer the game folder.
 - Mark a game as a favorite with the heart next to Options. A hidden favorite stays out of Favorites until you show the game again.
 - Game tiles show corner badges for status and provenance: a red heart for favorites, a pulsing green dot while a game is running, a warning mark when its executable is missing, and a Steam or Epic Games logo in the bottom-right corner for games from those stores. The Steam and Epic Games logos can be hidden from Settings. The heart, the running dot, and the warning mark stay.
 - Play a game. Stop it, and confirm before it actually stops. Cancel a launch while the launch screen is up. If that process exits while the launch screen is still up, Arcana says it could not start the game. Arcana saves stdout and stderr for native and umu launches in `~/.local/share/arcana/logs`. Click the message to open that log. Steam and Epic launches have no Arcana log.
@@ -86,6 +88,8 @@ The library shows hints for the last keyboard or controller input. Use a control
 | Go back one step | Esc | East (B) |
 | Open game options or toggle artwork while adding a game | O on the game row, Enter on the Artwork header | West (X) |
 | Toggle favorite | F | North (Y) |
+| Open the selected game’s menu | Shift+F10 | — |
+| Navigate an open game menu | Arrows, Enter, Esc | D-pad, A, B |
 | Open the sort menu | T | Left stick click |
 | Switch library filter | Q / E | LB / RB |
 | Open Settings | Ctrl+, | Select |

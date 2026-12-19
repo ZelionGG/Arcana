@@ -404,6 +404,13 @@ fn publish_gap(ui: &MainWindow, state: &AppState, gap: SelectGap) {
         let shared = state.shared();
         shared.loader.set_viewport(bw, bh, pct);
         ui_st.categories = category_names(&shared.library.games);
+        if matches!(ui_st.filter, LibraryFilter::Category(_)) {
+            let index = arcana::model::filter_chip_index(&ui_st.filter, &ui_st.categories);
+            if index == 0 {
+                ui_st.filter = LibraryFilter::All;
+            }
+            ui.set_filter_index(index);
+        }
         let old_ids = ui_st.visible_ids.clone();
         let previous_id = ui_st.visible_ids.get(ui_st.selected).cloned();
         ui.set_sort_index(shared.settings.game_sort as i32);
@@ -505,6 +512,12 @@ fn publish_gap(ui: &MainWindow, state: &AppState, gap: SelectGap) {
             }
         });
     }
+    if ui.get_mode() == AppMode::GameMenu {
+        let target = ui.get_menu_game().id;
+        if !new_ids.iter().any(|id| id == target.as_str()) {
+            ui.set_mode(AppMode::Shelf);
+        }
+    }
     ui.set_row_seen(true);
     sync_selection(ui, state, false);
     warm_hidden_row_once(ui, state);
@@ -565,10 +578,14 @@ pub(crate) fn toggle_favorite(ui: &MainWindow, state: &AppState) {
     if ui.get_mode() != AppMode::Shelf || ui.get_draft_stage() {
         return;
     }
+    let Some(id) = selected_id(&state.ui()) else {
+        return;
+    };
+    favorite_by_id(ui, state, id);
+}
+
+pub(crate) fn favorite_by_id(ui: &MainWindow, state: &AppState, id: String) {
     let leave = {
-        let Some(id) = selected_id(&state.ui()) else {
-            return;
-        };
         let still_favorite = {
             let mut shared = state.shared();
             let Some(game) = shared.library.games.iter_mut().find(|game| game.id == id) else {
@@ -589,7 +606,7 @@ pub(crate) fn toggle_favorite(ui: &MainWindow, state: &AppState) {
         leave
     };
     publish(ui, state);
-    if !leave {
+    if !leave && selected_id(&state.ui()).as_ref() == Some(&id) {
         ui.invoke_play_heart();
     }
 }
@@ -640,6 +657,7 @@ pub(crate) fn refresh_card_running(ui: &MainWindow, state: &AppState, game_id: &
 }
 
 pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
+    crate::game_menu::attach(ui, state);
     let weak = ui.as_weak();
     let sort_state = state.clone();
     ui.on_choose_sort(move |index| {

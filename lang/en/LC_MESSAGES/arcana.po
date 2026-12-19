@@ -744,3 +744,33 @@ msgstr "Date added"
 
 msgid "Release year"
 msgstr "Release year"
+
+msgid "Remove from favorites"
+msgstr "Remove from favorites"
+
+msgid "Add to favorites"
+msgstr "Add to favorites"
+
+msgid "Categories"
+msgstr "Categories"
+
+msgid "Show this game"
+msgstr "Show this game"
+
+msgid "Edit artwork…"
+msgstr "Edit artwork…"
+
+msgid "Files"
+msgstr "Files"
+
+msgid "Open game folder"
+msgstr "Open game folder"
+
+msgid "Open prefix"
+msgstr "Open prefix"
+
+msgid "View log"
+msgstr "View log"
+
+msgid "Edit categories…"
+msgstr "Edit categories…"

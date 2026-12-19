@@ -276,6 +276,18 @@ pub(crate) fn send_key(ui: &MainWindow, key: Key) {
 
 fn apply_mode_pad(ui: &MainWindow, state: &AppState, action: PadAction) {
     let shelf = ui.get_mode() == AppMode::Shelf;
+    if ui.get_mode() == AppMode::GameMenu {
+        let key = match action {
+            PadAction::Back => Key::Escape,
+            PadAction::Up => Key::UpArrow,
+            PadAction::Down => Key::DownArrow,
+            PadAction::Left => Key::LeftArrow,
+            PadAction::Right => Key::RightArrow,
+            PadAction::Confirm => Key::Return,
+            _ => return,
+        };
+        return send_key(ui, key);
+    }
     let row = shelf && ui.get_window_focused();
     match action {
         PadAction::Back => send_key(ui, Key::Escape),

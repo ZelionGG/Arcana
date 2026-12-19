@@ -744,3 +744,33 @@ msgstr "Date d’ajout"
 
 msgid "Release year"
 msgstr "Année de sortie"
+
+msgid "Remove from favorites"
+msgstr "Retirer des favoris"
+
+msgid "Add to favorites"
+msgstr "Ajouter aux favoris"
+
+msgid "Categories"
+msgstr "Catégories"
+
+msgid "Show this game"
+msgstr "Afficher ce jeu"
+
+msgid "Edit artwork…"
+msgstr "Modifier les visuels…"
+
+msgid "Files"
+msgstr "Fichiers"
+
+msgid "Open game folder"
+msgstr "Ouvrir le dossier du jeu"
+
+msgid "Open prefix"
+msgstr "Ouvrir le préfixe"
+
+msgid "View log"
+msgstr "Voir le journal"
+
+msgid "Edit categories…"
+msgstr "Modifier les catégories…"

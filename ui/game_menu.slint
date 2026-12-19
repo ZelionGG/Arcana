@@ -1,0 +1,226 @@
+import { Icon, IconDisplay, IconSet } from "@lucide";
+import { ScrollView } from "std-widgets.slint";
+import { Navigation } from "chrome.slint";
+import { Palette } from "theme.slint";
+import { GameAction, MenuGame } from "types.slint";
+
+struct MenuChoice { action: GameAction, glyph: Icon, label: string, hint: string }
+
+component Surface inherits Rectangle {
+    background: Palette.ink;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Palette.hairline;
+    drop-shadow-color: #00000066;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+    TouchArea {}
+}
+
+component Entry inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <Icon> glyph;
+    in property <bool> branch;
+    in property <bool> danger;
+    in property <bool> picked;
+    in property <bool> enabled: true;
+    callback point();
+    callback choose();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    height: 36px;
+    border-radius: 8px;
+    background: !root.enabled ? Palette.clear
+        : touch.has-hover && !Navigation.show-focus ? #efe9de30
+        : root.picked ? Palette.cream-wash : Palette.clear;
+    opacity: root.enabled ? 1 : 0.45;
+    property <color> ink: root.danger ? #ff8984 : Palette.cream;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        cross-axis-alignment: center;
+        IconDisplay { icon: root.glyph; size: 16px; stroke: root.ink; stroke-width: 1.8; }
+        Text { text: root.label; font-size: 14px; color: root.ink; overflow: elide; horizontal-stretch: 1; }
+        if root.hint != "": Text {
+            width: 16px;
+            horizontal-alignment: center;
+            text: root.hint;
+            font-size: 13px;
+            color: Palette.muted;
+        }
+        if root.branch: IconDisplay { icon: IconSet.ChevronRight; size: 16px; stroke: Palette.muted; stroke-width: 1.8; }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        changed has-hover => { if self.has-hover { root.point(); } }
+        clicked => { root.choose(); }
+    }
+}
+
+component Divider inherits Rectangle {
+    height: 12px;
+    Rectangle { width: parent.width - 16px; height: 1px; background: Palette.hairline; }
+}
+
+export component GameMenu inherits FocusScope {
+    in property <MenuGame> game;
+    in property <length> anchor-x;
+    in property <length> anchor-y;
+    callback act(GameAction, string);
+    callback dismiss();
+    width: 100%;
+    height: 100%;
+    init => { root.focus(); }
+    property <int> cursor: -1;
+    property <int> child: -1;
+    property <bool> confirming;
+    property <bool> categories: root.cursor == 2;
+    property <int> count: root.categories ? root.game.categories.length + 1
+        : root.game.store ? 1 : root.game.windows ? 3 : 2;
+    property <[MenuChoice]> items: [
+        { action: GameAction.play, glyph: root.game.running ? IconSet.Square : root.game.missing ? IconSet.FolderSearch : IconSet.Play,
+          label: root.confirming ? @tr("Confirm?") : root.game.running ? @tr("Stop") + "…" : root.game.missing ? @tr("Locate game") + "…" : @tr("Play"), hint: "" },
+        { action: GameAction.favorite, glyph: IconSet.Heart, label: root.game.favorite ? @tr("Remove from favorites") : @tr("Add to favorites"), hint: "F" },
+        { action: GameAction.category, glyph: IconSet.Tags, label: @tr("Categories"), hint: "" },
+        { action: GameAction.hide, glyph: root.game.hidden ? IconSet.Eye : IconSet.EyeOff,
+          label: root.game.hidden ? @tr("Show this game") : @tr("Hide this game"), hint: "" },
+        { action: GameAction.options, glyph: IconSet.Settings2, label: @tr("Options") + "…", hint: "O" },
+        { action: GameAction.visuals, glyph: IconSet.Image, label: @tr("Edit artwork…"), hint: "V" },
+        { action: GameAction.shortcut, glyph: IconSet.ArrowUpRight, label: @tr("Create a shortcut"), hint: "" },
+        { action: GameAction.folder, glyph: IconSet.Folder, label: @tr("Files"), hint: "" },
+        { action: GameAction.remove, glyph: IconSet.Trash2, label: @tr("Remove") + "…", hint: "" },
+    ];
+
+    pure function child-enabled(i: int) -> bool {
+        root.categories || (i == 0 ? !root.game.missing : i == 1 && root.game.windows ? root.game.has-prefix : root.game.has-log)
+    }
+    function point(i: int) {
+        if i != root.cursor {
+            root.child = -1;
+            root.confirming = false;
+            root.cursor = i;
+        }
+    }
+    function choose(i: int) {
+        root.point(i);
+        if i == 2 || i == 7 {
+            root.child = 0;
+        } else if i == 0 && root.game.running {
+            if root.confirming { root.act(GameAction.stop, ""); }
+            else { root.confirming = true; }
+        } else if i >= 0 && !(i == 8 && root.game.running) {
+            root.act(root.items[i].action, "");
+        }
+    }
+    function choose-child(i: int) {
+        if !root.child-enabled(i) { return; }
+        if root.categories {
+            if i == root.game.categories.length { root.act(GameAction.options, ""); }
+            else { root.act(GameAction.category, root.game.categories[i].name); }
+        } else if i == 0 { root.act(GameAction.folder, ""); }
+        else if i == 1 && root.game.windows { root.act(GameAction.prefix, ""); }
+        else { root.act(GameAction.log, ""); }
+    }
+    key-pressed(e) => {
+        if e.text == Key.Escape || e.text == Key.LeftArrow {
+            if root.child >= 0 { root.child = -1; }
+            else if root.confirming { root.confirming = false; }
+            else { root.dismiss(); }
+        } else if e.text == Key.DownArrow || e.text == Key.UpArrow || e.text == Key.Tab || e.text == Key.Backtab {
+            let d = e.text == Key.DownArrow || e.text == Key.Tab ? 1 : -1;
+            if root.child >= 0 {
+                root.child = mod(root.child + root.count + d, root.count);
+            } else {
+                let n = root.items.length - (root.game.running ? 1 : 0);
+                root.point(root.cursor < 0 ? (d > 0 ? 0 : n - 1) : mod(root.cursor + d + n, n));
+            }
+        } else if e.text == Key.RightArrow && (root.cursor == 2 || root.cursor == 7) {
+            root.child = 0;
+        } else if e.text == Key.Return || e.text == Key.Space {
+            if e.repeat { return accept; }
+            if root.child >= 0 { root.choose-child(root.child); }
+            else { root.choose(max(0, root.cursor)); }
+        } else if e.text == "f" || e.text == "F" { root.choose(1); }
+        else if e.text == "o" || e.text == "O" { root.choose(4); }
+        else if e.text == "v" || e.text == "V" { root.choose(5); }
+        accept
+    }
+    TouchArea {
+        clicked => { root.dismiss(); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down { root.dismiss(); }
+        }
+    }
+    panel := Surface {
+        x: clamp(root.anchor-x, 8px, root.width - self.width - 8px);
+        y: clamp(root.anchor-y, 8px, root.height - self.height - 8px);
+        width: 292px;
+        height: layout.preferred-height;
+        layout := VerticalLayout {
+            padding: 6px;
+            spacing: 0px;
+            HorizontalLayout {
+                height: 36px;
+                cross-axis-alignment: center;
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 12px;
+                Text { text: root.game.title; font-size: 15px; font-weight: 600; color: Palette.cream; overflow: elide; horizontal-stretch: 1; }
+                Text { text: root.game.platform; font-size: 13px; color: Palette.muted; }
+            }
+            Divider {}
+            for item[i] in root.items: Rectangle {
+                property <bool> divider: item.action == GameAction.hide || item.action == GameAction.folder;
+                height: self.divider ? 48px : 36px;
+                Entry {
+                    y: 0px;
+                    width: parent.width;
+                    glyph: item.glyph;
+                    label: item.label;
+                    hint: item.hint;
+                    branch: item.action == GameAction.category || item.action == GameAction.folder;
+                    danger: item.action == GameAction.remove || (item.action == GameAction.play && root.game.running);
+                    enabled: item.action != GameAction.remove || !root.game.running;
+                    picked: root.cursor == i && (Navigation.show-focus || root.child >= 0 || root.confirming);
+                    point => { root.point(i); }
+                    choose => { root.choose(i); }
+                }
+                if self.divider: Divider { y: 36px; width: parent.width; }
+            }
+        }
+    }
+    if root.child >= 0: Surface {
+        width: 248px;
+        height: min(root.height - 16px, root.count * 36px + 12px);
+        x: panel.x + panel.width + self.width + 12px < root.width ? panel.x + panel.width + 4px : panel.x - self.width - 4px;
+        y: min(root.height - self.height - 8px, panel.y + (root.categories ? 120px : 312px));
+        ScrollView {
+            x: 6px; y: 6px;
+            width: parent.width - 12px;
+            height: parent.height - 12px;
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+            content-height: root.count * 36px;
+            content-width: self.visible-width;
+            content-y: -max(0px, (root.child + 1) * 36px - self.visible-height);
+            VerticalLayout {
+                spacing: 0px;
+                for i in root.count: Entry {
+                    property <bool> edit: i == root.game.categories.length;
+                    property <bool> prefix: i == 1 && root.game.windows;
+                    glyph: root.categories ? (self.edit ? IconSet.Settings2 : root.game.categories[i].checked ? IconSet.Check : IconSet.Square)
+                        : i == 0 ? IconSet.FolderOpen : self.prefix ? IconSet.Folder : IconSet.FileText;
+                    label: root.categories ? (self.edit ? @tr("Edit categories…") : root.game.categories[i].name)
+                        : i == 0 ? @tr("Open game folder") : self.prefix ? @tr("Open prefix") : @tr("View log");
+                    enabled: root.child-enabled(i);
+                    picked: root.child == i && Navigation.show-focus;
+                    point => { root.child = i; }
+                    choose => { root.choose-child(i); }
+                }
+            }
+        }
+    }
+}

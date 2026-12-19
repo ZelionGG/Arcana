@@ -9,14 +9,32 @@ use crate::app_state::*;
 use crate::shelf::publish;
 use crate::{AppMode, MainWindow, NoticeKind, SheetBridge};
 
+// Options keep their original target even if the row is reordered while editing.
+pub(crate) fn action_id(ui: &MainWindow, state: &AppState) -> Option<String> {
+    match ui.get_mode() {
+        AppMode::GameMenu => Some(ui.get_menu_game().id.to_string()),
+        AppMode::Options => Some(ui.global::<SheetBridge>().get_edit_id().to_string()),
+        _ => selected_id(&state.ui()),
+    }
+}
+
 fn open_options(ui: &MainWindow, state: &AppState) {
-    let Some(id) = selected_id(&state.ui()) else {
+    let Some(id) = action_id(ui, state) else {
         return;
     };
+    open_game_options(ui, state, id);
+}
+
+pub(crate) fn open_game_options(ui: &MainWindow, state: &AppState, id: String) {
     let app = state.shared();
     let Some(game) = app.library.games.iter().find(|game| game.id == id) else {
         return;
     };
+    let sheet = ui.global::<SheetBridge>();
+    sheet.set_edit_id(game.id.clone().into());
+    sheet.set_original_title(game.title.clone().into());
+    sheet.set_edit_store(matches!(game.kind, GameKind::Steam | GameKind::Epic));
+    sheet.set_edit_native(game.kind == GameKind::Native);
     let custom = !game.proton.trim().is_empty();
     let shown = if custom {
         game.proton.as_str()
@@ -65,14 +83,14 @@ fn save_options(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let Some(id) = selected_id(&state.ui()) else {
+    let Some(id) = action_id(&window, state) else {
         return;
     };
     let proton_index = window
         .global::<SheetBridge>()
         .get_edit_proton_index()
         .max(0) as usize;
-    let steam = window.get_current_steam();
+    let steam = window.global::<SheetBridge>().get_edit_store();
     let edited_path = window.global::<SheetBridge>().get_edit_path().to_string();
     let edited_prefix = window.global::<SheetBridge>().get_edit_prefix().to_string();
     let edited_title = window.global::<SheetBridge>().get_edit_title().to_string();
@@ -274,7 +292,7 @@ fn request_remove(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let Some(id) = selected_id(&state.ui()) else {
+    let Some(id) = action_id(&window, state) else {
         return;
     };
     let app = state.shared();
@@ -307,7 +325,7 @@ fn confirm_remove(ui: &slint::Weak<MainWindow>, state: &AppState, drop_prefix: b
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let Some(id) = selected_id(&state.ui()) else {
+    let Some(id) = action_id(&window, state) else {
         return;
     };
     let prefix = {
@@ -353,7 +371,7 @@ fn create_shortcut(ui: &slint::Weak<MainWindow>, state: &AppState) {
     let Some(window) = ui.upgrade() else {
         return;
     };
-    let Some(id) = selected_id(&state.ui()) else {
+    let Some(id) = action_id(&window, state) else {
         return;
     };
     let game = {
@@ -377,10 +395,8 @@ fn create_shortcut(ui: &slint::Weak<MainWindow>, state: &AppState) {
 }
 
 fn run_tool(ui: &slint::Weak<MainWindow>, state: &AppState, tool: PrefixTool) {
-    if ui.upgrade().is_none() {
-        return;
-    }
-    let Some(id) = selected_id(&state.ui()) else {
+    let Some(window) = ui.upgrade() else { return };
+    let Some(id) = action_id(&window, state) else {
         return;
     };
     let game = {
@@ -443,7 +459,7 @@ fn pick_game_exe(ui: &MainWindow, lang: &str) {
     let current = ui.global::<SheetBridge>().get_edit_path().to_string();
     let all_files = arcana::i18n::label(lang, "All files", "Tous les fichiers");
     let mut dialog = rfd::FileDialog::new();
-    if !ui.get_current_native() {
+    if !ui.global::<SheetBridge>().get_edit_native() {
         dialog = dialog.add_filter("Windows", &["exe"]);
     }
     dialog = dialog.add_filter(all_files, &["*"]);

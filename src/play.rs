@@ -32,6 +32,11 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &AppState) {
         return;
     };
 
+    play_game(&window, state, id, false);
+}
+
+pub(crate) fn play_game(window: &MainWindow, state: &AppState, id: String, confirmed_stop: bool) {
+    let ui = window.as_weak();
     // If this game is already running, handle 2-step Stop ("Arrêter" -> "Confirmer ?")
     let stop_action = {
         let shared = state.shared();
@@ -55,7 +60,7 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &AppState) {
                 .as_ref()
                 .map(|(cid, at)| cid == &id && at.elapsed() < STOP_CONFIRM_WINDOW)
                 .unwrap_or(false);
-            if already_armed {
+            if confirmed_stop || already_armed {
                 ui_st.confirm_stop_for = None;
                 Some(Some(targets))
             } else {
@@ -116,6 +121,9 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &AppState) {
         }
         return;
     }
+    if confirmed_stop {
+        return;
+    }
     window.set_confirm_stop(false);
 
     let game = {
@@ -126,9 +134,11 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &AppState) {
         game
     };
     // A file can disappear or return between rendering and activation.
-    if game.is_locked() || window.get_current_locked() {
-        publish(&window, state);
-        window.invoke_request_options();
+    if game.is_locked()
+        || (selected_id(&state.ui()).as_ref() == Some(&id) && window.get_current_locked())
+    {
+        publish(window, state);
+        crate::panels::open_game_options(window, state, id);
         return;
     }
     let (prep, refresh) = {
@@ -147,11 +157,11 @@ fn play_selected(ui: &slint::Weak<MainWindow>, state: &AppState) {
             let plan = match plan_game_with(&game, None, &tools, &defaults) {
                 Ok(plan) => plan,
                 Err(_) => {
-                    set_notice(&window, NoticeKind::Start, None);
+                    set_notice(window, NoticeKind::Start, None);
                     return;
                 }
             };
-            begin_launch(ui, state, &window, id, &game, plan);
+            begin_launch(&ui, state, window, id, &game, plan);
         }
         GamePrepare::LinuxRuntime | GamePrepare::Proton(_) => {
             let ui_done = ui.clone();

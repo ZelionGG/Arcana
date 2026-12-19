@@ -39,6 +39,18 @@ export enum AppMode {
     launching,
     about,
     sort,
+    game-menu,
+}
+
+export enum GameAction { play, stop, favorite, hide, category, options, visuals, shortcut, folder, prefix, log, remove }
+
+export struct MenuCategory { name: string, checked: bool }
+
+export struct MenuGame {
+    id: string, title: string, platform: string,
+    favorite: bool, hidden: bool, running: bool, missing: bool,
+    store: bool, windows: bool, has-prefix: bool, has-log: bool,
+    categories: [MenuCategory],
 }
 
 export enum NoticeKind {

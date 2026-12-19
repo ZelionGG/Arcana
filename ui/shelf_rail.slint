@@ -333,6 +333,8 @@ export component SlideTile inherits Rectangle {
     in property <bool> slide-armed: false;
     in property <bool> cull-armed: false;
     in property <string> probe-id: "";
+    in property <string> menu-id;
+    callback context(string, length, length);
     callback chosen(int);
     callback hover-on(int, string);
     callback hover-off(int);
@@ -431,12 +433,17 @@ export component SlideTile inherits Rectangle {
             border-radius: parent.border-radius;
             background: Palette.clear;
             border-width: root.hovered ? 2px : 1px;
-            border-color: root.hovered ? #efe9dee6 : #efe9de14;
+            border-color: root.hovered || root.menu-id == root.card.id ? #efe9dee6 : #efe9de14;
             animate border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
         }
     }
     card-touch := TouchArea {
         enabled: root.mode == AppMode.shelf && !root.leaving && parent.in-rail && !root.card.loading;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.context(root.card.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
         clicked => { root.chosen(root.logical); }
         scroll-event(event) => { return root.scrolled(event); }
         changed has-hover => {

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use arcana::model::{format_last_played, format_session, format_total, shot_row, Game, GameKind};
+use arcana::model::{format_last_played, format_session, format_total, shot_row, Game};
 use arcana::paths;
 use arcana::wallpaper::{
     extract_icon_accent, load_cover_thumb_rgba_scaled, load_hero_rgb_for_viewport, IconAccent,
@@ -280,8 +280,6 @@ fn sync_tick(ui: &MainWindow, state: &AppState) {
 
 struct HeroMeta {
     locked: bool,
-    steam: bool,
-    native: bool,
     running: bool,
     favorite: bool,
     confirming: bool,
@@ -292,8 +290,6 @@ struct HeroMeta {
 fn hero_meta(game: &Game, live_elapsed: Option<u64>, confirming: bool) -> HeroMeta {
     HeroMeta {
         locked: game.is_locked(),
-        steam: game.kind == GameKind::Steam || game.kind == GameKind::Epic,
-        native: game.kind == GameKind::Native,
         running: live_elapsed.is_some(),
         favorite: game.favorite,
         confirming: live_elapsed.is_some() && confirming,
@@ -308,8 +304,6 @@ pub(crate) fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game
         let Some(id) = selected_id(&ui_st) else {
             ui.set_current_title(SharedString::new());
             ui.set_current_locked(false);
-            ui.set_current_steam(false);
-            ui.set_current_native(false);
             ui.set_current_running(false);
             ui.set_current_favorite(false);
             ui.set_confirm_stop(false);
@@ -351,8 +345,6 @@ pub(crate) fn sync_detail_meta(ui: &MainWindow, state: &AppState) -> Option<Game
     let (_, _, accent) = cached_cover_with_accent(&game.cover, scale);
     ui.set_current_title(game.title.clone().into());
     ui.set_current_locked(meta.locked);
-    ui.set_current_steam(meta.steam);
-    ui.set_current_native(meta.native);
     ui.set_current_running(meta.running);
     ui.set_current_favorite(meta.favorite);
     ui.set_confirm_stop(meta.confirming);
@@ -846,8 +838,6 @@ mod tests {
         let idle = hero_meta(&native, None, true);
         assert!(!idle.running);
         assert!(!idle.confirming);
-        assert!(idle.native);
-        assert!(!idle.steam);
         assert!(idle.favorite);
         assert_eq!(idle.session_seconds, 4);
         assert_eq!(idle.total, 100);
@@ -859,8 +849,6 @@ mod tests {
 
         let steam = game(GameKind::Steam);
         let steam_meta = hero_meta(&steam, Some(3), false);
-        assert!(steam_meta.steam);
-        assert!(!steam_meta.native);
         assert!(!steam_meta.confirming);
         assert_eq!(steam_meta.total, 103);
     }

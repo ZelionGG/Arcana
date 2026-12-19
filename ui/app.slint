@@ -1,13 +1,14 @@
 import { IconDisplay, IconSet } from "@lucide";
 import { LineEdit } from "fields.slint";
 import {
-    AppMode, ArchivePhase, ArtChoiceMode, ArtTab, GameCard, NoticeKind, PinPrompt, ShelfTile, StoreBadge,
+    GameAction, MenuGame, MenuCategory, AppMode, ArchivePhase, ArtChoiceMode, ArtTab, GameCard, NoticeKind, PinPrompt, ShelfTile, StoreBadge,
     TransferPhase,
 } from "types.slint";
 import {
     ArtBridge, HiddenPinBridge, LaunchBridge, OnboardingBridge, SettingsBridge, SheetBridge,
 } from "bridges.slint";
 import { FilterBar, TopBarChrome, SortMenu } from "filter_bar.slint";
+import { GameMenu } from "game_menu.slint";
 import { AboutDialog } from "about.slint";
 import { Navigation } from "chrome.slint";
 import { ShelfLayer } from "shelf_layer.slint";
@@ -20,7 +21,7 @@ import { SettingsScreen } from "settings.slint";
 import { SheetScreen } from "sheet.slint";
 
 export {
-    AppMode, ArchivePhase, ArtBridge, ArtChoiceMode, ArtTab, GameCard, HiddenPinBridge, LaunchBridge,
+    GameAction, MenuGame, MenuCategory, AppMode, ArchivePhase, ArtBridge, ArtChoiceMode, ArtTab, GameCard, HiddenPinBridge, LaunchBridge,
     NoticeKind, OnboardingBridge, OnboardingChoice, PinPrompt, SettingsBridge, SheetBridge,
     ShelfTile, StoreBadge, TransferPhase,
 }
@@ -54,8 +55,6 @@ export component MainWindow inherits Window {
 
     in-out property <string> current-title: "";
     in-out property <bool> current-locked: false;
-    in-out property <bool> current-steam: false;
-    in-out property <bool> current-native: false;
     in-out property <bool> current-running: false;
     in-out property <bool> current-favorite: false;
     in-out property <bool> library-empty: true;
@@ -115,6 +114,18 @@ export component MainWindow inherits Window {
     in property <bool> update-checked;
     callback check-update();
     callback open-update();
+    in property <MenuGame> menu-game;
+    property <length> menu-x;
+    property <length> menu-y;
+    callback request-game-menu(string);
+    callback game-action(GameAction, string);
+    function show-menu(id: string, px: length, py: length) {
+        if root.mode == AppMode.shelf && id != "" {
+            root.menu-x = px;
+            root.menu-y = py;
+            root.request-game-menu(id);
+        }
+    }
     in property <int> sort-index;
     callback choose-sort(int);
     callback open-sort();
@@ -604,6 +615,11 @@ export component MainWindow inherits Window {
                 }
             } else if HiddenPinBridge.open {
                 HiddenPinBridge.handle-key(event.text)
+            } else if root.mode == AppMode.game-menu {
+                reject
+            } else if root.mode == AppMode.shelf && !root.search-focused && event.modifiers.shift && event.text == Key.F10 && root.cards.length > 0 {
+                root.show-menu(root.cards[root.selected].id, root.focus-x + root.sel-outer, root.tile-top + root.sel-outer);
+                accept
             } else if root.archive-phase == ArchivePhase.idle && (root.mode != AppMode.shelf || !root.window-focused)
                     && !event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt
                     && (event.text == Key.LeftArrow || event.text == Key.UpArrow || event.text == Key.RightArrow || event.text == Key.DownArrow) {
@@ -767,6 +783,8 @@ export component MainWindow inherits Window {
         ink: root.ink;
         secondary: root.secondary;
         request-add => { root.request-add(); }
+        menu-id: root.mode == AppMode.game-menu ? root.menu-game.id : "";
+        context(id, px, py) => { root.show-menu(id, px, py); }
         select(i) => { keys.focus(); root.select(i); }
         step-rail(d) => { root.step-rail(d); }
         row-scrolled(e) => { return root.handle-row-scroll(e); }
@@ -928,9 +946,9 @@ export component MainWindow inherits Window {
 
     SheetScreen {
         art-from-options <=> root.art-from-options;
-        current-native: root.current-native;
-        current-steam: root.current-steam;
-        current-title: root.current-title;
+        current-native: SheetBridge.edit-native;
+        current-steam: SheetBridge.edit-store;
+        current-title: SheetBridge.original-title;
         ink: root.ink;
         mode: root.mode;
         muted: root.muted;
@@ -951,6 +969,14 @@ export component MainWindow inherits Window {
         secondary: root.secondary;
         settings-t: root.settings-t;
         close-panel => { root.close-panel(); }
+    }
+
+    if root.mode == AppMode.game-menu: GameMenu {
+        game: root.menu-game;
+        anchor-x: root.menu-x;
+        anchor-y: root.menu-y;
+        dismiss => { root.mode = AppMode.shelf; }
+        act(action, category) => { root.game-action(action, category); }
     }
 
     if root.mode == AppMode.sort: SortMenu {

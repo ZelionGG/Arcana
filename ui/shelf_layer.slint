@@ -70,6 +70,8 @@ export component ShelfLayer inherits Rectangle {
     public function focus-add() {
         add-keys.focus();
     }
+    in property <string> menu-id;
+    callback context(string, length, length);
     callback select(int);
     callback step-rail(int);
     callback row-scrolled(PointerScrollEvent) -> EventResult;
@@ -242,6 +244,11 @@ export component ShelfLayer inherits Rectangle {
             }
         }
         TouchArea {
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                    root.context(active-card.item.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
             clicked => {
                 if game-keys.enabled { game-keys.focus(); }
                 root.scroll-target = 0px;
@@ -322,12 +329,17 @@ export component ShelfLayer inherits Rectangle {
                         border-radius: parent.border-radius;
                         background: #00000000;
                         border-width: card-slot.hovered ? 2px : 1px;
-                        border-color: card-slot.hovered ? #efe9dee6 : #efe9de14;
+                        border-color: card-slot.hovered || root.menu-id == card.id ? #efe9dee6 : #efe9de14;
                         animate border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
                     }
                 }
                 card-touch := TouchArea {
                     enabled: root.mode == AppMode.shelf && card-slot.in-rail;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                            root.context(card.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                        }
+                    }
                     clicked => {
                         root.select(index);
                     }
@@ -368,6 +380,8 @@ export component ShelfLayer inherits Rectangle {
                 slide-armed: root.slide-armed;
                 cull-armed: root.cull-armed;
                 probe-id: root.probe-id;
+                menu-id: root.menu-id;
+                context(id, px, py) => { root.context(id, px, py); }
                 chosen(idx) => { root.select(idx); }
                 hover-on(idx, title) => {
                     root.hovered-index = idx;

@@ -90,7 +90,7 @@ pub(crate) fn close_active_panel(ui: &MainWindow, state: &AppState) {
 
 fn open_visuals_panel(ui: &MainWindow, state: &AppState) {
     purge_visuals_ram(ui, state);
-    let Some(id) = selected_id(&state.ui()) else {
+    let Some(id) = crate::panels::action_id(ui, state) else {
         return;
     };
     let (has_key, game) = {
