@@ -1,3 +1,4 @@
+import { Keyboard } from "keyboard.slint";
 import { IconDisplay, IconSet } from "@lucide";
 import { LineEdit } from "fields.slint";
 import {
@@ -60,6 +61,16 @@ export component MainWindow inherits Window {
     in-out property <bool> current-running: false;
     in-out property <bool> current-favorite: false;
     in-out property <bool> library-empty: true;
+    in-out property <bool> keyboard-open;
+    in-out property <bool> keyboard-qwerty;
+    in-out property <bool> keyboard-upper;
+    in-out property <int> keyboard-page;
+    in-out property <int> keyboard-selected;
+    pure callback keyboard-letters(bool, bool, int) -> [string];
+    pure callback keyboard-preview() -> string;
+    callback keyboard-start() -> bool;
+    callback keyboard-press(int);
+
     in-out property <bool> search-open: false;
     in-out property <string> search-text: "";
     in-out property <bool> search-active: false;
@@ -606,6 +617,16 @@ export component MainWindow inherits Window {
         }
 
         capture-key-pressed(event) => {
+            if root.keyboard-open {
+                if event.text == Key.Escape || event.text == Key.Return {
+                    if !event.repeat { root.keyboard-press(event.text == Key.Escape ? 33 : 34); }
+                    return accept;
+                }
+                if event.text == Key.Tab || event.text == Key.Backtab || event.text == Key.F11 {
+                    return accept;
+                }
+                return reject;
+            }
             if !event.repeat { root.show-focus = true; }
             if !root.synthetic-key && !event.repeat {
                 root.pad-hints = false;
@@ -1042,6 +1063,17 @@ export component MainWindow inherits Window {
         notice-log <=> root.notice-log;
         open-log(path) => { root.open-notice-log(path); }
     }
+    }
+
+    if root.keyboard-open: Keyboard {
+        letters: root.keyboard-letters(root.keyboard-qwerty, root.keyboard-upper, root.keyboard-page);
+        preview: root.keyboard-preview();
+        count: root.search-focused ? root.cards.length : -1;
+        qwerty: root.keyboard-qwerty;
+        upper: root.keyboard-upper;
+        page: root.keyboard-page;
+        selected: root.keyboard-selected;
+        press(i) => { root.keyboard-press(i); }
     }
 
     init => { keys.focus(); }

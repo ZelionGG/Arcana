@@ -35,6 +35,7 @@ mod game_menu;
 mod gamepad;
 mod hidden_lock;
 mod install_client;
+mod keyboard;
 mod navigation;
 mod onboarding;
 mod panels;

@@ -703,6 +703,7 @@ pub(crate) fn refresh_card_running(ui: &MainWindow, state: &AppState, game_id: &
 
 pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     categories::attach(ui, state);
+    crate::keyboard::attach(ui, state);
     crate::game_menu::attach(ui, state);
     let weak = ui.as_weak();
     let sort_state = state.clone();

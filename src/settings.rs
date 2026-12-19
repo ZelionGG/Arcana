@@ -208,6 +208,7 @@ fn draft_settings(window: &MainWindow, state: &AppState) -> AppSettings {
         verbose_logs: window.global::<SettingsBridge>().get_set_verbose(),
         language: draft_language(window).to_string(),
         gamepad_navigation: window.global::<SettingsBridge>().get_set_gamepad(),
+        keyboard_qwerty: app.settings.keyboard_qwerty,
         show_store_badges: window.global::<SettingsBridge>().get_set_store_badges(),
         auto_close_on_launch: window.global::<SettingsBridge>().get_set_close_launch(),
         quit_steam_on_close: window.global::<SettingsBridge>().get_set_quit_steam(),

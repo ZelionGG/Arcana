@@ -846,3 +846,12 @@ msgstr "Enabling Hidden again will hide the same games. Your PIN settings will b
 
 msgid "Show Uncategorized"
 msgstr "Show Uncategorized"
+
+msgid "Space"
+msgstr "Space"
+
+msgid "On-screen keyboard"
+msgstr "On-screen keyboard"
+
+msgid "Type"
+msgstr "Type"

@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use slint::platform::{Key, WindowEvent};
-use slint::{ComponentHandle, Model};
+use slint::{ComponentHandle, SharedString};
 
 use crate::app_state::{set_notice, with_app_state, AppState, SharedState};
 use crate::play::toggle_fullscreen;
@@ -86,6 +86,8 @@ pub(crate) enum PadAction {
     Sort,
     FilterPrev,
     FilterNext,
+    CursorLeft,
+    CursorRight,
 }
 
 pub(crate) fn pad_active() -> bool {
@@ -132,6 +134,8 @@ pub(crate) fn spawn_gamepad(ui: &MainWindow, shared: Arc<Mutex<SharedState>>) {
                         gilrs::Button::Select => Some(PadAction::Settings),
                         gilrs::Button::LeftThumb => Some(PadAction::Sort),
                         gilrs::Button::Start => Some(PadAction::Fullscreen),
+                        gilrs::Button::LeftTrigger2 => Some(PadAction::CursorLeft),
+                        gilrs::Button::RightTrigger2 => Some(PadAction::CursorRight),
                         gilrs::Button::LeftTrigger => Some(PadAction::FilterPrev),
                         gilrs::Button::RightTrigger => Some(PadAction::FilterNext),
                         _ => None,
@@ -265,12 +269,16 @@ fn apply_pin_pad(pin: &HiddenPinBridge<'_>, action: PadAction) {
 }
 
 pub(crate) fn send_key(ui: &MainWindow, key: Key) {
+    send_text(ui, key.into());
+}
+
+pub(crate) fn send_text(ui: &MainWindow, text: SharedString) {
     // Navigation reuses Slint key events. These are not physical keyboard input.
     ui.set_synthetic_key(true);
     ui.window()
-        .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
     ui.window()
-        .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        .dispatch_event(WindowEvent::KeyReleased { text });
     ui.set_synthetic_key(false);
 }
 
@@ -293,7 +301,7 @@ fn apply_mode_pad(ui: &MainWindow, state: &AppState, action: PadAction) {
         PadAction::Back => send_key(ui, Key::Escape),
         PadAction::Left if row => ui.invoke_step_game(-1, true),
         PadAction::Right if row => ui.invoke_step_game(1, true),
-        PadAction::ReleaseRow => {}
+        PadAction::ReleaseRow | PadAction::CursorLeft | PadAction::CursorRight => {}
         PadAction::Up if row => send_key(ui, Key::Backtab),
         PadAction::Down if row => send_key(ui, Key::Tab),
         PadAction::Left => crate::navigation::step(ui, -1, 0),
@@ -302,7 +310,12 @@ fn apply_mode_pad(ui: &MainWindow, state: &AppState, action: PadAction) {
         PadAction::Down => crate::navigation::step(ui, 0, 1),
         PadAction::Confirm if ui.get_search_focused() => {}
         PadAction::Confirm if row => ui.invoke_activate_shelf(),
-        PadAction::Confirm => send_key(ui, Key::Return),
+        PadAction::Confirm => {
+            send_key(ui, Key::Return);
+            if shelf && ui.get_search_focused() {
+                ui.invoke_keyboard_start();
+            }
+        }
         _ if !shelf || ui.get_search_focused() => {}
         PadAction::Fullscreen => toggle_fullscreen(ui, state),
         PadAction::Sort => ui.invoke_open_sort(),
@@ -324,6 +337,9 @@ pub(crate) fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: 
     }
     ui.set_show_focus(true);
     ui.set_pad_hints(true);
+    if ui.get_keyboard_open() {
+        return crate::keyboard::handle(&ui, state, action);
+    }
     let ob = ui.global::<OnboardingBridge>();
     let settings = ui.global::<SettingsBridge>();
     if settings.get_disable_count() >= 0 {
@@ -354,6 +370,9 @@ pub(crate) fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: 
     }
     if ob.get_open() {
         if ob.get_search_focused() {
+            if matches!(action, PadAction::Confirm) && ui.invoke_keyboard_start() {
+                return;
+            }
             ui.set_onboarding_restore_keys(true);
             return;
         }
@@ -396,13 +415,7 @@ pub(crate) fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: 
         }
         return;
     }
-    if ui.get_mode() == AppMode::Shelf
-        && ui.get_search_focused()
-        && ui.get_search_active()
-        && ui.get_cards().row_count() == 0
-        && matches!(action, PadAction::Confirm)
-    {
-        ui.invoke_close_search();
+    if matches!(action, PadAction::Confirm) && ui.invoke_keyboard_start() {
         return;
     }
     apply_mode_pad(&ui, state, action);

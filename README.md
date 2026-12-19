@@ -107,6 +107,10 @@ A two-tone outline marks the game or button focused by the keyboard or controlle
 
 Tab and Shift+Tab still move through controls in order. Left and Right move the text cursor. Up and Down also move the cursor in multiline fields. Use a keyboard to type. System file and folder pickers follow your desktop’s controls and may require a keyboard or mouse.
 
+Focus a text field and press **A** to open the on-screen keyboard. Use the D-pad to move and **A** to type. **X** deletes, **Y** inserts a space, **LT / RT** move the cursor and clicking the left stick selects all. **RB** toggles uppercase or the second symbol page. **LB** switches between AZERTY (the default) and QWERTY. Arcana remembers your layout.
+
+**Start** keeps the text without submitting the form or launching a game. **B** cancels the edit and restores the previous search and game selection. You can also click keys or type on a physical keyboard. The PIN pad and system file pickers keep their own controls.
+
 Arcana ignores controller input while its window is in the background or a game is on screen.
 
 ## Build it yourself

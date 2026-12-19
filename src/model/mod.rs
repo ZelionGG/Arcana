@@ -196,6 +196,8 @@ pub struct AppSettings {
     pub language: String,
     #[serde(default = "default_true")]
     pub gamepad_navigation: bool,
+    #[serde(default)]
+    pub keyboard_qwerty: bool,
     #[serde(default = "default_true")]
     pub show_store_badges: bool,
     #[serde(default)]
@@ -371,6 +373,7 @@ impl Default for AppSettings {
             verbose_logs: false,
             language: String::new(),
             gamepad_navigation: true,
+            keyboard_qwerty: false,
             show_store_badges: true,
             auto_close_on_launch: false,
             quit_steam_on_close: true,

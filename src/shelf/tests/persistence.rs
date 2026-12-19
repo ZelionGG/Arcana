@@ -420,9 +420,13 @@ fn empty_shelf_confirm_respects_search_filters_and_hidden_games() {
     advance_ms(16);
     assert!(ui.get_search_open());
     assert!(!ui.get_window_focused());
-    ui.invoke_search_edited("missing".into());
+    crate::gamepad::send_text(&ui, "missing".into());
     assert!(card_ids(&ui).is_empty());
     confirm();
+    assert!(ui.get_keyboard_open());
+    apply_pad(&ui.as_weak(), &state, PadAction::Back);
+    assert_eq!(ui.get_search_text(), "missing");
+    apply_pad(&ui.as_weak(), &state, PadAction::Back);
     assert!(!ui.get_search_active());
     assert!(!ui.get_search_open());
     advance_ms(16);

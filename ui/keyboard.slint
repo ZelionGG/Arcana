@@ -1,0 +1,118 @@
+import { Palette } from "theme.slint";
+import { Keycap } from "chrome.slint";
+
+component PadHint inherits HorizontalLayout {
+    in property <string> button;
+    in property <string> action;
+    in property <bool> round;
+    spacing: 7px;
+    Keycap { label: root.button; round: root.round; }
+    Text {
+        text: root.action;
+        color: Palette.cream;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+}
+
+export component Keyboard inherits Rectangle {
+    in property <[string]> letters;
+    in property <string> preview;
+    in property <int> count;
+    in property <bool> qwerty;
+    in property <int> page;
+    in property <bool> upper;
+    in property <int> selected;
+    callback press(int);
+
+    private property <float> entrance: 0;
+    init => { root.entrance = 1; }
+    animate entrance { duration: 200ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    opacity: root.entrance;
+    background: #0007;
+    TouchArea { scroll-event(e) => { accept } }
+    Rectangle {
+        background: #101013fa;
+        height: min(424px, parent.height * 0.62);
+        y: parent.height - self.height + (1 - root.entrance) * 24px;
+        Rectangle {
+            width: min(870px, parent.width - 48px);
+            x: (parent.width - self.width) / 2;
+            height: parent.height;
+            Text {
+                y: 0px;
+                width: 100%;
+                height: 12%;
+                vertical-alignment: center;
+                color: Palette.cream;
+                text: root.count >= 0 ? @tr("Search") + "  ·  " + root.count : @tr("On-screen keyboard");
+            }
+            HorizontalLayout {
+                y: (parent.height * 0.12 - self.height) / 2;
+                height: 20px;
+                alignment: end;
+                spacing: 20px;
+                PadHint { button: "LB"; action: (root.qwerty ? "QWERTY" : "AZERTY") + "  ⇄"; }
+                PadHint { button: "RB"; action: "⇧"; }
+            }
+            Rectangle {
+                y: parent.height * 0.12;
+                height: 14%;
+                border-radius: 10px;
+                background: #ffffff10;
+                clip: true;
+                Text {
+                    x: 18px;
+                    width: parent.width - 36px;
+                    font-size: 21px;
+                    color: Palette.cream;
+                    text: root.preview;
+                    vertical-alignment: center;
+                }
+            }
+            grid := Rectangle {
+                y: parent.height * 0.29;
+                height: 56%;
+                property <length> unit: (self.width + 8px) / 10;
+                for label[i] in root.letters: Rectangle {
+                    property <bool> active: i == root.selected;
+                    property <int> column-index: i < 30 ? mod(i, 10) : i == 30 ? 0 : i == 31 ? 1 : i == 32 ? 2 : i == 33 ? 6 : 8;
+                    x: self.column-index * grid.unit;
+                    y: min(3, floor(i / 10)) * grid.height / 4;
+                    width: grid.unit * (i == 32 ? 4 : i > 32 ? 2 : 1) - 8px;
+                    height: grid.height / 4 - 8px;
+                    border-radius: 9px;
+                    border-width: 2px;
+                    border-color: self.active || touch.has-hover || (i == 20 && root.upper) ? Palette.cream : transparent;
+                    background: self.active ? Palette.cream : #29292d;
+                    Text {
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        color: parent.active ? Palette.ink : Palette.cream;
+                        font-size: i < 30 ? 21px : 16px;
+                        text: i == 30 ? (root.page == 1 ? "ABC" : "123")
+                            : i == 31 ? (root.page == 2 ? "ABC" : "é à ç")
+                            : i == 32 ? @tr("Space") : i == 33 ? @tr("Cancel") : i == 34 ? @tr("Confirm") : label;
+                    }
+                    touch := TouchArea { clicked => { root.press(i); } }
+                }
+            }
+            HorizontalLayout {
+                y: parent.height * 0.925 - self.height / 2;
+                height: 20px;
+                alignment: center;
+                spacing: 20px;
+                PadHint { button: "A"; round: true; action: @tr("Type"); }
+                PadHint { button: "X"; round: true; action: "⌫"; }
+                PadHint { button: "Y"; round: true; action: @tr("Space"); }
+                PadHint { button: "B"; round: true; action: @tr("Cancel"); }
+                PadHint { button: "Start"; action: @tr("Confirm"); }
+                HorizontalLayout {
+                    spacing: 7px;
+                    Keycap { label: "LT"; }
+                    PadHint { button: "RT"; action: "← →"; }
+                }
+            }
+        }
+    }
+}
