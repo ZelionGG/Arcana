@@ -109,6 +109,12 @@ export component MainWindow inherits Window {
     out property <bool> search-focused: search-field.has-focus;
     in property <string> app-version;
     callback open-project(bool);
+    in property <string> update-version;
+    in property <bool> update-busy;
+    in property <bool> update-failed;
+    in property <bool> update-checked;
+    callback check-update();
+    callback open-update();
     callback open-release();
     callback request-settings();
     callback request-visuals();
@@ -780,6 +786,7 @@ export component MainWindow inherits Window {
         top-drift: root.top-drift;
         current-clock: root.current-clock;
         ink: root.ink;
+        update-available: root.update-version != "";
         request-about => { root.mode = AppMode.about; }
         request-settings => { root.request-settings(); }
         toggle-search => {
@@ -937,6 +944,12 @@ export component MainWindow inherits Window {
     if root.mode == AppMode.about || root.about-t > 0.001: AboutDialog {
         active: root.mode == AppMode.about;
         progress: root.about-t;
+        update-version: root.update-version;
+        busy: root.update-busy;
+        failed: root.update-failed;
+        checked: root.update-checked;
+        check-update => { root.check-update(); }
+        open-update => { root.open-update(); }
         version: root.app-version;
         open-release => { root.open-release(); }
         open-project(issues) => { root.open-project(issues); }

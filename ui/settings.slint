@@ -221,6 +221,7 @@ export component SettingsScreen inherits Rectangle {
                                         ToggleRow { label: @tr("System tray"); checked <=> SettingsBridge.set-tray; }
                                         if SettingsBridge.set-tray: ToggleRow { label: @tr("Start minimized"); checked <=> SettingsBridge.set-minimized; }
                                         ToggleRow { label: @tr("Start in fullscreen"); checked <=> SettingsBridge.set-start-fullscreen; }
+                                        ToggleRow { label: @tr("Check for Arcana updates"); checked <=> SettingsBridge.set-check-updates; }
                                         ToggleRow { label: @tr("Start with the session"); checked <=> SettingsBridge.set-autostart; }
                                     }
                                     if SettingsBridge.set-tray && SettingsBridge.set-minimized: Text {

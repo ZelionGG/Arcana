@@ -112,6 +112,8 @@ fn default_true() -> bool {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppSettings {
+    #[serde(default = "default_true")]
+    pub check_updates: bool,
     #[serde(default)]
     pub steamgriddb_api_key: String,
     #[serde(default)]
@@ -327,6 +329,7 @@ impl Default for AppSettings {
             startup_category: StartupCategory::All,
             last_selected_id: String::new(),
             onboarding_done: false,
+            check_updates: true,
             autostart: false,
             auto_create_shortcuts: false,
             preview_volume: default_preview_volume(),

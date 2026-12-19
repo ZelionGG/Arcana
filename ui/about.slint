@@ -57,6 +57,12 @@ component AboutLink inherits Rectangle {
 }
 
 export component AboutDialog inherits Rectangle {
+    in property <string> update-version;
+    in property <bool> busy;
+    in property <bool> failed;
+    in property <bool> checked;
+    callback check-update();
+    callback open-update();
     in property <string> version;
     in property <bool> active;
     in property <float> progress;
@@ -71,7 +77,7 @@ export component AboutDialog inherits Rectangle {
     Rectangle {
         y: (parent.height - self.height) / 2 + 12px * (1 - root.progress);
         width: 500px;
-        height: 456px;
+        height: 500px;
         border-radius: 20px;
         border-width: 1px;
         border-color: Palette.hairline;
@@ -85,19 +91,61 @@ export component AboutDialog inherits Rectangle {
         VerticalLayout {
             padding: 32px;
             spacing: 8px;
-            Image { height: 104px; source: @image-url("../assets/arcana-mark.svg"); image-fit: contain; }
+            Image { height: 92px; source: @image-url("../assets/arcana-mark.svg"); image-fit: contain; }
             Text { text: "Arcana"; font-size: 32px; font-weight: 700; color: Palette.cream; horizontal-alignment: center; }
-            HorizontalLayout {
-                alignment: center;
-                AboutLink {
-                    label: "Version " + root.version;
-                    accessible-label: self.label + " · GitHub";
-                    enabled: root.active;
-                    clicked => { root.open-release(); }
+            Text { text: @tr("Your game library for Linux"); font-size: 18px; color: Palette.cream; horizontal-alignment: center; }
+            Rectangle { vertical-stretch: 1; }
+            update-card := Rectangle {
+                property <bool> offer: root.update-version != "" && !root.busy;
+                height: 80px;
+                border-radius: 14px;
+                background: #ffffff08;
+                border-width: 1px;
+                border-color: Palette.hairline;
+                HorizontalLayout {
+                    alignment: center;
+                    padding-left: 4px;
+                    padding-right: 16px;
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Rectangle {
+                        width: update-card.offer ? 166px : 156px;
+                        height: 60px;
+                        AboutLink {
+                            x: 0px;
+                            y: status.text == "" ? 10px : 0px;
+                            label: "Version " + root.version;
+                            accessible-label: self.label + " · GitHub";
+                            enabled: root.active;
+                            clicked => { root.open-release(); }
+                        }
+                        status := Text {
+                            x: 12px;
+                            y: 36px;
+                            width: parent.width - 12px;
+                            color: Palette.muted;
+                            font-size: 14px;
+                            overflow: elide;
+                            text: root.busy ? @tr("Checking…") : root.failed ? @tr("Check failed")
+                                : root.update-version != "" ? @tr("Version {} available", root.update-version)
+                                : root.checked ? @tr("Arcana is up to date") : "";
+                        }
+                    }
+                    if update-card.offer: DialogButton {
+                        label: @tr("View on GitHub");
+                        primary: true;
+                        enabled: root.active;
+                        clicked => { root.open-update(); }
+                    }
+                    DialogButton {
+                        width: update-card.offer ? 100px : 184px;
+                        label: root.failed ? @tr("Retry") : root.update-version != "" ? @tr("Refresh") : @tr("Check for updates");
+                        enabled: root.active && !root.busy;
+                        clicked => { root.check-update(); }
+                    }
                 }
             }
             Rectangle { vertical-stretch: 1; }
-            Text { text: @tr("Your game library for Linux"); font-size: 18px; color: Palette.cream; horizontal-alignment: center; }
             Text { text: "© 2026 ZelionGG  ·  " + @tr("GNU GPLv3"); font-size: 14px; color: Palette.muted; horizontal-alignment: center; }
             Text { text: "Slint  ·  Proton  ·  umu"; font-size: 14px; color: Palette.muted; horizontal-alignment: center; }
             Rectangle { vertical-stretch: 1; }
@@ -121,7 +169,7 @@ export component AboutDialog inherits Rectangle {
                 alignment: center;
                 DialogButton {
                     label: @tr("Close");
-                    primary: true;
+                    primary: root.update-version == "";
                     enabled: root.active;
                     init => { if self.enabled { self.focus(); } }
                     changed enabled => { if self.enabled { self.focus(); } }

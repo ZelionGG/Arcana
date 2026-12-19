@@ -26,6 +26,8 @@ Download one file and `SHA256SUMS` from the same release into an empty folder. I
 
 Select the **ⓘ** next to Settings in the upper right to see your Arcana version, visit GitHub or report a bug. Select the version number to open its release notes on GitHub.
 
+At startup Arcana checks GitHub for a stable release at most once every 24 hours. Turn this off in **Settings → General → Startup**. A cream dot on **ⓘ** means a newer version is available. Open **ⓘ** to check manually or view the new release on GitHub. Download and install it yourself. Automatic checks stay quiet when offline.
+
 After setup, choose **Add a game**, press Enter or use the bottom face button on your controller to start an empty library. The row, search and filters appear after you add your first game.
 
 Arcana opens one window per library. Opening Arcana again brings that window back, including from the system tray. Game shortcuts still work independently and their playtime is added when the game closes.

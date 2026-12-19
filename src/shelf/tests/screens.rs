@@ -603,19 +603,58 @@ fn about_opens_with_and_without_the_clock_and_closes_on_return() {
             button: PointerEventButton::Left,
         });
     };
+    let checks = std::rc::Rc::new(std::cell::Cell::new(0));
+    let checked = checks.clone();
+    ui.on_check_update(move || checked.set(checked.get() + 1));
+    let updates = std::rc::Rc::new(std::cell::Cell::new(0));
+    let opened = updates.clone();
+    ui.on_open_update(move || opened.set(opened.get() + 1));
     for (empty, x) in [(true, 1192.), (false, 1112.)] {
         ui.set_library_empty(empty);
         slint::select_bundled_translation(if empty { "fr" } else { "en" }).unwrap();
         snapshot(&ui);
         click(LogicalPosition::new(x, 30.));
         assert_eq!(ui.get_mode(), AppMode::About);
+        let idle = snapshot(&ui);
+        for phase in ["busy", "failed", "current", "available"] {
+            ui.set_update_busy(phase == "busy");
+            ui.set_update_failed(phase == "failed");
+            ui.set_update_checked(phase == "current");
+            ui.set_update_version(if phase == "available" { "0.2.0" } else { "" }.into());
+            let frame = snapshot(&ui);
+            if phase == "failed" {
+                // Retry keeps the left edge of the regular check button.
+                let before = checks.get();
+                click(LogicalPosition::new(640., 375.));
+                assert_eq!(checks.get(), before + 1);
+            }
+            // The heading, description and credits stay put as the update card changes.
+            for y in (130..338).chain(418..490) {
+                let row = y * 1280 + 420..y * 1280 + 860;
+                assert!(
+                    frame.as_slice()[row.clone()] == idle.as_slice()[row],
+                    "{phase} moved row {y}"
+                );
+            }
+        }
+        ui.set_update_version("".into());
         snapshot(&ui);
         let before = releases.get();
-        click(LogicalPosition::new(640., 348.));
+        click(LogicalPosition::new(520., 365.));
         assert_eq!(releases.get(), before + 1);
-        click(LogicalPosition::new(570., 504.));
+        let before = checks.get();
+        click(LogicalPosition::new(725., 375.));
+        assert_eq!(checks.get(), before + 1);
+        ui.set_update_version("0.2.0".into());
+        snapshot(&ui);
+        let before = updates.get();
+        click(LogicalPosition::new(680., 375.));
+        assert_eq!(updates.get(), before + 1);
+        ui.set_update_version("".into());
+        snapshot(&ui);
+        click(LogicalPosition::new(570., 510.));
         assert_eq!(project.take(), Some(false));
-        click(LogicalPosition::new(690., 504.));
+        click(LogicalPosition::new(690., 510.));
         assert_eq!(project.take(), Some(true));
         assert_eq!(ui.get_mode(), AppMode::About);
         snapshot(&ui);

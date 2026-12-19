@@ -44,6 +44,8 @@ pub(crate) fn open_settings(ui: &MainWindow, state: &AppState) {
     ui.global::<SettingsBridge>().set_set_wow64(settings.wow64);
     ui.global::<SettingsBridge>()
         .set_set_umu_update(settings.umu_auto_update);
+    ui.global::<SettingsBridge>()
+        .set_set_check_updates(settings.check_updates);
     let gpus = arcana::gpu::scan_gpus();
     let mut names = vec!["Default".to_string()];
     let mut slots = vec![String::new()];
@@ -203,6 +205,7 @@ fn draft_settings(window: &MainWindow, state: &AppState) -> AppSettings {
         ),
         last_selected_id: app.settings.last_selected_id.clone(),
         onboarding_done: app.settings.onboarding_done,
+        check_updates: window.global::<SettingsBridge>().get_set_check_updates(),
         autostart: window.global::<SettingsBridge>().get_set_autostart(),
         auto_create_shortcuts: window.global::<SettingsBridge>().get_set_shortcuts(),
         preview_volume: app.settings.preview_volume,

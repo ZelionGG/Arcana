@@ -45,6 +45,7 @@ mod stage;
 mod stage_cache;
 mod tool_launch;
 mod tray;
+mod updates;
 
 slint::include_modules!();
 
@@ -373,6 +374,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     loader.set_viewport(init_bw, init_bh, init_pct);
     ui.set_filter_index(startup_chip);
     ui.set_protons(string_model(&protons));
+    updates::attach(&ui, state.shared().settings.check_updates);
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     ui.on_open_release(|| {
         app_state::open_external(concat!(

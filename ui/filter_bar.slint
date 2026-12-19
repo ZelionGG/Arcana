@@ -274,6 +274,7 @@ export component TopBarChrome inherits Rectangle {
     height: 100%;
     background: #00000000;
 
+    in property <bool> update-available;
     callback request-about();
 
     TopButton {
@@ -294,7 +295,16 @@ export component TopBarChrome inherits Rectangle {
         opacity: root.ui-alpha;
         enabled: root.mode == AppMode.shelf;
         glyph: IconSet.Info;
-        accessible-label: @tr("About Arcana");
+        accessible-label: root.update-available ? @tr("About Arcana · Update available") : @tr("About Arcana");
+        Rectangle {
+            x: 25px; y: 3px; width: 12px; height: 12px;
+            border-radius: 6px;
+            border-width: 2px;
+            border-color: Palette.ink;
+            background: Palette.cream;
+            opacity: root.update-available ? 1 : 0;
+            animate opacity { duration: Controls.feedback; easing: ease-out; }
+        }
         clicked => { root.request-about(); }
         // Slint drops the 0.01-unit stroke of the Lucide info dot.
         Rectangle { y: 16px; width: 2px; height: 2px; border-radius: 1px; background: Palette.cream; }

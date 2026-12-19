@@ -253,6 +253,7 @@ dependencies = [
  "libc",
  "lucide-slint",
  "rfd",
+ "semver",
  "serde",
  "serde_json",
  "slint",

@@ -705,3 +705,33 @@ msgstr "GNU GPLv3"
 
 msgid "Report a bug"
 msgstr "Report a bug"
+
+msgid "Check for Arcana updates"
+msgstr "Check for Arcana updates"
+
+msgid "About Arcana · Update available"
+msgstr "About Arcana · Update available"
+
+msgid "Checking…"
+msgstr "Checking…"
+
+msgid "Check failed"
+msgstr "Check failed"
+
+msgid "Version {} available"
+msgstr "Version {} available"
+
+msgid "Arcana is up to date"
+msgstr "Arcana is up to date"
+
+msgid "View on GitHub"
+msgstr "View on GitHub"
+
+msgid "Retry"
+msgstr "Retry"
+
+msgid "Refresh"
+msgstr "Refresh"
+
+msgid "Check for updates"
+msgstr "Check for updates"
