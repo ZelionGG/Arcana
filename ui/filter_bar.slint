@@ -268,6 +268,7 @@ export component TopBarChrome inherits Rectangle {
     in property <color> ink;
 
     callback request-settings();
+    callback request-sort();
     callback toggle-search();
 
     width: 100%;
@@ -286,6 +287,17 @@ export component TopBarChrome inherits Rectangle {
         glyph: IconSet.Search;
         accessible-label: @tr("Search");
         clicked => { root.toggle-search(); }
+    }
+
+    TopButton {
+        x: 68px;
+        y: 10px + root.top-drift;
+        visible: root.show-library-ui && !root.library-empty;
+        opacity: root.ui-alpha * root.navigation-alpha;
+        enabled: root.mode == AppMode.shelf;
+        glyph: IconSet.ArrowDownWideNarrow;
+        accessible-label: @tr("Sort by");
+        clicked => { root.request-sort(); }
     }
 
     TopButton {
@@ -335,5 +347,60 @@ export component TopBarChrome inherits Rectangle {
         font-family: "Mona Sans";
         font-size: 22px;
         font-weight: 500;
+    }
+}
+
+export component SortMenu inherits Rectangle {
+    in property <int> selected;
+    callback choose(int);
+    callback dismiss();
+    width: 100%;
+    height: 100%;
+    TouchArea { clicked => { root.dismiss(); } }
+    Rectangle {
+        x: 68px;
+        y: 54px;
+        width: 264px;
+        height: 248px;
+        background: Palette.canvas;
+        border-color: Palette.hairline;
+        border-width: 1px;
+        border-radius: 18px;
+        drop-shadow-color: #00000055;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        TouchArea {}
+        VerticalLayout {
+            padding: 8px;
+            spacing: 0px;
+            Rectangle {
+                height: 32px;
+                Text { x: 14px; text: @tr("Sort by"); color: Palette.muted; font-size: 13px; }
+            }
+            for label[i] in [@tr("Date added"), @tr("Title"), @tr("Last played"), @tr("Playtime"), @tr("Release year")]: Rectangle {
+                height: Controls.height;
+                border-radius: Controls.dialog-radius;
+                accessible-role: button;
+                accessible-label: label;
+                background: touch.has-hover || i == root.selected ? Palette.cream-wash : Palette.clear;
+                Text { x: 14px; color: Palette.cream; font-size: 15px; text: label; }
+                if i == root.selected: IconDisplay {
+                    x: parent.width - 34px;
+                    icon: IconSet.Check;
+                    size: 18px;
+                    stroke: Palette.cream;
+                    stroke-width: 1.85;
+                }
+                touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.choose(i); }
+                }
+                ButtonFocus {
+                    border-radius: Controls.dialog-radius;
+                    init => { if i == root.selected { self.focus(); } }
+                    activate => { root.choose(i); }
+                }
+            }
+        }
     }
 }

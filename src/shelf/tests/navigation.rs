@@ -725,3 +725,41 @@ fn filter_chips_resize_when_the_language_changes_in_place() {
     assert!(chip_width("fr") > all + 6);
     assert_eq!(chip_width("en"), all);
 }
+
+#[test]
+fn sort_menu_preserves_selection_and_saves_the_choice() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    state
+        .shared()
+        .library
+        .games
+        .push(row_game("a", "A", false, ""));
+    super::attach(&ui, &state);
+    crate::art_panel::attach(&ui, &state);
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    publish(&ui, &state);
+    settle(&ui);
+    let pad = |action| apply_pad(&ui.as_weak(), &state, action);
+    pad(PadAction::Sort);
+    settle(&ui);
+    assert_eq!(ui.get_mode(), AppMode::Sort);
+    pad(PadAction::Down);
+    pad(PadAction::Confirm);
+    settle(&ui);
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
+    assert_eq!(state.ui().visible_ids, ["a", "amber"]);
+    assert_eq!(state.ui().selected, 1);
+    let saved = arcana::import::load_settings(&state.shared().settings_path).unwrap();
+    assert_eq!(saved.game_sort, GameSort::Title);
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: "t".into() });
+    settle(&ui);
+    assert_eq!(ui.get_mode(), AppMode::Sort);
+    press(&ui, Key::Escape);
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
+    assert_eq!(ui.get_sort_index(), 1);
+}

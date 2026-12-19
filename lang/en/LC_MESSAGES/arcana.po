@@ -735,3 +735,12 @@ msgstr "Refresh"
 
 msgid "Check for updates"
 msgstr "Check for updates"
+
+msgid "Sort by"
+msgstr "Sort by"
+
+msgid "Date added"
+msgstr "Date added"
+
+msgid "Release year"
+msgstr "Release year"

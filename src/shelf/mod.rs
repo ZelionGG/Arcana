@@ -7,7 +7,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use arcana::hidden_pin;
 use arcana::model::{
-    category_names, game_monogram, row_games, Game, GameKind, HiddenRelock, LibraryFilter,
+    category_names, game_monogram, row_games, Game, GameKind, GameSort, HiddenRelock, LibraryFilter,
 };
 
 use crate::app_state::*;
@@ -406,11 +406,13 @@ fn publish_gap(ui: &MainWindow, state: &AppState, gap: SelectGap) {
         ui_st.categories = category_names(&shared.library.games);
         let old_ids = ui_st.visible_ids.clone();
         let previous_id = ui_st.visible_ids.get(ui_st.selected).cloned();
+        ui.set_sort_index(shared.settings.game_sort as i32);
         let visible: Vec<Game> = row_games(
             &shared.library.games,
             &ui_st.filter,
             &ui_st.search,
             now_unix(),
+            shared.settings.game_sort,
         )
         .into_iter()
         .cloned()
@@ -638,6 +640,29 @@ pub(crate) fn refresh_card_running(ui: &MainWindow, state: &AppState, game_id: &
 }
 
 pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
+    let weak = ui.as_weak();
+    let sort_state = state.clone();
+    ui.on_choose_sort(move |index| {
+        let Some(ui) = weak.upgrade() else { return };
+        let sort = match index {
+            1 => GameSort::Title,
+            2 => GameSort::LastPlayed,
+            3 => GameSort::Playtime,
+            4 => GameSort::Year,
+            _ => GameSort::Library,
+        };
+        ui.set_mode(AppMode::Shelf);
+        {
+            let mut app = sort_state.shared();
+            if app.settings.game_sort == sort {
+                return;
+            }
+            app.settings.game_sort = sort;
+            save_settings_noticing(&ui, &app.settings_path, &app.settings);
+        }
+        publish(&ui, &sort_state);
+    });
+
     let weak = ui.as_weak();
     ui.on_pad_active(crate::gamepad::pad_active);
     ui.on_step_focus(move |dx, dy| {

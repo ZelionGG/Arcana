@@ -1,5 +1,5 @@
 use super::format::played_stamp;
-use super::{AppSettings, Game, LibraryFilter, StartupCategory, StartupGame};
+use super::{AppSettings, Game, GameSort, LibraryFilter, StartupCategory, StartupGame};
 
 const RECENT_SECS: u64 = 30 * 24 * 60 * 60;
 
@@ -67,13 +67,25 @@ pub fn row_games<'a>(
     filter: &LibraryFilter,
     query: &str,
     now_unix: u64,
+    sort: GameSort,
 ) -> Vec<&'a Game> {
-    let trimmed = query.trim();
-    if trimmed.is_empty() {
+    use std::cmp::Reverse;
+    let mut row = if query.trim().is_empty() {
+        if matches!(filter, LibraryFilter::RecentlyPlayed) {
+            return visible_games(games, filter, now_unix);
+        }
         visible_games(games, filter, now_unix)
     } else {
-        search_games(games, trimmed)
+        search_games(games, query)
+    };
+    match sort {
+        GameSort::Library => (),
+        GameSort::Title => row.sort_by_cached_key(|g| fold_search(&g.title)),
+        GameSort::LastPlayed => row.sort_by_cached_key(|g| Reverse(played_stamp(&g.last_played))),
+        GameSort::Playtime => row.sort_by_key(|g| Reverse(g.playtime_seconds)),
+        GameSort::Year => row.sort_by_key(|g| Reverse(g.release_year.trim().parse::<u16>().ok())),
     }
+    row
 }
 
 /// Chip index used by the shelf. Hidden stays at 3, so user categories start at `FIXED_FILTER_COUNT`.
@@ -116,7 +128,7 @@ pub fn startup_focus(
     now_unix: u64,
 ) -> (LibraryFilter, usize) {
     let filter = startup_filter(&settings.startup_category, games);
-    let row = row_games(games, &filter, "", now_unix);
+    let row = row_games(games, &filter, "", now_unix, settings.game_sort);
     if row.is_empty() {
         return (filter, 0);
     }

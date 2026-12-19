@@ -110,10 +110,23 @@ fn default_true() -> bool {
     true
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GameSort {
+    #[default]
+    Library,
+    Title,
+    LastPlayed,
+    Playtime,
+    Year,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppSettings {
     #[serde(default = "default_true")]
     pub check_updates: bool,
+    #[serde(default)]
+    pub game_sort: GameSort,
     #[serde(default)]
     pub steamgriddb_api_key: String,
     #[serde(default)]
@@ -329,6 +342,7 @@ impl Default for AppSettings {
             startup_category: StartupCategory::All,
             last_selected_id: String::new(),
             onboarding_done: false,
+            game_sort: GameSort::Library,
             check_updates: true,
             autostart: false,
             auto_create_shortcuts: false,

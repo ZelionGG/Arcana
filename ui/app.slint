@@ -7,7 +7,7 @@ import {
 import {
     ArtBridge, HiddenPinBridge, LaunchBridge, OnboardingBridge, SettingsBridge, SheetBridge,
 } from "bridges.slint";
-import { FilterBar, TopBarChrome } from "filter_bar.slint";
+import { FilterBar, TopBarChrome, SortMenu } from "filter_bar.slint";
 import { AboutDialog } from "about.slint";
 import { Navigation } from "chrome.slint";
 import { ShelfLayer } from "shelf_layer.slint";
@@ -115,6 +115,14 @@ export component MainWindow inherits Window {
     in property <bool> update-checked;
     callback check-update();
     callback open-update();
+    in property <int> sort-index;
+    callback choose-sort(int);
+    callback open-sort();
+    open-sort => {
+        if root.mode == AppMode.shelf && !root.library-empty {
+            root.mode = AppMode.sort;
+        }
+    }
     callback open-release();
     callback request-settings();
     callback request-visuals();
@@ -661,6 +669,9 @@ export component MainWindow inherits Window {
             } else if event.text == "e" || event.text == "E" {
                 root.step-filter(1);
                 accept
+            } else if event.text == "t" || event.text == "T" {
+                root.open-sort();
+                accept
             } else if event.text == "s" || event.text == "S" {
                 root.search-open = true;
                 search-field.focus();
@@ -787,6 +798,7 @@ export component MainWindow inherits Window {
         current-clock: root.current-clock;
         ink: root.ink;
         update-available: root.update-version != "";
+        request-sort => { root.open-sort(); }
         request-about => { root.mode = AppMode.about; }
         request-settings => { root.request-settings(); }
         toggle-search => {
@@ -800,7 +812,7 @@ export component MainWindow inherits Window {
     }
 
     search-field := LineEdit {
-        x: 72px;
+        x: 112px;
         y: 14px + root.top-drift;
         width: root.search-field-width;
         height: 32px;
@@ -939,6 +951,12 @@ export component MainWindow inherits Window {
         secondary: root.secondary;
         settings-t: root.settings-t;
         close-panel => { root.close-panel(); }
+    }
+
+    if root.mode == AppMode.sort: SortMenu {
+        selected: root.sort-index;
+        choose(i) => { root.choose-sort(i); }
+        dismiss => { root.mode = AppMode.shelf; }
     }
 
     if root.mode == AppMode.about || root.about-t > 0.001: AboutDialog {

@@ -83,6 +83,7 @@ pub(crate) enum PadAction {
     Favorite,
     Settings,
     Fullscreen,
+    Sort,
     FilterPrev,
     FilterNext,
 }
@@ -129,6 +130,7 @@ pub(crate) fn spawn_gamepad(ui: &MainWindow, shared: Arc<Mutex<SharedState>>) {
                         gilrs::Button::West => Some(PadAction::Options),
                         gilrs::Button::North => Some(PadAction::Favorite),
                         gilrs::Button::Select => Some(PadAction::Settings),
+                        gilrs::Button::LeftThumb => Some(PadAction::Sort),
                         gilrs::Button::Start => Some(PadAction::Fullscreen),
                         gilrs::Button::LeftTrigger => Some(PadAction::FilterPrev),
                         gilrs::Button::RightTrigger => Some(PadAction::FilterNext),
@@ -291,6 +293,7 @@ fn apply_mode_pad(ui: &MainWindow, state: &AppState, action: PadAction) {
         PadAction::Confirm => send_key(ui, Key::Return),
         _ if !shelf || ui.get_search_focused() => {}
         PadAction::Fullscreen => toggle_fullscreen(ui, state),
+        PadAction::Sort => ui.invoke_open_sort(),
         PadAction::Settings => ui.invoke_request_settings(),
         PadAction::Options => ui.invoke_request_options(),
         PadAction::Favorite => toggle_favorite(ui, state),

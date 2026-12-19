@@ -48,6 +48,7 @@ Running Arcana also adds Arcana itself to the application menu.
 
 - Filter the row by All, Favorites, Recently played, Hidden, Uncategorized, or a category you gave a game. Recently played lists games launched less than 30 days ago, newest launch first.
 - Optionally lock the Hidden view with a four-digit PIN. Turn it on or change the PIN from Settings. The Hidden chip stays visible whenever the library contains games. The PIN hides that row. Your library stays unencrypted. The first wrong try starts a five-minute window. A third wrong try during that window pauses the pad until the window ends, even if you restart Arcana. If you forget the PIN, remove `hidden_pin` from `~/.local/share/arcana/settings.json`.
+- Use the sort button beside Search, press **T**, or click the left stick. Choose date added (oldest first, with imported games in import order), title (A to Z), last played (newest first), playtime (most first), or release year (newest first). Arcana keeps the selected game and remembers the order across filters, searches and restarts. Recently played always puts the latest launch first.
 - Search the row by title with the magnifying glass, or with S. Hidden games stay out of the results. If nothing matches, choose **Clear search** to return to the previous filter. From an empty filter, choose **View all games** to return to All.
 - Mark a game as a favorite with the heart next to Options. A hidden favorite stays out of Favorites until you show the game again.
 - Game tiles show corner badges for status and provenance: a red heart for favorites, a pulsing green dot while a game is running, a warning mark when its executable is missing, and a Steam or Epic Games logo in the bottom-right corner for games from those stores. The Steam and Epic Games logos can be hidden from Settings. The heart, the running dot, and the warning mark stay.
@@ -85,6 +86,7 @@ The library shows hints for the last keyboard or controller input. Use a control
 | Go back one step | Esc | East (B) |
 | Open game options or toggle artwork while adding a game | O on the game row, Enter on the Artwork header | West (X) |
 | Toggle favorite | F | North (Y) |
+| Open the sort menu | T | Left stick click |
 | Switch library filter | Q / E | LB / RB |
 | Open Settings | Ctrl+, | Select |
 | Switch Settings tab | Ctrl+Tab / Ctrl+Shift+Tab | RB / LB |

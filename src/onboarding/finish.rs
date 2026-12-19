@@ -256,10 +256,16 @@ pub(super) fn finish(ui: &MainWindow, state: &AppState) {
                     app.protons.push(proton);
                 }
             }
-            let visible: Vec<_> = row_games(&app.library.games, &filter, &search, now_unix())
-                .into_iter()
-                .cloned()
-                .collect();
+            let visible: Vec<_> = row_games(
+                &app.library.games,
+                &filter,
+                &search,
+                now_unix(),
+                app.settings.game_sort,
+            )
+            .into_iter()
+            .cloned()
+            .collect();
             let mut cover_paths = Vec::new();
             for game in &visible {
                 if !game.cover.is_empty() && !cover_paths.contains(&game.cover) {

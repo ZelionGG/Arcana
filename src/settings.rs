@@ -205,6 +205,7 @@ fn draft_settings(window: &MainWindow, state: &AppState) -> AppSettings {
         ),
         last_selected_id: app.settings.last_selected_id.clone(),
         onboarding_done: app.settings.onboarding_done,
+        game_sort: app.settings.game_sort,
         check_updates: window.global::<SettingsBridge>().get_set_check_updates(),
         autostart: window.global::<SettingsBridge>().get_set_autostart(),
         auto_create_shortcuts: window.global::<SettingsBridge>().get_set_shortcuts(),

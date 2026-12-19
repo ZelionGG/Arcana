@@ -274,7 +274,14 @@ fn startup_opens_on_the_chosen_hero_inside_the_category() {
         (LibraryFilter::RecentlyPlayed, 0)
     );
     assert_eq!(
-        row_games(&games, &LibraryFilter::RecentlyPlayed, "", now)[0].id,
+        row_games(
+            &games,
+            &LibraryFilter::RecentlyPlayed,
+            "",
+            now,
+            GameSort::Library
+        )[0]
+        .id,
         "tie-a"
     );
 
@@ -384,4 +391,40 @@ fn shot_row_puts_trailers_first_and_keeps_four() {
     assert!(!row[1].1);
     assert_eq!(row[3].0, "c");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sort_visible_results_without_changing_library_or_recent_order() {
+    let mut games = vec![
+        sample("Zoo", false, vec![]),
+        sample("Écho", false, vec![]),
+        sample("Moon", false, vec![]),
+    ];
+    games[0].last_played = "101".into();
+    games[1].last_played = "100".into();
+    games[1].release_year = "1999".into();
+    games[2].release_year = "2024".into();
+    games[2].playtime_seconds = 20;
+    let ids = |filter, query, sort| {
+        row_games(&games, &filter, query, 110, sort)
+            .into_iter()
+            .map(|g| g.id.as_str())
+            .collect::<Vec<_>>()
+    };
+    use GameSort::*;
+    use LibraryFilter::{All, RecentlyPlayed};
+    assert_eq!(ids(All, "", Title), ["Écho", "Moon", "Zoo"]);
+    assert_eq!(ids(All, "", Year), ["Moon", "Écho", "Zoo"]);
+    assert_eq!(ids(All, "", Playtime), ["Moon", "Zoo", "Écho"]);
+    assert_eq!(ids(All, "", LastPlayed), ["Zoo", "Écho", "Moon"]);
+    assert_eq!(ids(RecentlyPlayed, "", Title), ["Zoo", "Écho"]);
+    assert_eq!(ids(RecentlyPlayed, "o", Title), ["Écho", "Moon", "Zoo"]);
+    assert_eq!(ids(All, "", GameSort::Library), ["Zoo", "Écho", "Moon"]);
+    let settings = AppSettings {
+        game_sort: Title,
+        startup_game: StartupGame::LastSelected,
+        last_selected_id: "Zoo".into(),
+        ..Default::default()
+    };
+    assert_eq!(startup_focus(&games, &settings, 110).1, 2);
 }
