@@ -1,0 +1,84 @@
+{
+  "date": {
+    "en": "December 18, 2026",
+    "fr": "18 décembre 2026"
+  },
+  "sections": [
+    {
+      "icon": "Library",
+      "title": {
+        "en": "Library",
+        "fr": "Bibliothèque"
+      },
+      "notes": [
+        {
+          "en": "Import Steam games and your Faugus library.",
+          "fr": "Importez vos jeux Steam et votre bibliothèque Faugus."
+        },
+        {
+          "en": "Filter your games by category, favorites or recent activity.",
+          "fr": "Filtrez vos jeux par catégorie, favoris ou activité récente."
+        },
+        {
+          "en": "Search by title without revealing hidden games.",
+          "fr": "Recherchez un titre sans révéler les jeux masqués."
+        },
+        {
+          "en": "Protect hidden games with a four-digit PIN.",
+          "fr": "Protégez les jeux masqués avec un code à quatre chiffres."
+        }
+      ]
+    },
+    {
+      "icon": "Gamepad2",
+      "title": {
+        "en": "Controller",
+        "fr": "Manette"
+      },
+      "notes": [
+        {
+          "en": "Browse your games with the D-pad or left stick.",
+          "fr": "Parcourez vos jeux avec la croix directionnelle ou le stick gauche."
+        },
+        {
+          "en": "Switch filters with LB and RB.",
+          "fr": "Changez de filtre avec LB et RB."
+        }
+      ]
+    },
+    {
+      "icon": "Play",
+      "title": {
+        "en": "Launching games",
+        "fr": "Lancement"
+      },
+      "notes": [
+        {
+          "en": "Choose a Proton version for each game.",
+          "fr": "Choisissez la version de Proton pour chaque jeu."
+        },
+        {
+          "en": "Check your last session and total playtime.",
+          "fr": "Consultez la durée de votre dernière session et le temps de jeu total."
+        }
+      ]
+    },
+    {
+      "icon": "Archive",
+      "title": {
+        "en": "Backups",
+        "fr": "Sauvegardes"
+      },
+      "notes": [
+        {
+          "en": "Back up your library, settings and artwork in one archive.",
+          "fr": "Sauvegardez votre bibliothèque, vos réglages et vos illustrations dans une seule archive."
+        },
+        {
+          "en": "Restore your library from a local archive.",
+          "fr": "Restaurez votre bibliothèque depuis une archive locale."
+        }
+      ]
+    }
+  ]
+}

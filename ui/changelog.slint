@@ -1,0 +1,134 @@
+import { ChangelogData, Release } from "@changelog";
+import { AboutLink } from "about_link.slint";
+import { ScrollView } from "std-widgets.slint";
+import { IconDisplay, IconSet } from "@lucide";
+import { DialogButton } from "chrome.slint";
+import { Palette } from "theme.slint";
+
+export component Changelog inherits FocusScope {
+    in property <bool> active;
+    in property <string> version;
+    callback open-release(string);
+    callback back();
+    property <int> index: 0;
+    property <[Release]> releases: ChangelogData.releases;
+    property <Release> release: root.releases[root.index];
+    changed index => { scroll.content-y = 0px; }
+    width: 684px;
+    in property <length> limit;
+    height: min(root.limit, notes.preferred-height + 200px);
+    capture-key-pressed(event) => {
+        if event.text == Key.LeftArrow {
+            root.index = min(root.index + 1, root.releases.length - 1);
+        } else if event.text == Key.RightArrow {
+            root.index = max(root.index - 1, 0);
+        } else if event.text == Key.UpArrow || event.text == Key.PageUp {
+            scroll.content-y = min(0px, scroll.content-y + (event.text == Key.UpArrow ? 72px : scroll.height));
+        } else if event.text == Key.DownArrow || event.text == Key.PageDown {
+            scroll.content-y = max(min(0px, scroll.height - scroll.content-height),
+                scroll.content-y - (event.text == Key.DownArrow ? 72px : scroll.height));
+        } else {
+            return reject;
+        }
+        accept
+    }
+    Rectangle {
+        background: Palette.canvas;
+        border-color: Palette.hairline;
+        border-width: 1px;
+        border-radius: 20px;
+        Image {
+            x: 0px;
+            y: 0px;
+            width: 348px;
+            height: 204px;
+            source: @image-url("../assets/changelog-glow.svg");
+        }
+        VerticalLayout {
+            padding-left: 34px;
+            padding-right: 34px;
+            HorizontalLayout {
+                height: 118px;
+                spacing: 18px;
+                cross-axis-alignment: center;
+                Image { width: 68px; height: 68px; source: @image-url("../assets/arcana-mark.svg"); image-fit: contain; }
+                VerticalLayout {
+                    Text { text: @tr("Changelog"); font-size: 26px; font-weight: 600; color: Palette.cream; }
+                    HorizontalLayout {
+                        alignment: start;
+                        cross-axis-alignment: center;
+                        Text { text: "Version " + root.release.version + "   ·   " + root.release.date; font-size: 15px; color: Palette.muted; }
+                        Rectangle { width: 12px; }
+                        Rectangle { width: 1px; height: 14px; background: #efe9de40; }
+                        AboutLink {
+                            label: "GitHub";
+                            enabled: root.active;
+                            clicked => { root.open-release(root.release.version); }
+                        }
+                    }
+                }
+                if root.releases.length > 1: HorizontalLayout {
+                    spacing: 6px;
+                    for direction in [1, -1]: DialogButton {
+                        width: 40px;
+                        accessible-label: direction > 0 ? @tr("Previous version") : @tr("Next version");
+                        enabled: root.active && root.index + direction >= 0 && root.index + direction < root.releases.length;
+                        clicked => { root.index += direction; }
+                        IconDisplay {
+                            icon: direction > 0 ? IconSet.ChevronLeft : IconSet.ChevronRight;
+                            size: 20px;
+                            stroke: Palette.cream;
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Palette.hairline; }
+            Rectangle {
+                vertical-stretch: 1;
+                scroll := ScrollView {
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    content-height: notes.preferred-height;
+                    notes := VerticalLayout {
+                        width: 596px;
+                        padding-top: 20px;
+                        padding-bottom: 24px;
+                        spacing: 22px;
+                        for group in root.release.sections: VerticalLayout {
+                            spacing: 9px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                cross-axis-alignment: center;
+                                IconDisplay { icon: group.glyph; size: 20px; stroke: Palette.muted; stroke-width: 1.8; }
+                                Text { text: group.title; font-size: 19px; font-weight: 600; color: Palette.cream; }
+                            }
+                            for note in group.notes: HorizontalLayout {
+                                Text { text: "•"; width: 30px; horizontal-alignment: center; color: Palette.muted; font-size: 16px; }
+                                Text { text: note; wrap: word-wrap; font-size: 16px; color: Palette.cream; }
+                            }
+                        }
+                    }
+                }
+                if scroll.content-height + scroll.content-y > scroll.height + 1px: Rectangle {
+                    y: parent.height - self.height;
+                    height: 44px;
+                    width: parent.width - 14px;
+                    background: @linear-gradient(180deg, #0f0f1000, Palette.canvas);
+                }
+            }
+            Rectangle { height: 1px; background: Palette.hairline; }
+            HorizontalLayout {
+                height: 80px;
+                cross-axis-alignment: center;
+                Text { text: root.release.version == root.version ? @tr("Installed version") : ""; font-size: 14px; color: Palette.muted; }
+                DialogButton {
+                    width: 96px;
+                    label: @tr("Back");
+                    primary: true;
+                    enabled: root.active;
+                    init => { if self.enabled { self.focus(); } }
+                    clicked => { root.back(); }
+                }
+            }
+        }
+    }
+}

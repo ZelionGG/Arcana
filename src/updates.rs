@@ -86,6 +86,15 @@ fn check(ui: &MainWindow, manual: bool) {
     });
 }
 
+fn open_release(version: &str) {
+    let tag = format!("v{version}");
+    if stable(&tag).is_some() {
+        open_external(&format!(
+            "https://github.com/ZelionGG/Arcana/releases/tag/{tag}"
+        ));
+    }
+}
+
 pub(crate) fn attach(ui: &MainWindow, automatic: bool) {
     let weak = ui.as_weak();
     ui.on_check_update(move || {
@@ -94,14 +103,10 @@ pub(crate) fn attach(ui: &MainWindow, automatic: bool) {
         }
     });
     let weak = ui.as_weak();
+    ui.on_open_release(|version| open_release(&version));
     ui.on_open_update(move || {
         if let Some(ui) = weak.upgrade() {
-            let tag = format!("v{}", ui.get_update_version());
-            if stable(&tag).is_some() {
-                open_external(&format!(
-                    "https://github.com/ZelionGG/Arcana/releases/tag/{tag}"
-                ));
-            }
+            open_release(&ui.get_update_version());
         }
     });
     if automatic {

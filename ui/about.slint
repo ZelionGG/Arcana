@@ -1,62 +1,10 @@
-import { IconDisplay, IconSet } from "@lucide";
-import { ButtonFocus, DialogButton } from "chrome.slint";
-import { Controls, Palette } from "theme.slint";
-
-component AboutLink inherits Rectangle {
-    in property <string> label;
-    in property <bool> github;
-    in property <bool> enabled;
-    callback clicked();
-    property <color> ink: touch.has-hover ? Palette.link-hover : Palette.link;
-    animate ink { duration: Controls.feedback; easing: ease-out; }
-    width: row.preferred-width + 24px;
-    height: 40px;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-enabled: root.enabled;
-    row := HorizontalLayout {
-        alignment: center;
-        cross-axis-alignment: center;
-        spacing: 6px;
-        if root.github: Image {
-            source: @image-url("../assets/github.svg");
-            width: 16px;
-            height: 16px;
-            colorize: root.ink;
-        }
-        Rectangle {
-            width: caption.preferred-width;
-            height: caption.preferred-height;
-            caption := Text { text: root.label; font-size: 15px; color: root.ink; }
-            Rectangle {
-                y: parent.height;
-                width: parent.width;
-                height: 1px;
-                background: root.ink;
-                opacity: touch.has-hover ? 1 : 0;
-                animate opacity { duration: Controls.feedback; easing: ease-out; }
-            }
-        }
-        IconDisplay {
-            icon: IconSet.ExternalLink;
-            size: 14px;
-            stroke: root.ink;
-            stroke-width: 1.85;
-        }
-    }
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-    ButtonFocus {
-        enabled: root.enabled;
-        border-radius: 10px;
-        activate => { root.clicked(); }
-    }
-}
+import { AboutLink } from "about_link.slint";
+import { Changelog } from "changelog.slint";
+import { DialogButton } from "chrome.slint";
+import { Palette } from "theme.slint";
 
 export component AboutDialog inherits Rectangle {
+    in-out property <bool> history-open;
     in property <string> update-version;
     in property <bool> busy;
     in property <bool> failed;
@@ -68,13 +16,13 @@ export component AboutDialog inherits Rectangle {
     in property <float> progress;
     opacity: root.progress;
     callback open-project(bool);
-    callback open-release();
+    callback open-release(string);
     callback close();
     width: 100%;
     height: 100%;
     background: #000000aa;
     TouchArea {}
-    Rectangle {
+    if !root.history-open: Rectangle {
         y: (parent.height - self.height) / 2 + 12px * (1 - root.progress);
         width: 500px;
         height: 500px;
@@ -90,58 +38,62 @@ export component AboutDialog inherits Rectangle {
         }
         VerticalLayout {
             padding: 32px;
-            spacing: 8px;
-            Image { height: 92px; source: @image-url("../assets/arcana-mark.svg"); image-fit: contain; }
+            spacing: 5px;
+            Image { height: 84px; source: @image-url("../assets/arcana-mark.svg"); image-fit: contain; }
             Text { text: "Arcana"; font-size: 32px; font-weight: 700; color: Palette.cream; horizontal-alignment: center; }
             Text { text: @tr("Your game library for Linux"); font-size: 18px; color: Palette.cream; horizontal-alignment: center; }
-            Rectangle { vertical-stretch: 1; }
-            update-card := Rectangle {
-                property <bool> offer: root.update-version != "" && !root.busy;
-                height: 80px;
-                border-radius: 14px;
-                background: #ffffff08;
-                border-width: 1px;
-                border-color: Palette.hairline;
-                HorizontalLayout {
-                    alignment: center;
-                    padding-left: 4px;
-                    padding-right: 16px;
-                    spacing: 8px;
-                    cross-axis-alignment: center;
-                    Rectangle {
-                        width: update-card.offer ? 166px : 156px;
-                        height: 60px;
-                        AboutLink {
-                            x: 0px;
-                            y: status.text == "" ? 10px : 0px;
-                            label: "Version " + root.version;
-                            accessible-label: self.label + " · GitHub";
-                            enabled: root.active;
-                            clicked => { root.open-release(); }
+            HorizontalLayout {
+                alignment: center;
+                cross-axis-alignment: center;
+                Text { text: "Version " + root.version; font-size: 15px; color: Palette.muted; }
+                Rectangle { width: 10px; }
+                Rectangle { width: 1px; height: 14px; background: #efe9de40; }
+                AboutLink {
+                    label: @tr("What's new");
+                    internal: true;
+                    enabled: root.active;
+                    clicked => { root.history-open = true; }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                update-card := Rectangle {
+                    property <bool> offer: root.update-version != "" && !root.busy;
+                    width: 360px;
+                    height: 68px;
+                    border-radius: 14px;
+                    background: #ffffff08;
+                    border-width: 1px;
+                    border-color: Palette.hairline;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 14px;
+                        cross-axis-alignment: center;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 3px;
+                            Text { text: @tr("Updates"); font-size: 15px; font-weight: 600; color: Palette.cream; horizontal-alignment: center; }
+                            Text {
+                                color: Palette.muted;
+                                font-size: 14px;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                                text: root.busy ? @tr("Checking…") : root.failed ? @tr("Check failed")
+                                    : update-card.offer ? @tr("Version {} available", root.update-version)
+                                    : root.checked ? @tr("Arcana is up to date") : @tr("Ready to check");
+                            }
                         }
-                        status := Text {
-                            x: 12px;
-                            y: 36px;
-                            width: parent.width - 12px;
-                            color: Palette.muted;
-                            font-size: 14px;
-                            overflow: elide;
-                            text: root.busy ? @tr("Checking…") : root.failed ? @tr("Check failed")
-                                : root.update-version != "" ? @tr("Version {} available", root.update-version)
-                                : root.checked ? @tr("Arcana is up to date") : "";
+                        DialogButton {
+                            width: 140px;
+                            label: update-card.offer ? @tr("View on GitHub") : root.failed ? @tr("Retry") : @tr("Check now");
+                            primary: update-card.offer;
+                            enabled: root.active && !root.busy;
+                            clicked => {
+                                if update-card.offer { root.open-update(); }
+                                else { root.check-update(); }
+                            }
                         }
-                    }
-                    if update-card.offer: DialogButton {
-                        label: @tr("View on GitHub");
-                        primary: true;
-                        enabled: root.active;
-                        clicked => { root.open-update(); }
-                    }
-                    DialogButton {
-                        width: update-card.offer ? 100px : 184px;
-                        label: root.failed ? @tr("Retry") : root.update-version != "" ? @tr("Refresh") : @tr("Check for updates");
-                        enabled: root.active && !root.busy;
-                        clicked => { root.check-update(); }
                     }
                 }
             }
@@ -177,5 +129,13 @@ export component AboutDialog inherits Rectangle {
                 }
             }
         }
+    }
+    if root.history-open: Changelog {
+        limit: root.height * 0.8;
+        y: (parent.height - self.height) / 2 + 12px * (1 - root.progress);
+        active: root.active;
+        version: root.version;
+        open-release(v) => { root.open-release(v); }
+        back => { root.history-open = false; }
     }
 }

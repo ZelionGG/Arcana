@@ -380,12 +380,6 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     ui.set_protons(string_model(&protons));
     updates::attach(&ui, state.shared().settings.check_updates);
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
-    ui.on_open_release(|| {
-        app_state::open_external(concat!(
-            "https://github.com/ZelionGG/Arcana/releases/tag/v",
-            env!("CARGO_PKG_VERSION")
-        ));
-    });
     ui.on_open_project(|issues| {
         app_state::open_external(if issues {
             "https://github.com/ZelionGG/Arcana/issues"

@@ -588,7 +588,10 @@ fn about_opens_with_and_without_the_clock_and_closes_on_return() {
     ui.on_close_panel(move || weak.unwrap().set_mode(AppMode::Shelf));
     let releases = std::rc::Rc::new(std::cell::Cell::new(0));
     let seen = releases.clone();
-    ui.on_open_release(move || seen.set(seen.get() + 1));
+    ui.on_open_release(move |version| {
+        assert_eq!(version.as_str(), "0.1.0");
+        seen.set(seen.get() + 1);
+    });
     let project = std::rc::Rc::new(std::cell::Cell::new(None));
     let destination = project.clone();
     ui.on_open_project(move |issues| destination.set(Some(issues)));
@@ -622,14 +625,23 @@ fn about_opens_with_and_without_the_clock_and_closes_on_return() {
             ui.set_update_checked(phase == "current");
             ui.set_update_version(if phase == "available" { "0.2.0" } else { "" }.into());
             let frame = snapshot(&ui);
-            if phase == "failed" {
-                // Retry keeps the left edge of the regular check button.
-                let before = checks.get();
-                click(LogicalPosition::new(640., 375.));
-                assert_eq!(checks.get(), before + 1);
-            }
+            let before = checks.get();
+            let opened = updates.get();
+            click(LogicalPosition::new(680., 395.));
+            assert_eq!(
+                checks.get() - before,
+                i32::from(matches!(phase, "failed" | "current"))
+            );
+            assert_eq!(updates.get() - opened, i32::from(phase == "available"));
+            advance_ms(3000);
+            assert_eq!(ui.get_update_failed(), phase == "failed");
+            assert_eq!(ui.get_update_checked(), phase == "current");
+            advance_ms(2200);
+            assert!(!ui.get_update_failed() && !ui.get_update_checked());
+            assert_eq!(ui.get_update_busy(), phase == "busy");
+            assert_eq!(!ui.get_update_version().is_empty(), phase == "available");
             // The heading, description and credits stay put as the update card changes.
-            for y in (130..338).chain(418..490) {
+            for y in (130..350).chain(430..490) {
                 let row = y * 1280 + 420..y * 1280 + 860;
                 assert!(
                     frame.as_slice()[row.clone()] == idle.as_slice()[row],
@@ -639,23 +651,68 @@ fn about_opens_with_and_without_the_clock_and_closes_on_return() {
         }
         ui.set_update_version("".into());
         snapshot(&ui);
-        let before = releases.get();
-        click(LogicalPosition::new(520., 365.));
-        assert_eq!(releases.get(), before + 1);
         let before = checks.get();
-        click(LogicalPosition::new(725., 375.));
+        click(LogicalPosition::new(680., 395.));
         assert_eq!(checks.get(), before + 1);
-        ui.set_update_version("0.2.0".into());
-        snapshot(&ui);
-        let before = updates.get();
-        click(LogicalPosition::new(680., 375.));
-        assert_eq!(updates.get(), before + 1);
-        ui.set_update_version("".into());
+        // A retry gets a full five seconds, even if the first result was still visible.
+        ui.set_update_failed(true);
+        advance_ms(16);
+        advance_ms(4000);
+        ui.set_update_busy(true);
+        ui.set_update_failed(false);
+        advance_ms(100);
+        ui.set_update_checked(true);
+        ui.set_update_busy(false);
+        advance_ms(16);
+        advance_ms(2000);
+        assert!(ui.get_update_checked());
+        advance_ms(3100);
+        assert!(!ui.get_update_checked());
         snapshot(&ui);
         click(LogicalPosition::new(570., 510.));
         assert_eq!(project.take(), Some(false));
         click(LogicalPosition::new(690., 510.));
         assert_eq!(project.take(), Some(true));
+        click(LogicalPosition::new(690., 330.));
+        ui.set_show_focus(true);
+        snapshot(&ui);
+        assert!(ui.get_history_open());
+        // Exercise scrolling on the original long release even if newer notes are short.
+        let versions = std::fs::read_dir("changelog")
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .count();
+        for _ in 1..versions {
+            crate::gamepad::send_key(&ui, slint::platform::Key::LeftArrow);
+        }
+        let top = snapshot(&ui);
+        window.dispatch_event(WindowEvent::KeyPressed {
+            text: slint::platform::Key::PageDown.into(),
+        });
+        window.dispatch_event(WindowEvent::KeyReleased {
+            text: slint::platform::Key::PageDown.into(),
+        });
+        let bottom = snapshot(&ui);
+        let changed = |start: usize, end: usize| {
+            (start..end).any(|y| {
+                let row = y * 1280 + 338..y * 1280 + 932;
+                top.as_slice()[row.clone()] != bottom.as_slice()[row]
+            })
+        };
+        assert!(!changed(90, 185), "the changelog header moved");
+        assert!(changed(200, 550), "Page Down did not scroll the notes");
+        assert!(!changed(580, 640), "the changelog footer moved");
+        let before = releases.get();
+        click(LogicalPosition::new(680., 151.));
+        assert_eq!(releases.get(), before + 1);
+        window.dispatch_event(WindowEvent::KeyPressed {
+            text: slint::platform::Key::Escape.into(),
+        });
+        window.dispatch_event(WindowEvent::KeyReleased {
+            text: slint::platform::Key::Escape.into(),
+        });
+        assert!(!ui.get_history_open());
         assert_eq!(ui.get_mode(), AppMode::About);
         snapshot(&ui);
         window.dispatch_event(WindowEvent::KeyPressed {

@@ -75,6 +75,7 @@ pub(crate) enum PadAction {
     Left,
     Right,
     ReleaseRow,
+    ScrollNotes(bool),
     Up,
     Down,
     Confirm,
@@ -107,6 +108,7 @@ pub(crate) fn spawn_gamepad(ui: &MainWindow, shared: Arc<Mutex<SharedState>>) {
         };
         let mut horizontal = None;
         let mut last_stick = Instant::now() - Duration::from_secs(1);
+        let mut last_scroll = last_stick;
         loop {
             while let Some(gilrs::Event { id, event, .. }) = gilrs.next_event() {
                 if matches!(event, gilrs::EventType::Disconnected)
@@ -171,6 +173,13 @@ pub(crate) fn spawn_gamepad(ui: &MainWindow, shared: Arc<Mutex<SharedState>>) {
                         } else {
                             None
                         }
+                    }
+                    gilrs::EventType::AxisChanged(gilrs::Axis::RightStickY, value, _)
+                        if value.abs() >= 0.55
+                            && last_scroll.elapsed() >= Duration::from_millis(220) =>
+                    {
+                        last_scroll = Instant::now();
+                        Some(PadAction::ScrollNotes(value > 0.))
                     }
                     gilrs::EventType::AxisChanged(gilrs::Axis::LeftStickY, value, _) => {
                         if value.abs() < 0.55 || last_stick.elapsed() < Duration::from_millis(220) {
@@ -284,6 +293,20 @@ pub(crate) fn send_text(ui: &MainWindow, text: SharedString) {
 
 fn apply_mode_pad(ui: &MainWindow, state: &AppState, action: PadAction) {
     let shelf = ui.get_mode() == AppMode::Shelf;
+    if ui.get_mode() == AppMode::About && ui.get_history_open() {
+        let key = match action {
+            PadAction::FilterPrev => Key::LeftArrow,
+            PadAction::FilterNext => Key::RightArrow,
+            PadAction::Left => Key::Backtab,
+            PadAction::Right => Key::Tab,
+            PadAction::Up => Key::UpArrow,
+            PadAction::Down => Key::DownArrow,
+            PadAction::Confirm => Key::Return,
+            PadAction::Back => Key::Escape,
+            _ => return,
+        };
+        return send_key(ui, key);
+    }
     if ui.get_mode() == AppMode::GameMenu {
         let key = match action {
             PadAction::Back => Key::Escape,
@@ -301,7 +324,10 @@ fn apply_mode_pad(ui: &MainWindow, state: &AppState, action: PadAction) {
         PadAction::Back => send_key(ui, Key::Escape),
         PadAction::Left if row => ui.invoke_step_game(-1, true),
         PadAction::Right if row => ui.invoke_step_game(1, true),
-        PadAction::ReleaseRow | PadAction::CursorLeft | PadAction::CursorRight => {}
+        PadAction::ScrollNotes(_)
+        | PadAction::ReleaseRow
+        | PadAction::CursorLeft
+        | PadAction::CursorRight => {}
         PadAction::Up if row => send_key(ui, Key::Backtab),
         PadAction::Down if row => send_key(ui, Key::Tab),
         PadAction::Left => crate::navigation::step(ui, -1, 0),
@@ -335,6 +361,14 @@ pub(crate) fn apply_pad(ui: &slint::Weak<MainWindow>, state: &AppState, action: 
         ui.invoke_release_pad();
         return;
     }
+    let action = match action {
+        PadAction::ScrollNotes(_) if ui.get_mode() != AppMode::About || !ui.get_history_open() => {
+            return
+        }
+        PadAction::ScrollNotes(true) => PadAction::Up,
+        PadAction::ScrollNotes(false) => PadAction::Down,
+        other => other,
+    };
     ui.set_show_focus(true);
     ui.set_pad_hints(true);
     if ui.get_keyboard_open() {

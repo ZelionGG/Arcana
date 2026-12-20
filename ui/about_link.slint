@@ -1,0 +1,58 @@
+import { IconDisplay, IconSet } from "@lucide";
+import { ButtonFocus } from "chrome.slint";
+import { Controls, Palette } from "theme.slint";
+
+export component AboutLink inherits Rectangle {
+    in property <string> label;
+    in property <bool> github;
+    in property <bool> internal;
+    in property <bool> enabled;
+    callback clicked();
+    property <color> ink: touch.has-hover ? Palette.link-hover : Palette.link;
+    animate ink { duration: Controls.feedback; easing: ease-out; }
+    width: row.preferred-width + 24px;
+    height: 40px;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    row := HorizontalLayout {
+        alignment: center;
+        cross-axis-alignment: center;
+        spacing: 6px;
+        if root.github: Image {
+            source: @image-url("../assets/github.svg");
+            width: 16px;
+            height: 16px;
+            colorize: root.ink;
+        }
+        Rectangle {
+            width: caption.preferred-width;
+            height: caption.preferred-height;
+            caption := Text { text: root.label; font-size: 15px; color: root.ink; }
+            Rectangle {
+                y: parent.height;
+                width: parent.width;
+                height: 1px;
+                background: root.ink;
+                opacity: touch.has-hover ? 1 : 0;
+                animate opacity { duration: Controls.feedback; easing: ease-out; }
+            }
+        }
+        IconDisplay {
+            icon: root.internal ? IconSet.ChevronRight : IconSet.ExternalLink;
+            size: 14px;
+            stroke: root.ink;
+            stroke-width: 1.85;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    ButtonFocus {
+        enabled: root.enabled;
+        border-radius: 10px;
+        activate => { root.clicked(); }
+    }
+}
