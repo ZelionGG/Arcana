@@ -75,7 +75,9 @@ export component AboutDialog inherits Rectangle {
                             spacing: 3px;
                             Text { text: @tr("Updates"); font-size: 15px; font-weight: 600; color: Palette.cream; horizontal-alignment: center; }
                             Text {
-                                color: Palette.muted;
+                                color: root.busy ? Palette.muted : root.failed ? Palette.warn
+                                    : update-card.offer ? Palette.link
+                                    : root.checked ? Palette.running : Palette.muted;
                                 font-size: 14px;
                                 horizontal-alignment: center;
                                 overflow: elide;
