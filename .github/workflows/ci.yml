@@ -3,7 +3,13 @@ name: ci
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'assets/screenshots/**'
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'assets/screenshots/**'
   workflow_call:
     inputs:
       version:
