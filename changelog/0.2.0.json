@@ -1,0 +1,84 @@
+{
+  "date": {
+    "en": "December 22, 2026",
+    "fr": "22 décembre 2026"
+  },
+  "sections": [
+    {
+      "icon": "Library",
+      "title": {
+        "en": "Library",
+        "fr": "Bibliothèque"
+      },
+      "notes": [
+        {
+          "en": "Sort games by date added, title, last played, playtime or release year. Arcana remembers your choice after a restart.",
+          "fr": "Triez vos jeux par date d’ajout, titre, dernière partie, temps de jeu ou année de sortie. Arcana conserve votre choix au redémarrage."
+        },
+        {
+          "en": "Create, rename or delete categories and organize several games at once.",
+          "fr": "Créez, renommez ou supprimez des catégories et classez plusieurs jeux à la fois."
+        },
+        {
+          "en": "Choose which filters to show, pin your favorite categories and search the full list.",
+          "fr": "Choisissez les filtres à afficher, épinglez vos catégories préférées et retrouvez les autres grâce à la recherche."
+        },
+        {
+          "en": "The game row now stays in place when tile details change.",
+          "fr": "La rangée de jeux reste en place quand les informations des vignettes changent."
+        }
+      ]
+    },
+    {
+      "icon": "Play",
+      "title": {
+        "en": "Game menu and launch",
+        "fr": "Menu des jeux et lancement"
+      },
+      "notes": [
+        {
+          "en": "Right-click any game to launch it, change its categories or edit its artwork without changing your selection.",
+          "fr": "Faites un clic droit sur un jeu pour le lancer, modifier ses catégories ou changer ses illustrations sans perdre votre sélection."
+        },
+        {
+          "en": "Open the game folder, Windows prefix or launch log from the Files menu when available.",
+          "fr": "Depuis le menu Fichiers, accédez au dossier du jeu, au préfixe Windows ou au journal de lancement selon leur disponibilité."
+        },
+        {
+          "en": "The launch screen now shows the game you’re starting right away, even when another game is selected.",
+          "fr": "L’écran de lancement affiche dès le départ le bon jeu, même si un autre est sélectionné."
+        }
+      ]
+    },
+    {
+      "icon": "Gamepad2",
+      "title": {
+        "en": "Controller",
+        "fr": "Manette"
+      },
+      "notes": [
+        {
+          "en": "Press A in a text field to search or type with the on-screen keyboard. Switch between AZERTY and QWERTY with LB.",
+          "fr": "Appuyez sur A dans un champ de texte pour lancer une recherche ou écrire avec le clavier virtuel. Passez de l’AZERTY au QWERTY avec LB."
+        }
+      ]
+    },
+    {
+      "icon": "Info",
+      "title": {
+        "en": "About Arcana",
+        "fr": "À propos d’Arcana"
+      },
+      "notes": [
+        {
+          "en": "Select ⓘ next to Settings to see your installed version. Open What’s new to read the 10 latest release notes offline or browse the full history on GitHub.",
+          "fr": "Sélectionnez ⓘ à côté des paramètres pour voir la version installée. Dans Nouveautés, consultez les 10 dernières versions hors ligne ou accédez à l’historique complet sur GitHub."
+        },
+        {
+          "en": "Arcana checks GitHub for updates at startup up to once a day. You can turn off automatic checks in Settings or check manually from About.",
+          "fr": "Au démarrage, Arcana vérifie les mises à jour sur GitHub au maximum une fois par jour. Vous pouvez désactiver cette vérification dans les paramètres ou la lancer depuis À propos d’Arcana."
+        }
+      ]
+    }
+  ]
+}
