@@ -877,3 +877,6 @@ msgstr "Version précédente"
 
 msgid "Next version"
 msgstr "Version suivante"
+
+msgid "View all releases on GitHub"
+msgstr "Voir tout l’historique sur GitHub"

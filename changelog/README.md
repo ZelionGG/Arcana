@@ -1,8 +1,9 @@
 # Release notes
 
 Copy [0.1.0.json](0.1.0.json) to `MAJOR.MINOR.PATCH.json` in this directory.
-Use the stable GitHub tag without its leading `v`. Every JSON file here ships
-with Arcana, so keep drafts elsewhere.
+Use the stable GitHub tag without its leading `v`. Keep all published notes here and drafts elsewhere.
+Arcana embeds only the 10 newest releases. The oldest one in the dialog links
+to the full release history on GitHub.
 
 - Write the release date in English (`en`) and French (`fr`).
 - Give each section a Lucide Slint `IconSet` name such as `Library`, `Gamepad2`,

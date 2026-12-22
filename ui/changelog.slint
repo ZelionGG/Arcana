@@ -9,10 +9,12 @@ export component Changelog inherits FocusScope {
     in property <bool> active;
     in property <string> version;
     callback open-release(string);
+    callback open-history();
     callback back();
     property <int> index: 0;
     property <[Release]> releases: ChangelogData.releases;
     property <Release> release: root.releases[root.index];
+    property <bool> installed: root.release.version == root.version;
     changed index => { scroll.content-y = 0px; }
     width: 684px;
     in property <length> limit;
@@ -119,7 +121,22 @@ export component Changelog inherits FocusScope {
             HorizontalLayout {
                 height: 80px;
                 cross-axis-alignment: center;
-                Text { text: root.release.version == root.version ? @tr("Installed version") : ""; font-size: 14px; color: Palette.muted; }
+                if root.installed: Text {
+                    text: @tr("Installed version");
+                    horizontal-stretch: 0;
+                    font-size: 14px;
+                    color: Palette.muted;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 40px;
+                    if root.index == root.releases.length - 1: AboutLink {
+                        x: root.installed ? 4px : -12px;
+                        label: @tr("View all releases on GitHub");
+                        enabled: root.active;
+                        clicked => { root.open-history(); }
+                    }
+                }
                 DialogButton {
                     width: 96px;
                     label: @tr("Back");

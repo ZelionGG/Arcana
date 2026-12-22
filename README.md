@@ -44,7 +44,7 @@ On first launch, import installed Steam games or bring over all or part of your 
 
 Steam and Epic games open through their own launchers. Other Windows games run through umu and Proton.
 
-[Learn the controls](docs/guide.md#keyboard-and-controller) · [Back up your library](docs/guide.md#settings-and-backups) · [Check for updates](docs/guide.md#updates-and-release-notes)
+[Learn the controls](docs/guide.md#keyboard-and-controller) · [Back up your library](docs/guide.md#settings-and-backups) · [Updates and release notes](docs/guide.md#updates-and-release-notes)
 
 ## Build it yourself
 

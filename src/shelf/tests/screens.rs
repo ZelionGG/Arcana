@@ -587,9 +587,20 @@ fn about_opens_with_and_without_the_clock_and_closes_on_return() {
     let weak = ui.as_weak();
     ui.on_close_panel(move || weak.unwrap().set_mode(AppMode::Shelf));
     let releases = std::rc::Rc::new(std::cell::Cell::new(0));
+    let history = std::rc::Rc::new(std::cell::Cell::new(false));
+    let opened = history.clone();
+    ui.on_open_history(move || opened.set(true));
+    let mut versions = std::fs::read_dir("changelog")
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .map(|path| semver::Version::parse(path.file_stem().unwrap().to_str().unwrap()).unwrap())
+        .collect::<Vec<_>>();
+    versions.sort();
+    let oldest = versions[versions.len().saturating_sub(10)].to_string();
     let seen = releases.clone();
     ui.on_open_release(move |version| {
-        assert_eq!(version.as_str(), "0.1.0");
+        assert_eq!(version.as_str(), oldest);
         seen.set(seen.get() + 1);
     });
     let project = std::rc::Rc::new(std::cell::Cell::new(None));
@@ -677,13 +688,11 @@ fn about_opens_with_and_without_the_clock_and_closes_on_return() {
         ui.set_show_focus(true);
         snapshot(&ui);
         assert!(ui.get_history_open());
-        // Exercise scrolling on the original long release even if newer notes are short.
-        let versions = std::fs::read_dir("changelog")
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-            .count();
-        for _ in 1..versions {
+        if versions.len() > 1 {
+            click(LogicalPosition::new(500., 600.));
+            assert!(!history.take());
+        }
+        for _ in 0..10 {
             crate::gamepad::send_key(&ui, slint::platform::Key::LeftArrow);
         }
         let top = snapshot(&ui);
@@ -703,6 +712,8 @@ fn about_opens_with_and_without_the_clock_and_closes_on_return() {
         assert!(!changed(90, 185), "the changelog header moved");
         assert!(changed(200, 550), "Page Down did not scroll the notes");
         assert!(!changed(580, 640), "the changelog footer moved");
+        click(LogicalPosition::new(500., 600.));
+        assert!(history.take());
         let before = releases.get();
         click(LogicalPosition::new(680., 151.));
         assert_eq!(releases.get(), before + 1);

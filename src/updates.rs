@@ -103,6 +103,7 @@ pub(crate) fn attach(ui: &MainWindow, automatic: bool) {
         }
     });
     let weak = ui.as_weak();
+    ui.on_open_history(|| open_external("https://github.com/ZelionGG/Arcana/releases"));
     ui.on_open_release(|version| open_release(&version));
     ui.on_open_update(move || {
         if let Some(ui) = weak.upgrade() {

@@ -49,6 +49,7 @@ pub fn generate() -> PathBuf {
     );
     releases.sort_by(|a, b| b.0.cmp(&a.0));
 
+    releases.truncate(10);
     let mut source = String::from(
         r#"
 import { Icon, IconSet } from "@lucide";

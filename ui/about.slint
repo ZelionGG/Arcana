@@ -17,6 +17,7 @@ export component AboutDialog inherits Rectangle {
     opacity: root.progress;
     callback open-project(bool);
     callback open-release(string);
+    callback open-history();
     callback close();
     width: 100%;
     height: 100%;
@@ -137,6 +138,7 @@ export component AboutDialog inherits Rectangle {
         y: (parent.height - self.height) / 2 + 12px * (1 - root.progress);
         active: root.active;
         version: root.version;
+        open-history => { root.open-history(); }
         open-release(v) => { root.open-release(v); }
         back => { root.history-open = false; }
     }

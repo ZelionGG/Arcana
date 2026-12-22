@@ -156,6 +156,7 @@ export component MainWindow inherits Window {
         }
     }
     callback open-release(string);
+    callback open-history();
     callback request-settings();
     callback request-visuals();
     callback close-panel();
@@ -1060,6 +1061,7 @@ export component MainWindow inherits Window {
         check-update => { root.check-update(); }
         open-update => { root.open-update(); }
         version: root.app-version;
+        open-history => { root.open-history(); }
         open-release(v) => { root.open-release(v); }
         open-project(issues) => { root.open-project(issues); }
         close => { root.close-panel(); }
