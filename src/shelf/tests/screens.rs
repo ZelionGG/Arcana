@@ -684,11 +684,25 @@ fn about_opens_with_and_without_the_clock_and_closes_on_return() {
         assert_eq!(project.take(), Some(false));
         click(LogicalPosition::new(690., 510.));
         assert_eq!(project.take(), Some(true));
+        let about = snapshot(&ui);
         click(LogicalPosition::new(690., 330.));
         ui.set_show_focus(true);
-        snapshot(&ui);
+        advance_ms(16);
+        advance_ms(80);
+        let opening = window.take_snapshot().unwrap();
+        let latest = snapshot(&ui);
         assert!(ui.get_history_open());
+        assert!(opening.as_slice() != about.as_slice());
+        assert!(opening.as_slice() != latest.as_slice());
         if versions.len() > 1 {
+            crate::gamepad::send_key(&ui, slint::platform::Key::LeftArrow);
+            advance_ms(16);
+            advance_ms(60);
+            let sliding = window.take_snapshot().unwrap();
+            assert!(sliding.as_slice() != latest.as_slice());
+            crate::gamepad::send_key(&ui, slint::platform::Key::RightArrow);
+            let restored = snapshot(&ui);
+            assert!(restored.as_slice() == latest.as_slice());
             click(LogicalPosition::new(500., 600.));
             assert!(!history.take());
         }
@@ -717,15 +731,18 @@ fn about_opens_with_and_without_the_clock_and_closes_on_return() {
         let before = releases.get();
         click(LogicalPosition::new(680., 151.));
         assert_eq!(releases.get(), before + 1);
-        window.dispatch_event(WindowEvent::KeyPressed {
-            text: slint::platform::Key::Escape.into(),
-        });
-        window.dispatch_event(WindowEvent::KeyReleased {
-            text: slint::platform::Key::Escape.into(),
-        });
+        if empty {
+            crate::gamepad::send_key(&ui, slint::platform::Key::Escape);
+        } else {
+            click(LogicalPosition::new(900., 608.));
+        }
         assert!(!ui.get_history_open());
         assert_eq!(ui.get_mode(), AppMode::About);
-        snapshot(&ui);
+        advance_ms(16);
+        advance_ms(70);
+        let returning = window.take_snapshot().unwrap();
+        let returned = snapshot(&ui);
+        assert!(returning.as_slice() != returned.as_slice());
         window.dispatch_event(WindowEvent::KeyPressed {
             text: slint::platform::Key::Return.into(),
         });
