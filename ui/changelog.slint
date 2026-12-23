@@ -37,7 +37,10 @@ export component Changelog inherits FocusScope {
     in property <length> limit;
     height: min(root.limit, 720px);
     capture-key-pressed(event) => {
-        if event.text == Key.LeftArrow {
+        if !root.active { return reject; }
+        if event.text == Key.Escape {
+            root.back();
+        } else if event.text == Key.LeftArrow {
             root.index = min(root.index + 1, root.releases.length - 1);
         } else if event.text == Key.RightArrow {
             root.index = max(root.index - 1, 0);

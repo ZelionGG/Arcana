@@ -577,15 +577,18 @@ fn play_returns_to_the_bottom_only_after_browsing_stops() {
 
 #[test]
 fn about_opens_with_and_without_the_clock_and_closes_on_return() {
-    let _ = slint::platform::set_platform(Box::new(TestPlatform));
-    let ui = MainWindow::new().unwrap();
+    use crate::gamepad::{apply_pad, PadAction};
+    if !crate::test_home::isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    crate::art_panel::attach(&ui, &state);
+    super::attach(&ui, &state);
     let window = ui.window();
     window.set_size(PhysicalSize::new(1280, 720));
     window.dispatch_event(WindowEvent::WindowActiveChanged(true));
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     ui.set_current_clock("21:30".into());
-    let weak = ui.as_weak();
-    ui.on_close_panel(move || weak.unwrap().set_mode(AppMode::Shelf));
     let releases = std::rc::Rc::new(std::cell::Cell::new(0));
     let history = std::rc::Rc::new(std::cell::Cell::new(false));
     let opened = history.clone();
@@ -684,6 +687,21 @@ fn about_opens_with_and_without_the_clock_and_closes_on_return() {
         assert_eq!(project.take(), Some(false));
         click(LogicalPosition::new(690., 510.));
         assert_eq!(project.take(), Some(true));
+        // Reverse the transition before the incoming view has settled.
+        click(LogicalPosition::new(690., 330.));
+        advance_ms(16);
+        advance_ms(60);
+        window.take_snapshot().unwrap();
+        assert!(ui.get_history_open());
+        apply_pad(&ui.as_weak(), &state, PadAction::Back);
+        assert!(!ui.get_history_open());
+        assert_eq!(ui.get_mode(), AppMode::About);
+        snapshot(&ui);
+        apply_pad(&ui.as_weak(), &state, PadAction::Confirm);
+        assert_eq!(ui.get_mode(), AppMode::Shelf);
+        snapshot(&ui);
+        click(LogicalPosition::new(x, 30.));
+        assert_eq!(ui.get_mode(), AppMode::About);
         let about = snapshot(&ui);
         click(LogicalPosition::new(690., 330.));
         ui.set_show_focus(true);

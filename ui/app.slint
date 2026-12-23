@@ -661,9 +661,7 @@ export component MainWindow inherits Window {
                 }
             } else if HiddenPinBridge.open {
                 HiddenPinBridge.handle-key(event.text)
-            } else if root.mode == AppMode.about && root.history-open && event.text != Key.Escape {
-                reject
-            } else if root.mode == AppMode.game-menu {
+            } else if root.mode == AppMode.game-menu || (root.mode == AppMode.about && root.history-open) {
                 reject
             } else if root.mode == AppMode.shelf && !root.search-focused && event.modifiers.shift && event.text == Key.F10 && root.cards.length > 0 {
                 root.show-menu(root.cards[root.selected].id, root.focus-x + root.sel-outer, root.tile-top + root.sel-outer);
@@ -695,9 +693,6 @@ export component MainWindow inherits Window {
                 accept
             } else if event.text == Key.Escape && root.mode == AppMode.category-manager {
                 Categories.act(CategoryAction.cancel, 0, "");
-                accept
-            } else if event.text == Key.Escape && root.mode == AppMode.about && root.history-open {
-                root.history-open = false;
                 accept
             } else if event.text == Key.Escape && root.mode != AppMode.shelf {
                 root.close-panel();

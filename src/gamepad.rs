@@ -292,33 +292,25 @@ pub(crate) fn send_text(ui: &MainWindow, text: SharedString) {
 }
 
 fn apply_mode_pad(ui: &MainWindow, state: &AppState, action: PadAction) {
-    let shelf = ui.get_mode() == AppMode::Shelf;
-    if ui.get_mode() == AppMode::About && ui.get_history_open() {
+    let mode = ui.get_mode();
+    let history = mode == AppMode::About && ui.get_history_open();
+    if history || mode == AppMode::GameMenu {
         let key = match action {
-            PadAction::FilterPrev => Key::LeftArrow,
-            PadAction::FilterNext => Key::RightArrow,
-            PadAction::Left => Key::Backtab,
-            PadAction::Right => Key::Tab,
-            PadAction::Up => Key::UpArrow,
-            PadAction::Down => Key::DownArrow,
-            PadAction::Confirm => Key::Return,
-            PadAction::Back => Key::Escape,
-            _ => return,
-        };
-        return send_key(ui, key);
-    }
-    if ui.get_mode() == AppMode::GameMenu {
-        let key = match action {
-            PadAction::Back => Key::Escape,
-            PadAction::Up => Key::UpArrow,
-            PadAction::Down => Key::DownArrow,
+            PadAction::FilterPrev if history => Key::LeftArrow,
+            PadAction::FilterNext if history => Key::RightArrow,
+            PadAction::Left if history => Key::Backtab,
+            PadAction::Right if history => Key::Tab,
             PadAction::Left => Key::LeftArrow,
             PadAction::Right => Key::RightArrow,
+            PadAction::Up => Key::UpArrow,
+            PadAction::Down => Key::DownArrow,
             PadAction::Confirm => Key::Return,
+            PadAction::Back => Key::Escape,
             _ => return,
         };
         return send_key(ui, key);
     }
+    let shelf = mode == AppMode::Shelf;
     let row = shelf && ui.get_window_focused();
     match action {
         PadAction::Back => send_key(ui, Key::Escape),
