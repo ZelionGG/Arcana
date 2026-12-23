@@ -2,7 +2,7 @@ use crate::{app_state::open_external, now_unix, paths, MainWindow};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use slint::ComponentHandle;
-use std::{fs, time::Duration};
+use std::{fs, path::Path, time::Duration};
 
 #[derive(Default, Deserialize, Serialize)]
 struct Cache {
@@ -21,15 +21,14 @@ fn stable(tag: &str) -> Option<Version> {
     (v.pre.is_empty() && v.build.is_empty()).then_some(v)
 }
 
-fn latest() -> Option<String> {
-    let body = ureq::get("https://api.github.com/repos/ZelionGG/Arcana/releases/latest")
+fn fetch_latest() -> Option<String> {
+    ureq::get("https://api.github.com/repos/ZelionGG/Arcana/releases/latest")
         .set("User-Agent", "Arcana")
         .timeout(Duration::from_secs(10))
         .call()
         .ok()?
         .into_string()
-        .ok()?;
-    release_tag(&body)
+        .ok()
 }
 
 fn release_tag(body: &str) -> Option<String> {
@@ -42,17 +41,41 @@ fn release_tag(body: &str) -> Option<String> {
     Some(tag.to_owned())
 }
 
-fn display(ui: &MainWindow, cache: &Cache) {
-    let installed = Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
-    let version = cache.latest.as_deref().and_then(stable);
-    ui.set_update_checked(version.is_some());
-    ui.set_update_version(
-        version
-            .filter(|v| v > &installed)
-            .map(|v| v.to_string())
-            .unwrap_or_default()
-            .into(),
-    );
+struct CheckResult {
+    offer: Option<Version>,
+    verified: bool,
+}
+
+fn refresh(
+    path: &Path,
+    now: u64,
+    manual: bool,
+    installed: &Version,
+    fetch: impl FnOnce() -> Option<String>,
+) -> CheckResult {
+    let mut cache: Cache = fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let mut verified = false;
+    if manual || cache.due(now) {
+        cache.attempted = now;
+        if let Some(tag) = fetch().and_then(|body| release_tag(&body)) {
+            cache.latest = Some(tag);
+            verified = true;
+        }
+        if let Ok(bytes) = serde_json::to_vec(&cache) {
+            let _ = fs::write(path, bytes);
+        }
+    }
+    CheckResult {
+        offer: cache
+            .latest
+            .as_deref()
+            .and_then(stable)
+            .filter(|v| v > installed),
+        verified,
+    }
 }
 
 fn check(ui: &MainWindow, manual: bool) {
@@ -64,24 +87,19 @@ fn check(ui: &MainWindow, manual: bool) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let path = paths::data_dir().join("update-check.json");
-        let mut cache: Cache = fs::read(&path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        let now = now_unix();
-        let mut failed = false;
-        if manual || cache.due(now) {
-            cache.attempted = now;
-            cache.latest = latest();
-            failed = cache.latest.is_none();
-            if let Ok(bytes) = serde_json::to_vec(&cache) {
-                let _ = fs::write(path, bytes);
-            }
-        }
+        let installed = Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
+        let result = refresh(&path, now_unix(), manual, &installed, fetch_latest);
         let _ = weak.upgrade_in_event_loop(move |ui| {
-            display(&ui, &cache);
+            ui.set_update_checked(result.verified);
+            ui.set_update_version(
+                result
+                    .offer
+                    .map(|v| v.to_string())
+                    .unwrap_or_default()
+                    .into(),
+            );
+            ui.set_update_failed(manual && !result.verified);
             ui.set_update_busy(false);
-            ui.set_update_failed(manual && failed);
         });
     });
 }
@@ -127,6 +145,56 @@ mod tests {
         assert!(release_tag(&stable.replace("v1.2.3", "v2.0.0-rc.1")).is_none());
         assert!(release_tag(r#"{"message":"Not Found","status":"404"}"#).is_none());
         assert!(release_tag("offline").is_none());
+    }
+
+    fn release(tag: &str) -> Option<String> {
+        Some(format!(
+            r#"{{"tag_name":"{tag}","draft":false,"prerelease":false}}"#
+        ))
+    }
+
+    #[test]
+    fn cached_offer_survives_failure_and_restart_until_a_valid_response() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("update-check.json");
+        let installed = Version::new(1, 0, 0);
+        let check = |now, manual, fetch: fn() -> Option<String>| {
+            refresh(&path, now, manual, &installed, fetch)
+        };
+        let first = check(100, false, || release("v1.1.0"));
+        assert!(first.verified);
+        assert_eq!(first.offer, Some(Version::new(1, 1, 0)));
+        for result in [
+            check(200, true, || None),
+            check(86599, false, || panic!("too early")),
+            check(86600, false, || None),
+            check(86601, true, || Some("invalid".into())),
+        ] {
+            assert!(!result.verified);
+            assert_eq!(result.offer, first.offer);
+        }
+        let recovered = check(86602, true, || release("v1.2.0"));
+        assert!(recovered.verified);
+        assert_eq!(recovered.offer, Some(Version::new(1, 2, 0)));
+        for tag in ["v1.0.0", "v0.9.0"] {
+            let current = refresh(&path, 86603, true, &installed, || release(tag));
+            assert!(current.verified && current.offer.is_none());
+            let cached = check(86604, false, || panic!("too early"));
+            assert!(!cached.verified && cached.offer.is_none());
+        }
+    }
+
+    #[test]
+    fn first_failure_has_no_offer() {
+        let dir = tempfile::tempdir().unwrap();
+        let result = refresh(
+            &dir.path().join("update-check.json"),
+            100,
+            true,
+            &Version::new(1, 0, 0),
+            || None,
+        );
+        assert!(!result.verified && result.offer.is_none());
     }
 
     #[test]

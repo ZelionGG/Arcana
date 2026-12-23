@@ -32,7 +32,7 @@ Close running games and wait for installations and artwork updates before restor
 
 Select the **ⓘ** next to Settings in the upper right to see your Arcana version, visit GitHub or report a bug. Choose **What's new** below the title to read highlights from the 10 latest releases offline. On the oldest available version, select **View all releases on GitHub** to browse the full history. Scroll with the mouse wheel, Up and Down, the D-pad or the right stick. When several versions are listed, switch between them with the arrows or LB and RB. Select **GitHub** beside the date to open the release notes for that version.
 
-At startup Arcana checks GitHub for a stable release at most once every 24 hours. Turn this off in **Settings → General → Startup**. A cream dot on **ⓘ** means a newer version is available. Open **ⓘ** and select **Check now** to check manually. The result clears after five seconds unless a new release is available. In that case, **View on GitHub** stays visible. Download and install it yourself. Automatic checks stay quiet when offline.
+At startup Arcana checks GitHub for a stable release at most once every 24 hours. Turn this off in **Settings → General → Startup**. A cream dot on **ⓘ** means a newer version is available. Open **ⓘ** and select **Check now** to check manually. The result clears after five seconds unless a new release is available. In that case, **View on GitHub** stays visible. Download and install it yourself. Automatic checks stay quiet when offline. If a manual check fails, **Retry** appears for five seconds. Arcana then restores the GitHub link for any newer version it remembers and labels it as the last known version.
 
 ## Features
 

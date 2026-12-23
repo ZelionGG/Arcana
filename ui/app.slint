@@ -129,7 +129,7 @@ export component MainWindow inherits Window {
     in-out property <bool> update-checked;
     Timer {
         interval: 5s;
-        running: !root.update-busy && root.update-version == "" && (root.update-failed || root.update-checked);
+        running: !root.update-busy && (root.update-failed || (root.update-checked && root.update-version == ""));
         triggered => {
             root.update-failed = false;
             root.update-checked = false;

@@ -633,27 +633,41 @@ fn about_opens_with_and_without_the_clock_and_closes_on_return() {
         click(LogicalPosition::new(x, 30.));
         assert_eq!(ui.get_mode(), AppMode::About);
         let idle = snapshot(&ui);
-        for phase in ["busy", "failed", "current", "available"] {
+        for phase in [
+            "busy",
+            "failed",
+            "current",
+            "available",
+            "cached",
+            "failed-cached",
+        ] {
+            let failed = matches!(phase, "failed" | "failed-cached");
+            let verified = matches!(phase, "current" | "available");
+            let has_version = matches!(phase, "available" | "cached" | "failed-cached");
+            let offer = has_version && !failed;
             ui.set_update_busy(phase == "busy");
-            ui.set_update_failed(phase == "failed");
-            ui.set_update_checked(phase == "current");
-            ui.set_update_version(if phase == "available" { "0.2.0" } else { "" }.into());
+            ui.set_update_failed(failed);
+            ui.set_update_checked(verified);
+            ui.set_update_version(if has_version { "0.2.0" } else { "" }.into());
             let frame = snapshot(&ui);
             let before = checks.get();
             let opened = updates.get();
             click(LogicalPosition::new(680., 395.));
-            assert_eq!(
-                checks.get() - before,
-                i32::from(matches!(phase, "failed" | "current"))
-            );
-            assert_eq!(updates.get() - opened, i32::from(phase == "available"));
+            assert_eq!(checks.get() - before, i32::from(!offer && phase != "busy"));
+            assert_eq!(updates.get() - opened, i32::from(offer));
             advance_ms(3000);
-            assert_eq!(ui.get_update_failed(), phase == "failed");
-            assert_eq!(ui.get_update_checked(), phase == "current");
+            assert_eq!(ui.get_update_failed(), failed);
+            assert_eq!(ui.get_update_checked(), verified);
             advance_ms(2200);
-            assert!(!ui.get_update_failed() && !ui.get_update_checked());
+            assert!(!ui.get_update_failed());
+            assert_eq!(ui.get_update_checked(), phase == "available");
             assert_eq!(ui.get_update_busy(), phase == "busy");
-            assert_eq!(!ui.get_update_version().is_empty(), phase == "available");
+            assert_eq!(!ui.get_update_version().is_empty(), has_version);
+            if phase == "failed-cached" {
+                snapshot(&ui);
+                click(LogicalPosition::new(680., 395.));
+                assert_eq!(updates.get(), opened + 1);
+            }
             // The heading, description and credits stay put as the update card changes.
             for y in (130..350).chain(430..490) {
                 let row = y * 1280 + 420..y * 1280 + 860;

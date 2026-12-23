@@ -77,7 +77,7 @@ export component AboutDialog inherits Rectangle {
             HorizontalLayout {
                 alignment: center;
                 update-card := Rectangle {
-                    property <bool> offer: root.update-version != "" && !root.busy;
+                    property <bool> offer: root.update-version != "" && !root.busy && !root.failed;
                     width: 360px;
                     height: 68px;
                     border-radius: 14px;
@@ -101,6 +101,7 @@ export component AboutDialog inherits Rectangle {
                                 horizontal-alignment: center;
                                 overflow: elide;
                                 text: root.busy ? @tr("Checking…") : root.failed ? @tr("Check failed")
+                                    : update-card.offer && !root.checked ? @tr("Last known version {}", root.update-version)
                                     : update-card.offer ? @tr("Version {} available", root.update-version)
                                     : root.checked ? @tr("Arcana is up to date") : @tr("Ready to check");
                             }

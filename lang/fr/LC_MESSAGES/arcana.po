@@ -718,6 +718,9 @@ msgstr "Vérification…"
 msgid "Check failed"
 msgstr "Vérification échouée"
 
+msgid "Last known version {}"
+msgstr "Version connue · {}"
+
 msgid "Version {} available"
 msgstr "Version {} disponible"
 
