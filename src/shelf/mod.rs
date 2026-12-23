@@ -838,6 +838,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
                 }
                 return;
             }
+            with_ui_caches(|c| c.browsing_backwards = next < ui_st.selected);
             ui_st.selected = next;
             ui_st.confirm_stop_for = None;
             (next, ui_st.visible_ids.get(next).cloned())
@@ -863,9 +864,11 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     });
 
     let ui_weak = ui.as_weak();
+    let rail_state = state.clone();
     ui.on_shelf_bumped(move || {
         if let Some(ui) = ui_weak.upgrade() {
             refresh_rail_covers(&ui);
+            crate::stage::warm_visible_banners(&ui, &rail_state);
             if ui.get_row_slide() {
                 schedule_row_rest(&ui);
             }

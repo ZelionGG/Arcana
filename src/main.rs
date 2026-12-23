@@ -29,6 +29,7 @@ mod app_state;
 mod archive_panel;
 mod art_panel;
 mod art_session;
+mod banner_cache;
 mod fetch;
 mod file_launch;
 mod game_menu;

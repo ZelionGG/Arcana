@@ -275,7 +275,7 @@ pub(crate) fn decode_detail_progressively(
     let hero_raw = if (bw, bh) == GAME_VIEWPORT {
         arcana::wallpaper::load_capped_hero_rgb(&fp.banner, bw, bh)
     } else {
-        arcana::wallpaper::load_hero_rgb_for_viewport(&fp.banner, bw, bh)
+        crate::banner_cache::load(&fp.banner, bw, bh)
     };
     if abort() {
         return None;

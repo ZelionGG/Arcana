@@ -93,6 +93,7 @@ pub(crate) struct DecodedDetail {
 pub(crate) struct DetailQueue {
     pub(crate) primary: Option<(u64, AssetFingerprint, bool)>,
     pub(crate) prefetch: Vec<AssetFingerprint>,
+    pub(crate) banners: Vec<String>,
 }
 
 pub(crate) struct DetailLoader {
@@ -152,11 +153,28 @@ impl DetailLoader {
         primary: Option<(AssetFingerprint, bool)>,
         prefetch: Vec<AssetFingerprint>,
     ) {
-        let gen_id = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let mut q = self.queue.lock().expect("detail queue");
+        let gen_id = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         q.primary = primary.map(|(fp, coalesce)| (gen_id, fp, coalesce));
         q.prefetch = prefetch;
-        self.cv.notify_one();
+        self.cv.notify_all();
+    }
+
+    // A neighbor can become the selection between any two decoding steps.
+    // Only adopt the next navigation request for this exact artwork and size.
+    pub(crate) fn promote(
+        &self,
+        fp: &AssetFingerprint,
+        viewport: (u32, u32, f32),
+        generation: u64,
+    ) -> Option<u64> {
+        let mut q = self.queue.lock().expect("detail queue");
+        let (next, requested, navigation) = q.primary.as_ref()?;
+        if *navigation && *next == generation + 1 && requested == fp && self.viewport() == viewport
+        {
+            return q.primary.take().map(|(id, _, _)| id);
+        }
+        None
     }
 
     pub(crate) fn prioritize_prefetch(&self, fp: AssetFingerprint) {
@@ -166,7 +184,7 @@ impl DetailLoader {
         }
         q.prefetch.retain(|other| other != &fp);
         q.prefetch.insert(0, fp);
-        self.cv.notify_one();
+        self.cv.notify_all();
     }
 
     pub(crate) fn enqueue_prefetch(&self, extra: Vec<AssetFingerprint>) {
@@ -185,7 +203,7 @@ impl DetailLoader {
             added = true;
         }
         if added {
-            self.cv.notify_one();
+            self.cv.notify_all();
         }
     }
 }
@@ -330,6 +348,7 @@ pub(crate) struct UiCaches {
     pub(crate) shelf_model: Option<Rc<VecModel<ShelfTile>>>,
     pub(crate) shelf_gen: u32,
     pub(crate) shown_hero_key: Option<String>,
+    pub(crate) browsing_backwards: bool,
     pub(crate) cover_paths: Vec<String>,
     pub(crate) cover_rows: HashSet<usize>,
     pub(crate) cover_cache: HashMap<String, CachedCoverEntry>,
@@ -625,6 +644,25 @@ mod tests {
             file.to_string_lossy().as_ref()
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn promote_only_matching_navigation_once() {
+        let loader = super::DetailLoader::new();
+        let fp = super::AssetFingerprint {
+            id: "next".into(),
+            banner: "b".into(),
+            logo: String::new(),
+            shots: vec![],
+        };
+        let viewport = loader.viewport();
+        loader.set_tasks(Some((fp.clone(), true)), vec![]);
+        assert_eq!(loader.promote(&fp, (0, 0, 1.0), 0), None);
+        assert_eq!(loader.promote(&fp, viewport, 1), None);
+        assert_eq!(loader.promote(&fp, viewport, 0), Some(1));
+        assert_eq!(loader.promote(&fp, viewport, 0), None);
+        loader.set_tasks(Some((fp.clone(), false)), vec![]);
+        assert_eq!(loader.promote(&fp, viewport, 1), None);
     }
 
     #[test]

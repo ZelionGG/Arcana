@@ -14,9 +14,9 @@ use crate::app_state::*;
 use crate::preview::PreviewPlayer;
 use crate::shelf::{publish, refresh_card_running};
 use crate::stage_cache::{
-    build_cached_detail, cached_cover_with_accent, clear_covers, decode_detail_assets,
-    decode_detail_progressively, detail_lru_contains, detail_lru_get, detail_lru_put,
-    fingerprint_of, forget_details_for, keep_detail_bucket, load_image,
+    build_cached_detail, cached_cover_with_accent, clear_covers, decode_detail_progressively,
+    detail_lru_contains, detail_lru_get, detail_lru_put, fingerprint_of, forget_details_for,
+    keep_detail_bucket, load_image,
 };
 use crate::{AppMode, LaunchBridge, MainWindow, NoticeKind};
 
@@ -411,7 +411,63 @@ pub(crate) fn sync_session_art(ui: &MainWindow, state: &AppState) {
     }
 }
 
+fn banner_order(
+    selected: usize,
+    first: usize,
+    count: usize,
+    len: usize,
+    backwards: bool,
+) -> Vec<usize> {
+    let mut rows: Vec<_> = (first..first.saturating_add(count).min(len))
+        .filter(|&i| i != selected)
+        .collect();
+    if backwards && first < selected {
+        rows.reverse();
+    }
+    let next = if backwards {
+        selected.checked_sub(1)
+    } else {
+        selected.checked_add(1)
+    };
+    if let Some(next) = next.filter(|&i| i < len && first.abs_diff(selected) <= 1) {
+        rows.retain(|&i| i != next);
+        rows.insert(0, next);
+    }
+    rows
+}
+
+pub(crate) fn warm_visible_banners(ui: &MainWindow, state: &AppState) {
+    let row = state.ui();
+    let shared = state.shared();
+    let mut paths = Vec::new();
+    if !ui.get_compact_art() && !row.visible_ids.is_empty() {
+        let stride = ui.get_stride().max(1.0);
+        let width = ui.window().size().width as f32 / ui.window().scale_factor();
+        let scroll = ui.get_clamped_scroll();
+        let first = (row.selected as f32 - scroll / stride).floor() as usize;
+        let backwards = with_ui_caches(|c| c.browsing_backwards);
+        let count = ((width / stride).ceil() as usize + 1).min(24);
+        for i in banner_order(row.selected, first, count, row.visible_ids.len(), backwards) {
+            if let Some(game) = shared
+                .library
+                .games
+                .iter()
+                .find(|g| g.id == row.visible_ids[i])
+            {
+                if !game.banner.is_empty() && !paths.contains(&game.banner) {
+                    paths.push(game.banner.clone());
+                }
+            }
+        }
+    }
+    let loader = &shared.loader;
+    paths.truncate(crate::banner_cache::warm_limit(loader.bucket()));
+    loader.queue.lock().expect("detail queue").banners = paths;
+    loader.cv.notify_all();
+}
+
 pub(crate) fn sync_selection(ui: &MainWindow, state: &AppState, coalesce: bool) {
+    warm_visible_banners(ui, state);
     let launch = ui.global::<LaunchBridge>();
     if ui.get_mode() == AppMode::Launching && launch.get_waiting_for_art() {
         let id = launch.get_launching_id();
@@ -429,10 +485,11 @@ pub(crate) fn sync_selection(ui: &MainWindow, state: &AppState, coalesce: bool) 
         let ui_st = state.ui();
         let shared = state.shared();
         let mut near = Vec::new();
-        for idx in [ui_st.selected.checked_add(1), ui_st.selected.checked_sub(1)]
-            .into_iter()
-            .flatten()
-        {
+        let mut adjacent = [ui_st.selected.checked_add(1), ui_st.selected.checked_sub(1)];
+        if with_ui_caches(|c| c.browsing_backwards) {
+            adjacent.reverse();
+        }
+        for idx in adjacent.into_iter().flatten() {
             if let Some(nid) = ui_st.visible_ids.get(idx) {
                 if let Some(ng) = shared.library.games.iter().find(|g| &g.id == nid) {
                     let nfp = fingerprint_of(ng);
@@ -501,11 +558,43 @@ pub(crate) fn sync_selection(ui: &MainWindow, state: &AppState, coalesce: bool) 
     loader.set_tasks(Some((fp, coalesce)), prefetch);
 }
 
+fn post_art(
+    ui: &slint::Weak<MainWindow>,
+    loader: &Arc<DetailLoader>,
+    gen_id: u64,
+    art: DecodedDetail,
+) {
+    let loader = loader.clone();
+    let _ = ui.upgrade_in_event_loop(move |window| {
+        if loader.generation.load(Ordering::SeqCst) == gen_id
+            && !window.global::<LaunchBridge>().get_waiting_for_art()
+        {
+            window.set_shots_pending(true);
+            apply_art(&window, &build_cached_detail(art));
+        }
+    });
+}
+
 pub(crate) fn spawn_detail_loader(
     ui: slint::Weak<MainWindow>,
     shared: Arc<Mutex<SharedState>>,
     loader: Arc<DetailLoader>,
 ) {
+    // Warm only the disk cache here. A slow screenshot row must not delay the
+    // other visible banners or occupy more slots in the decoded detail LRU.
+    let warm = loader.clone();
+    std::thread::spawn(move || loop {
+        let (path, (width, height)) = {
+            let mut queue = warm.queue.lock().expect("detail queue");
+            while queue.banners.is_empty() {
+                queue = warm.cv.wait(queue).expect("banner queue wait");
+            }
+            (queue.banners.remove(0), warm.bucket())
+        };
+        if (width, height) != GAME_VIEWPORT {
+            crate::banner_cache::warm(&path, width, height);
+        }
+    });
     std::thread::spawn(move || loop {
         let task = {
             let mut q = loader.queue.lock().expect("detail queue");
@@ -515,7 +604,10 @@ pub(crate) fn spawn_detail_loader(
             if let Some(primary) = q.primary.take() {
                 Ok(primary)
             } else {
-                Err(q.prefetch.remove(0))
+                Err((
+                    loader.generation.load(Ordering::SeqCst),
+                    q.prefetch.remove(0),
+                ))
             }
         };
 
@@ -540,21 +632,7 @@ pub(crate) fn spawn_detail_loader(
                     viewport,
                     || loader.generation.load(Ordering::SeqCst) != gen_id,
                     |art| {
-                        // Pixel buffers are shared. Only the complete detail enters the LRU.
-                        let art = art.clone();
-                        let ui = ui.clone();
-                        let loader = loader.clone();
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if loader.generation.load(Ordering::SeqCst) != gen_id {
-                                return;
-                            }
-                            if let Some(window) = ui.upgrade() {
-                                if !window.global::<LaunchBridge>().get_waiting_for_art() {
-                                    window.set_shots_pending(true);
-                                    apply_art(&window, &build_cached_detail(art));
-                                }
-                            }
-                        });
+                        post_art(&ui, &loader, gen_id, art.clone());
                     },
                 ) else {
                     continue;
@@ -580,13 +658,38 @@ pub(crate) fn spawn_detail_loader(
                     }
                 });
             }
-            Err(prefetch_fp) => {
-                let gen_id = loader.generation.load(Ordering::SeqCst);
-                let Some(decoded) = decode_detail_assets(prefetch_fp, viewport, || {
-                    loader.queue.lock().expect("detail queue").primary.is_some()
-                }) else {
+            Err((initial, prefetch_fp)) => {
+                let promoted = std::cell::Cell::new(None);
+                let ready = std::cell::RefCell::new(None);
+                let stale = || {
+                    if loader.generation.load(Ordering::SeqCst) == initial {
+                        return false;
+                    }
+                    if promoted.get().is_none() {
+                        promoted.set(loader.promote(&prefetch_fp, viewport, initial));
+                    }
+                    let Some(id) = promoted.get() else {
+                        return true;
+                    };
+                    if loader.generation.load(Ordering::SeqCst) != id {
+                        return true;
+                    }
+                    if let Some(art) = ready.take() {
+                        post_art(&ui, &loader, id, art);
+                    }
+                    false
+                };
+                let Some(decoded) =
+                    decode_detail_progressively(prefetch_fp.clone(), viewport, stale, |art| {
+                        ready.replace(Some(art.clone()));
+                    })
+                else {
                     continue;
                 };
+                if stale() {
+                    continue;
+                }
+                let gen_id = promoted.get().unwrap_or(initial);
                 {
                     // Play can request the same image while the menu prefetch is decoding.
                     let mut q = loader.queue.lock().expect("detail queue");
@@ -948,6 +1051,13 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState, loader: Arc<DetailLoader
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn warm_nearest_in_direction_and_respect_scrolled_range() {
+        assert_eq!(super::banner_order(3, 3, 4, 8, true), vec![2, 4, 5, 6]);
+        assert_eq!(super::banner_order(3, 3, 4, 6, false), vec![4, 5]);
+        assert_eq!(super::banner_order(0, 4, 3, 9, false), vec![4, 5, 6]);
+    }
+
     use super::hero_meta;
     use arcana::model::GameKind;
 
