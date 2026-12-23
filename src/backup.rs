@@ -155,7 +155,24 @@ pub fn recover_pending() -> Result<(), String> {
 }
 
 const PENDING: &str = ".restore-pending";
-const PARTS: [&str; 3] = ["library.json", "settings.json", "artwork"];
+const CATEGORY_MARKER: &[u8] = b"arcana-categories";
+
+// Recovery must use the same set of files even after the incoming files moved.
+fn journal_parts(stage: &Path) -> std::io::Result<&'static [&'static str]> {
+    match fs::read(stage.join(MARKER))?.as_slice() {
+        b"arcana" => Ok(&["library.json", "settings.json", "artwork"]),
+        CATEGORY_MARKER => Ok(&["library.json", "settings.json"]),
+        _ => Err(std::io::Error::other("Journal de restauration invalide")),
+    }
+}
+
+pub(crate) fn replace_categories(
+    data: &Path,
+    stage: &Path,
+) -> std::io::Result<(crate::model::Library, crate::model::AppSettings)> {
+    fs::write(stage.join(MARKER), CATEGORY_MARKER)?;
+    replace_data(data, stage)
+}
 
 fn replace_data(
     data: &Path,
@@ -163,10 +180,11 @@ fn replace_data(
 ) -> std::io::Result<(crate::model::Library, crate::model::AppSettings)> {
     use std::io::Error;
     let pending = data.join(PENDING);
+    let parts = journal_parts(stage)?;
     fs::create_dir(stage.join("old"))?;
     fs::rename(stage, &pending)?;
     let result = (|| {
-        for name in PARTS {
+        for &name in parts {
             let live = data.join(name);
             if live.is_symlink() {
                 return Err(Error::other("Destination invalide"));
@@ -198,10 +216,10 @@ pub(crate) fn rollback(data: &Path) -> std::io::Result<()> {
     if !pending.try_exists()? {
         return Ok(());
     }
-    if fs::read(pending.join(MARKER))? != b"arcana" || !pending.join("old").is_dir() {
+    if !pending.join("old").is_dir() {
         return Err(std::io::Error::other("Journal de restauration invalide"));
     }
-    for name in PARTS {
+    for &name in journal_parts(&pending)? {
         let new = pending.join(name);
         let old = pending.join("old").join(name);
         let live = data.join(name);

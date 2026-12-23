@@ -27,13 +27,18 @@ pub(crate) fn lock_data(dir: &Path) -> Result<fs::File, String> {
 }
 
 fn write_json_atomic<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), String> {
+    let tmp = prepare_json(path, value)?;
+    fs::rename(tmp, path).map_err(|error| error.to_string())
+}
+
+fn prepare_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<std::path::PathBuf, String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
     let text = serde_json::to_string_pretty(value).map_err(|error| error.to_string())?;
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, text).map_err(|error| error.to_string())?;
-    fs::rename(&tmp, path).map_err(|error| error.to_string())
+    Ok(tmp)
 }
 
 pub fn save_settings(path: &Path, settings: &AppSettings) -> Result<(), String> {
@@ -80,9 +85,38 @@ pub fn load_or_import(
     Ok(library)
 }
 
-// A window edits a snapshot. Replay only the fields it actually changed.
 pub fn commit_library(path: &Path, base: &Library, edited: &Library) -> Result<Library, String> {
     let _lock = lock_data(path.parent().unwrap())?;
+    let latest = merge_library(path, base, edited)?;
+    write_json_atomic(path, &latest)?;
+    Ok(latest)
+}
+
+pub fn commit_categories(
+    dir: &Path,
+    base: &Library,
+    edited: &Library,
+    settings_for: impl FnOnce(&Library) -> AppSettings,
+) -> Result<(Library, AppSettings), String> {
+    let _lock = lock_data(dir)?;
+    let library_path = dir.join("library.json");
+    let settings_path = dir.join("settings.json");
+    let latest = merge_library(&library_path, base, edited)?;
+    let settings = settings_for(&latest);
+    if base == edited {
+        write_json_atomic(&settings_path, &settings)?;
+        return Ok((latest, settings));
+    }
+    let stage = tempfile::tempdir_in(dir).map_err(|e| e.to_string())?;
+    let library_tmp = prepare_json(&library_path, &latest)?;
+    fs::rename(library_tmp, stage.path().join("library.json")).map_err(|e| e.to_string())?;
+    let settings_tmp = prepare_json(&settings_path, &settings)?;
+    fs::rename(settings_tmp, stage.path().join("settings.json")).map_err(|e| e.to_string())?;
+    crate::backup::replace_categories(dir, stage.path()).map_err(|e| e.to_string())
+}
+
+// A window edits a snapshot. Replay only the fields it actually changed.
+fn merge_library(path: &Path, base: &Library, edited: &Library) -> Result<Library, String> {
     let mut latest = if path.try_exists().map_err(|e| e.to_string())? {
         load_library(path)?
     } else if base.games.is_empty() {
@@ -112,7 +146,6 @@ pub fn commit_library(path: &Path, base: &Library, edited: &Library) -> Result<L
             _ => {}
         }
     }
-    write_json_atomic(path, &latest)?;
     Ok(latest)
 }
 

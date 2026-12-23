@@ -161,9 +161,8 @@ impl Draft {
     fn save(&self, ui: &MainWindow, state: &AppState) -> bool {
         let mut app = state.shared();
         let hidden_enabled = app.settings.filter_visibility.hidden_enabled;
-        let mut changed = false;
-        for game in &mut app.library.games {
-            let before = game.categories.clone();
+        let mut edited = app.library.clone();
+        for game in &mut edited.games {
             game.categories.retain(|name| !self.removed.contains(name));
             for name in &mut game.categories {
                 if let Some(row) = self.rows.iter().find(|r| r.original.as_ref() == Some(name)) {
@@ -184,37 +183,45 @@ impl Draft {
             }
             if self.favorite_changes.contains(&game.id) {
                 game.favorite = !game.favorite;
-                changed = true;
             }
             if hidden_enabled && self.hidden_changes.contains(&game.id) {
                 game.hidden = !game.hidden;
-                changed = true;
             }
-            changed |= before != game.categories;
         }
-        if changed && !save_library_noticing(ui, &mut app) {
-            return false;
-        }
-        let names = category_names(&app.library.games);
-        let mut settings = app.settings.clone();
-        settings.empty_categories = self
-            .rows
-            .iter()
-            .filter(|r| !names.contains(&r.name))
-            .map(|r| r.name.clone())
-            .collect();
-        settings.pinned_categories = self
-            .rows
-            .iter()
-            .filter(|r| r.pinned)
-            .map(|r| r.name.clone())
-            .collect();
-        settings.startup_category = self.updated_startup(settings.startup_category);
-        if arcana::import::save_settings(&app.settings_path, &settings).is_err() {
-            set_notice(ui, crate::NoticeKind::Save, None);
-        } else {
-            app.settings = settings;
-        }
+        let result = arcana::import::commit_categories(
+            app.library_path.parent().unwrap(),
+            &app.saved_library,
+            &edited,
+            |library| {
+                let names = category_names(&library.games);
+                let mut settings = app.settings.clone();
+                settings.empty_categories = self
+                    .rows
+                    .iter()
+                    .filter(|r| !names.contains(&r.name))
+                    .map(|r| r.name.clone())
+                    .collect();
+                settings.pinned_categories = self
+                    .rows
+                    .iter()
+                    .filter(|r| r.pinned)
+                    .map(|r| r.name.clone())
+                    .collect();
+                settings.startup_category = self.updated_startup(settings.startup_category);
+                settings
+            },
+        );
+        let (library, settings) = match result {
+            Ok(saved) => saved,
+            Err(error) => {
+                eprintln!("{error}");
+                set_notice(ui, crate::NoticeKind::Save, None);
+                return false;
+            }
+        };
+        app.saved_library = library.clone();
+        app.library = library;
+        app.settings = settings;
         drop(app);
         let mut shelf = state.ui_mut();
         if let LibraryFilter::Category(old) = &shelf.filter {

@@ -20,6 +20,6 @@ pub use onboarding_plan::{
     ONBOARDING_STEP_FAUGUS, ONBOARDING_STEP_STEAM, ONBOARDING_STEP_WELCOME,
 };
 pub use storage::{
-    commit_library, load_library, load_or_import, load_settings, save_library, save_settings,
-    update_library,
+    commit_categories, commit_library, load_library, load_or_import, load_settings, save_library,
+    save_settings, update_library,
 };

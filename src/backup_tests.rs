@@ -330,3 +330,41 @@ fn legacy_archive_requires_library_and_resets_missing_parts() {
     );
     assert_eq!(fs::read_dir(paths::artwork_dir()).unwrap().count(), 0);
 }
+
+#[test]
+fn interrupted_category_save_recovers_both_files_without_touching_artwork() {
+    let data = tempfile::tempdir().unwrap();
+    let dir = data.path();
+    let pending = dir.join(PENDING);
+    let old = pending.join("old");
+    fs::create_dir_all(&old).unwrap();
+    fs::write(pending.join(MARKER), CATEGORY_MARKER).unwrap();
+    fs::write(old.join("library.json"), "previous").unwrap();
+    fs::write(dir.join("library.json"), "edited").unwrap();
+    fs::write(old.join("settings.json"), "original").unwrap();
+    fs::write(pending.join("settings.json"), "edited").unwrap();
+    fs::create_dir(dir.join("artwork")).unwrap();
+    fs::write(dir.join("artwork/logo"), "untouched").unwrap();
+    for _ in 0..2 {
+        let _lock = import::storage::lock_data(dir).unwrap();
+        assert_eq!(fs::read(dir.join("library.json")).unwrap(), b"previous");
+        assert_eq!(fs::read(dir.join("settings.json")).unwrap(), b"original");
+        assert_eq!(fs::read(dir.join("artwork/logo")).unwrap(), b"untouched");
+        assert!(!pending.exists());
+    }
+}
+
+#[test]
+fn failed_settings_replacement_rolls_back_the_installed_library() {
+    let data = tempfile::tempdir().unwrap();
+    let dir = data.path();
+    fs::write(dir.join("library.json"), "previous").unwrap();
+    fs::create_dir(dir.join("settings.json")).unwrap();
+    let stage = tempfile::tempdir_in(dir).unwrap();
+    fs::write(stage.path().join("library.json"), "edited").unwrap();
+    fs::write(stage.path().join("settings.json"), "{}").unwrap();
+    assert!(replace_categories(dir, stage.path()).is_err());
+    assert_eq!(fs::read(dir.join("library.json")).unwrap(), b"previous");
+    assert!(dir.join("settings.json").is_dir());
+    assert!(!dir.join(PENDING).exists());
+}

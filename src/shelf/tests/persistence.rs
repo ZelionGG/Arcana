@@ -833,3 +833,59 @@ fn settings_tabs_keep_the_draft_until_cancel_or_save() {
     assert_eq!(saved.verbose_logs, !original);
     assert_eq!(saved.global_env, "FPS=60");
 }
+
+#[test]
+fn category_save_retries_without_partial_edits_or_lost_playtime() {
+    use crate::{Categories, CategoryAction::*};
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = fixture();
+    super::attach(&ui, &state);
+    publish(&ui, &state);
+    let bridge = ui.global::<Categories>();
+    let act = |action, text: &str| bridge.invoke_act(action, 0, text.into());
+    act(Open, "");
+    act(Manage, "");
+    act(Create, "Coop");
+    act(Pin, "");
+    act(Toggle, "amber");
+    act(Favorites, "");
+    act(Toggle, "amber");
+    act(Hidden, "");
+    act(Toggle, "amber");
+
+    let library = paths::library_path();
+    let settings = paths::settings_path();
+    let initial = state.shared().library.clone();
+    let original_settings = state.shared().settings.clone();
+    import::save_settings(&settings, &original_settings).unwrap();
+    let external = save_session(&library, "amber", 13, now_unix()).unwrap();
+    for path in [&library, &settings] {
+        let obstacle = path.with_extension("json.tmp");
+        fs::create_dir(&obstacle).unwrap();
+        act(Save, "");
+        fs::remove_dir(obstacle).unwrap();
+        assert_eq!(ui.get_notice(), NoticeKind::Save);
+        assert_eq!(ui.get_mode(), AppMode::CategoryManager);
+        let app = state.shared();
+        assert_eq!(app.library, initial);
+        assert_eq!(app.saved_library, initial);
+        assert_eq!(app.settings, original_settings);
+        assert_eq!(import::load_library(&library).unwrap(), external);
+        assert_eq!(import::load_settings(&settings).unwrap(), original_settings);
+    }
+    act(Save, "");
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
+    let saved = import::load_library(&library).unwrap();
+    let game = &saved.games[0];
+    assert_eq!(game.categories, ["Coop"]);
+    assert!(!game.favorite);
+    assert!(game.hidden);
+    assert_eq!(game.playtime_seconds, 13);
+    assert_eq!(state.shared().saved_library, saved);
+    assert_eq!(
+        import::load_settings(&settings).unwrap().pinned_categories,
+        ["Coop"]
+    );
+}
