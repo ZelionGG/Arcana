@@ -42,6 +42,7 @@ mod panels;
 mod play;
 mod preview;
 mod proton_panel;
+mod renderer;
 mod session_lock;
 mod settings;
 mod shelf;
@@ -292,6 +293,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     let Some(instance) = claim_interface(hidden).map_err(|e| e.to_string())? else {
         return Ok(());
     };
+    let art_budget = renderer::ArtBudget::startup();
     install_launcher();
     let settings_path = paths::settings_path();
     let settings = import::load_settings(&settings_path)?;
@@ -374,6 +376,8 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     let _ = slint::select_bundled_translation(lang);
     apply_window_settings(&ui, &state.shared().settings);
     let _ = slint::set_xdg_app_id("arcana");
+    ui.set_compact_art(art_budget.compact);
+    app_state::with_ui_caches(|c| c.art_budget = art_budget);
     let (init_bw, init_bh, init_pct) = stage::window_viewport_bucket(&ui);
     loader.set_viewport(init_bw, init_bh, init_pct);
     ui.set_filter_index(startup_chip);

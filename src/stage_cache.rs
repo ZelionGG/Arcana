@@ -3,8 +3,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use arcana::model::{shot_row, Game};
 use arcana::wallpaper::{
-    blur_hero_rgb, extract_icon_accent, load_cover_thumb_rgba_scaled, load_hero_rgb_for_viewport,
-    load_inlaid_shot_rgba_scaled, load_trimmed_logo_rgba_scaled, IconAccent, RawPixels,
+    blur_hero_rgb, extract_icon_accent, load_cover_thumb_rgba_scaled, load_inlaid_shot_rgba_scaled,
+    load_trimmed_logo_rgba_scaled, IconAccent, RawPixels,
 };
 
 use crate::app_state::*;
@@ -66,6 +66,9 @@ pub(crate) fn missing_hidden_covers(games: &[Game], cached: &HashSet<String>) ->
         }
         if !missing.iter().any(|path| path == &game.cover) {
             missing.push(game.cover.clone());
+            if missing.len() == 12 {
+                break;
+            }
         }
     }
     missing
@@ -137,6 +140,9 @@ pub(crate) fn preload_covers(games: &[Game], scale: f32) {
                 && !missing.contains(&game.cover)
             {
                 missing.push(game.cover.clone());
+                if missing.len() == 12 {
+                    break;
+                }
             }
         }
     });
@@ -211,20 +217,32 @@ pub(crate) fn detail_lru_contains(fp: &AssetFingerprint, bucket: (u32, u32)) -> 
     })
 }
 
+// Estimate decoded pixel storage, excluding driver caches and transient decode buffers.
+fn detail_bytes(detail: &CachedDetail) -> u64 {
+    let pixels = |image: &slint::Image| {
+        let size = image.size();
+        u64::from(size.width) * u64::from(size.height)
+    };
+    3 * (pixels(&detail.hero) + pixels(&detail.blurred_hero))
+        + 4 * (pixels(&detail.logo) + detail.shots.iter().map(pixels).sum::<u64>())
+}
+
+fn insert_detail(
+    cache: &mut std::collections::VecDeque<CachedDetail>,
+    entry: CachedDetail,
+    budget: u64,
+) {
+    cache.retain(|item| item.fp.id != entry.fp.id);
+    cache.push_back(entry);
+    let mut bytes = cache.iter().map(detail_bytes).sum::<u64>();
+    // Keep at least the newest result, including artwork requested by the launch screen.
+    while cache.len() > 1 && (bytes > budget || cache.len() > 12) {
+        bytes -= detail_bytes(&cache.pop_front().unwrap());
+    }
+}
+
 pub(crate) fn detail_lru_put(entry: CachedDetail) {
-    with_ui_caches(|c| {
-        if let Some(pos) = c
-            .detail_lru
-            .iter()
-            .position(|item| item.fp.id == entry.fp.id)
-        {
-            c.detail_lru.remove(pos);
-        }
-        if c.detail_lru.len() >= DETAIL_CACHE_LIMIT {
-            c.detail_lru.pop_front();
-        }
-        c.detail_lru.push_back(entry);
-    });
+    with_ui_caches(|c| insert_detail(&mut c.detail_lru, entry, 96 * 1024 * 1024));
 }
 
 pub(crate) fn fingerprint_of(game: &Game) -> AssetFingerprint {
@@ -254,7 +272,11 @@ pub(crate) fn decode_detail_progressively(
         return None;
     }
     let (bw, bh, scale) = viewport;
-    let hero_raw = load_hero_rgb_for_viewport(&fp.banner, bw, bh);
+    let hero_raw = if (bw, bh) == GAME_VIEWPORT {
+        arcana::wallpaper::load_capped_hero_rgb(&fp.banner, bw, bh)
+    } else {
+        arcana::wallpaper::load_hero_rgb_for_viewport(&fp.banner, bw, bh)
+    };
     if abort() {
         return None;
     }
@@ -374,6 +396,48 @@ mod tests {
             |_| cancelled.set(true)
         )
         .is_none());
+    }
+
+    #[test]
+    fn detail_budget_evicts_oldest_by_pixel_size_and_replaces_the_same_game() {
+        let detail = |id: &str, width| {
+            let mut item = super::build_cached_detail(
+                super::decode_detail_assets(
+                    super::fingerprint_of(&game(id, false, "")),
+                    (1280, 800, 1.0),
+                    || false,
+                )
+                .unwrap(),
+            );
+            item.hero = slint::Image::from_rgb8(slint::SharedPixelBuffer::new(width, 10));
+            item
+        };
+        let mut cache = std::collections::VecDeque::new();
+        super::insert_detail(&mut cache, detail("first", 10), 600);
+        super::insert_detail(&mut cache, detail("second", 10), 600);
+        assert_eq!(cache.len(), 2);
+        super::insert_detail(&mut cache, detail("second", 15), 600);
+        assert_eq!(cache.len(), 1);
+        assert_eq!(cache[0].fp.id, "second");
+        assert_eq!(super::detail_bytes(&cache[0]), 450);
+    }
+
+    #[test]
+    fn compact_decode_preserves_aspect_ratio_and_the_separate_loader_blur() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wide.png");
+        image::RgbImage::new(1920, 960).save(&path).unwrap();
+        let mut fp = super::fingerprint_of(&game("wide", false, ""));
+        fp.banner = path.display().to_string();
+        let (w, h) = super::GAME_VIEWPORT;
+        let item = super::build_cached_detail(
+            super::decode_detail_assets(fp, (w, h, 1.0), || false).unwrap(),
+        );
+        assert_eq!(
+            (item.hero.size().width, item.hero.size().height),
+            (1280, 640)
+        );
+        assert_eq!(item.blurred_hero.size().width, 320);
     }
 
     fn game(id: &str, hidden: bool, cover: &str) -> Game {

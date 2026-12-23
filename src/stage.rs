@@ -61,7 +61,12 @@ pub(crate) fn quantize_viewport(phys_w: u32, phys_h: u32, scale: f32) -> (u32, u
 
 pub(crate) fn window_viewport_bucket(ui: &MainWindow) -> (u32, u32, u32) {
     let sz = ui.window().size();
-    quantize_viewport(sz.width, sz.height, ui.window().scale_factor())
+    let (bw, bh, pct) = quantize_viewport(sz.width, sz.height, ui.window().scale_factor());
+    if ui.get_compact_art() {
+        (GAME_VIEWPORT.0, GAME_VIEWPORT.1, pct)
+    } else {
+        (bw, bh, pct)
+    }
 }
 
 pub(crate) fn spawn_wallpapers(ui: slint::Weak<MainWindow>, state: AppState) {
@@ -381,6 +386,31 @@ pub(crate) fn prefetch_launch_art(loader: &DetailLoader, game: &Game) -> bool {
     true
 }
 
+pub(crate) fn sync_session_art(ui: &MainWindow, state: &AppState) {
+    let (running, loader) = {
+        let app = state.shared();
+        (!app.live.is_empty(), app.loader.clone())
+    };
+    let compact = with_ui_caches(|c| {
+        if running {
+            c.art_budget.game_started();
+        }
+        running || c.art_budget.compact
+    });
+    if compact == ui.get_compact_art() {
+        return;
+    }
+    ui.set_compact_art(compact);
+    let (bw, bh, pct) = window_viewport_bucket(ui);
+    loader.set_viewport(bw, bh, pct);
+    loader.set_tasks(None, Vec::new());
+    keep_detail_bucket((bw, bh));
+    ui.invoke_release_previous_art(Default::default());
+    if !matches!(ui.get_mode(), AppMode::Add | AppMode::Visuals) {
+        sync_selection(ui, state, false);
+    }
+}
+
 pub(crate) fn sync_selection(ui: &MainWindow, state: &AppState, coalesce: bool) {
     let launch = ui.global::<LaunchBridge>();
     if ui.get_mode() == AppMode::Launching && launch.get_waiting_for_art() {
@@ -434,7 +464,7 @@ pub(crate) fn sync_selection(ui: &MainWindow, state: &AppState, coalesce: bool) 
     let bucket = loader.bucket();
     let prefetch: Vec<AssetFingerprint> = neighbors
         .into_iter()
-        .filter(|nfp| !detail_lru_contains(nfp, bucket))
+        .filter(|nfp| !ui.get_compact_art() && !detail_lru_contains(nfp, bucket))
         .collect();
 
     if fp.is_empty() {
@@ -625,6 +655,7 @@ pub(crate) fn start_clock(
     let timer_state = state;
     let timer_ui = ui;
     let timer = slint::Timer::default();
+    let mut last_generation = None;
     let mut steam_playtime = arcana::steam_library::PlaytimeWatch::default();
     timer.start(
         slint::TimerMode::Repeated,
@@ -652,6 +683,32 @@ pub(crate) fn start_clock(
                     sync_detail_meta(&ui, &timer_state);
                 }
                 sync_tick(&ui, &timer_state);
+                let generation = timer_state
+                    .shared()
+                    .loader
+                    .generation
+                    .load(Ordering::SeqCst);
+                let browsing =
+                    ui.get_mode() == AppMode::Shelf && last_generation != Some(generation);
+                if timer_state.shared().live.is_empty()
+                    && with_ui_caches(|c| c.art_budget.tick(browsing))
+                {
+                    sync_session_art(&ui, &timer_state);
+                }
+                if last_generation.replace(generation) == Some(generation)
+                    && ui.get_mode() == AppMode::Shelf
+                    && ui.get_hero_fade() >= 1.0
+                {
+                    ui.invoke_release_previous_art(Default::default());
+                    // Normal browsing is bounded by the byte budget. During play
+                    // release everything except the selected game's details.
+                    if ui.get_compact_art() {
+                        let id = selected_id(&timer_state.ui());
+                        with_ui_caches(|c| {
+                            c.detail_lru.retain(|item| Some(&item.fp.id) == id.as_ref())
+                        });
+                    }
+                }
                 crate::hidden_lock::tick_relock(&ui, &timer_state);
             }
         },

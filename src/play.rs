@@ -271,6 +271,7 @@ fn begin_launch(
             if window.get_mode() != AppMode::Launching {
                 show_game_launch(window, &id, &game.title);
             }
+            crate::stage::sync_session_art(window, state);
             refresh_card_running(window, state, &id);
             let _ = sync_detail_meta(window, state);
             spawn_launch_watcher(overlay, ui.clone(), state.shared.clone());
@@ -644,6 +645,7 @@ fn finish_session(
                 if failed_start {
                     set_notice(&window, NoticeKind::Start, start_log.as_deref());
                 }
+                crate::stage::sync_session_art(&window, state);
                 refresh_card_running(&window, state, &id);
                 let _ = sync_detail_meta(&window, state);
                 let action = {

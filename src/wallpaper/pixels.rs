@@ -162,6 +162,11 @@ pub fn load_hero_rgb(path: &str) -> Option<RawPixels> {
     Some(prepare_stage_hero_rgb(img))
 }
 
+pub fn load_capped_hero_rgb(path: &str, max_w: u32, max_h: u32) -> Option<RawPixels> {
+    let img = decode_image_file(Path::new(path))?;
+    Some(cap_hero_rgb(img, max_w, max_h))
+}
+
 pub fn load_hero_rgb_for_viewport(
     path: &str,
     viewport_w: u32,

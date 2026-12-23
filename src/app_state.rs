@@ -18,7 +18,7 @@ use crate::{AppMode, MainWindow, NoticeKind, ShelfTile};
 
 pub(crate) const STOP_CONFIRM_WINDOW: Duration = Duration::from_secs(3);
 
-pub(crate) const DETAIL_CACHE_LIMIT: usize = 12;
+pub(crate) const GAME_VIEWPORT: (u32, u32) = (1280, 720);
 
 #[derive(Clone)]
 pub(crate) enum SendPixelBuf {
@@ -126,7 +126,10 @@ impl DetailLoader {
 
     pub(crate) fn viewport(&self) -> (u32, u32, f32) {
         let bw = self.bucket_w.load(Ordering::Relaxed).clamp(1280, 3840);
-        let bh = self.bucket_h.load(Ordering::Relaxed).clamp(800, 2160);
+        let bh = self
+            .bucket_h
+            .load(Ordering::Relaxed)
+            .clamp(GAME_VIEWPORT.1, 2160);
         let scale = (self.scale_pct.load(Ordering::Relaxed).max(100) as f32) / 100.0;
         (bw, bh, scale)
     }
@@ -138,7 +141,9 @@ impl DetailLoader {
     pub(crate) fn bucket(&self) -> (u32, u32) {
         (
             self.bucket_w.load(Ordering::Relaxed).clamp(1280, 3840),
-            self.bucket_h.load(Ordering::Relaxed).clamp(800, 2160),
+            self.bucket_h
+                .load(Ordering::Relaxed)
+                .clamp(GAME_VIEWPORT.1, 2160),
         )
     }
 
@@ -321,9 +326,12 @@ pub(crate) struct SharedState {
 /// UI-thread image and model caches (formerly scattered across 5 thread_local! blocks).
 #[derive(Default)]
 pub(crate) struct UiCaches {
+    pub(crate) art_budget: crate::renderer::ArtBudget,
     pub(crate) shelf_model: Option<Rc<VecModel<ShelfTile>>>,
     pub(crate) shelf_gen: u32,
     pub(crate) shown_hero_key: Option<String>,
+    pub(crate) cover_paths: Vec<String>,
+    pub(crate) cover_rows: HashSet<usize>,
     pub(crate) cover_cache: HashMap<String, CachedCoverEntry>,
     pub(crate) detail_lru: VecDeque<CachedDetail>,
     pub(crate) visuals_thumbs: [Vec<LoadedCandUi>; 3],

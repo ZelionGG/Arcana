@@ -89,6 +89,7 @@ export component MainWindow inherits Window {
     in-out property <string> current-last-played: "—";
     in-out property <string> current-release-year: "";
     in-out property <[string]> current-genres;
+    in-out property <bool> compact-art: false;
     in-out property <image> current-hero;
     in-out property <image> current-blurred-hero;
     in-out property <bool> current-has-hero: false;
@@ -260,7 +261,7 @@ export component MainWindow inherits Window {
     property <image> prev-blurred-hero;
     property <bool> prev-has-hero: false;
     property <bool> blend-launch-art;
-    property <float> backdrop-fade: root.mode == AppMode.launching && !root.blend-launch-art ? 1.0 : root.hero-fade;
+    property <float> backdrop-fade: root.compact-art || (root.mode == AppMode.launching && !root.blend-launch-art) ? 1.0 : root.hero-fade;
     property <bool> hero-fade-on: false;
     out property <float> hero-fade: 1.0;
     property <length> rail-span: max(0px, root.width - root.rail-x - root.stride - 32px);
@@ -268,7 +269,7 @@ export component MainWindow inherits Window {
         ? 0px
         : -max(0px, (root.cards.length - 2 - root.selected) * root.stride + root.tile - root.rail-span);
     property <length> max-scroll: root.cards.length <= 1 ? 0px : root.selected * root.stride;
-    property <length> clamped-scroll: clamp(root.scroll-target, root.min-scroll, root.max-scroll);
+    out property <length> clamped-scroll: clamp(root.scroll-target, root.min-scroll, root.max-scroll);
     out property <length> rail-shift: -root.selected * root.stride + root.clamped-scroll;
     out property <bool> show-rail-left: root.cards.length > 1 && root.clamped-scroll < root.max-scroll - 1px;
     out property <bool> show-rail-right: root.cards.length > 1
@@ -385,6 +386,12 @@ export component MainWindow inherits Window {
         root.active-fade = 0.0;
         root.active-fade-on = true;
         root.active-fade = 1.0;
+    }
+
+    public function release-previous-art(empty: image) {
+        root.prev-hero = empty;
+        root.prev-blurred-hero = empty;
+        root.prev-has-hero = false;
     }
 
     public function transition-hero(next: image, next-blurred: image, has-next: bool) {
@@ -540,11 +547,7 @@ export component MainWindow inherits Window {
         }
     }
 
-    changed scroll-target => {
-        if (root.row-slide) {
-            root.shelf-bumped();
-        }
-    }
+    changed clamped-scroll => { root.shelf-bumped(); }
 
     changed mode => {
         if (LaunchBridge.launching-id != "") {
@@ -591,6 +594,7 @@ export component MainWindow inherits Window {
 
     changed width => {
         root.viewport-resized();
+        root.shelf-bumped();
     }
 
     changed height => {
@@ -968,7 +972,7 @@ export component MainWindow inherits Window {
     }
 
     if root.cards.length > 0 || root.draft-stage: FloatingBrand {
-        opacity: root.mode == AppMode.shelf && !root.draft-stage ? root.hero-fade : 1.0;
+        opacity: root.mode == AppMode.shelf && !root.draft-stage ? root.backdrop-fade : 1.0;
         mode: root.mode;
         draft-stage: root.draft-stage;
         controls-height: stage-details.controls-height;

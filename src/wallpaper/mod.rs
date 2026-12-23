@@ -150,11 +150,11 @@ pub use catalog::{
 pub use fetch::{fetch_metadata, jobs, remember_metadata, upgrade_local_tiles};
 pub use pixels::{
     blur_hero_rgb, cap_hero_rgb, decode_best_icon_bytes, extract_icon_accent, image_size,
-    inlay_screenshot_rgba, inlay_screenshot_rgba_scaled, load_cover_thumb_rgba,
-    load_cover_thumb_rgba_scaled, load_hero_rgb, load_hero_rgb_for_viewport, load_inlaid_shot_rgba,
-    load_inlaid_shot_rgba_scaled, load_trimmed_logo_rgba, load_trimmed_logo_rgba_scaled,
-    prepare_stage_hero_rgb, prepare_stage_hero_rgb_for_viewport, scale_hero_raw_for_viewport,
-    scale_logo_raw, square_cover_thumb, trim_logo_rgba,
+    inlay_screenshot_rgba, inlay_screenshot_rgba_scaled, load_capped_hero_rgb,
+    load_cover_thumb_rgba, load_cover_thumb_rgba_scaled, load_hero_rgb, load_hero_rgb_for_viewport,
+    load_inlaid_shot_rgba, load_inlaid_shot_rgba_scaled, load_trimmed_logo_rgba,
+    load_trimmed_logo_rgba_scaled, prepare_stage_hero_rgb, prepare_stage_hero_rgb_for_viewport,
+    scale_hero_raw_for_viewport, scale_logo_raw, square_cover_thumb, trim_logo_rgba,
 };
 pub use ready::tile_art_is_ready;
 pub use shape::{is_square_tile, is_wallpaper, png_has_alpha, shot_thumb_path, titles_match};

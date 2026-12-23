@@ -256,6 +256,88 @@ fn sticky_tile_rail_scrolls_clamps_and_resets_cleanly() {
 }
 
 #[test]
+fn session_art_recovers_only_after_the_last_game_exits() {
+    if !crate::test_home::isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    ui.window().set_size(PhysicalSize::new(3840, 2160));
+    publish(&ui, &state);
+    for id in ["amber", "other"] {
+        state.shared().live.insert(
+            id.into(),
+            LiveSession {
+                started: std::time::Instant::now(),
+                launched_at: now_unix(),
+                pgid: None,
+                pre_pgid: None,
+                prev_last_played: String::new(),
+                cancelled: false,
+            },
+        );
+        crate::stage::sync_session_art(&ui, &state);
+        assert_eq!(state.shared().loader.bucket(), (1280, 720));
+    }
+    state.shared().live.remove("amber");
+    crate::stage::sync_session_art(&ui, &state);
+    assert!(ui.get_compact_art());
+    state.shared().live.remove("other");
+    crate::stage::sync_session_art(&ui, &state);
+    assert!(!ui.get_compact_art());
+    assert_eq!(state.shared().loader.bucket(), (3840, 2160));
+}
+
+#[test]
+fn compact_session_uses_the_sharp_banner_and_skips_crossfades() {
+    let ui = rail_window();
+    let image = |color| {
+        let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(16, 16);
+        pixels.make_mut_slice().fill(color);
+        slint::Image::from_rgb8(pixels)
+    };
+    set_magenta_hero(&ui);
+    ui.set_compact_art(true);
+    ui.invoke_transition_hero(
+        image(slint::Rgb8Pixel::new(0, 255, 0)),
+        image(slint::Rgb8Pixel::new(0, 0, 255)),
+        true,
+    );
+    advance_ms(25);
+    let px = ui.window().take_snapshot().unwrap().as_slice()[420 * 1360 + 900];
+    assert!(px.g > 100 && px.b < 10 && px.r < 10);
+}
+
+#[test]
+fn distant_covers_are_released_and_reloaded_without_losing_the_selected_tile() {
+    if !crate::test_home::isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    super::super::attach(&ui, &state);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cover.png");
+    image::RgbImage::new(160, 160).save(&path).unwrap();
+    state.shared().library.games = (0..100)
+        .map(|i| {
+            let mut game = row_game(&format!("tile{i}"), "Game", false, "");
+            game.cover = path.display().to_string();
+            game
+        })
+        .collect();
+    publish(&ui, &state);
+    advance_ms(16);
+    let loaded = |i| ui.get_cards().row_data(i).unwrap().has_cover;
+    assert!(loaded(0) && loaded(1) && !loaded(80));
+    ui.set_scroll_target(-80.0 * ui.get_stride());
+    advance_ms(16);
+    assert!(loaded(0) && !loaded(1) && loaded(80));
+    ui.set_scroll_target(0.0);
+    advance_ms(16);
+    assert!(loaded(0) && loaded(1) && !loaded(80));
+    assert!(!state.shared().library.games[80].cover.is_empty());
+}
+
+#[test]
 fn hero_art_crossfades_without_a_dark_frame() {
     let ui = rail_window();
     let sw = TEST_WIN.with(|slot| slot.borrow().clone().expect("software window"));

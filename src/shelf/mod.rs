@@ -416,11 +416,53 @@ fn place_selection(
     selected.min(visible.len() - 1)
 }
 
+// Keep the active tile plus a screen of headroom on either side of the rail.
+fn cover_rows(ui: &MainWindow, selected: usize, scroll: f32, len: usize) -> HashSet<usize> {
+    let stride = ui.get_stride().max(1.0);
+    let width = ui.window().size().width as f32 / ui.window().scale_factor();
+    let page = (width / stride).ceil() as usize + 1;
+    let first = (selected as f32 - scroll / stride).floor() as usize;
+    (first.saturating_sub(page)..(first + 2 * page).min(len))
+        .chain((selected < len).then_some(selected))
+        .collect()
+}
+
+fn refresh_rail_covers(ui: &MainWindow) {
+    let cards = ui.get_cards();
+    let selected = ui.get_selected().max(0) as usize;
+    let near = cover_rows(ui, selected, ui.get_clamped_scroll(), cards.row_count());
+    let changes = with_ui_caches(|c| {
+        if c.cover_paths.len() != cards.row_count() || near == c.cover_rows {
+            return Vec::new();
+        }
+        let changes = near
+            .symmetric_difference(&c.cover_rows)
+            .map(|&i| (i, near.contains(&i).then(|| c.cover_paths[i].clone())))
+            .collect::<Vec<_>>();
+        let keep: HashSet<_> = near.iter().map(|&i| c.cover_paths[i].as_str()).collect();
+        c.cover_cache.retain(|path, _| keep.contains(path.as_str()));
+        c.cover_rows = near;
+        changes
+    });
+    for (row, path) in changes {
+        if let Some(mut card) = cards.row_data(row) {
+            (card.cover, card.has_cover) = cached_cover(
+                path.as_deref().unwrap_or_default(),
+                ui.window().scale_factor(),
+            );
+            cards.set_row_data(row, card);
+            if selected == row {
+                ui.invoke_sync_shown_card();
+            }
+        }
+    }
+}
+
 fn publish_gap(ui: &MainWindow, state: &AppState, gap: SelectGap) {
     let scale = ui.window().scale_factor();
     let (bw, bh, pct) = window_viewport_bucket(ui);
     let (
-        visible,
+        mut visible,
         selected,
         search_active,
         library_empty,
@@ -503,6 +545,24 @@ fn publish_gap(ui: &MainWindow, state: &AppState, gap: SelectGap) {
     let shift = ui.get_rail_shift();
     let stride = ui.get_stride().max(1.0);
     let old_selected = ui.get_selected();
+    let scroll = if old_ids == new_ids && old_selected == selected {
+        ui.get_clamped_scroll()
+    } else {
+        0.0
+    };
+    let near = cover_rows(ui, selected as usize, scroll, visible.len());
+    with_ui_caches(|c| {
+        c.cover_paths = visible.iter().map(|game| game.cover.clone()).collect();
+        c.cover_rows = near;
+        // Only the temporary row copies lose their paths. Library records stay intact.
+        for (i, game) in visible.iter_mut().enumerate() {
+            if !c.cover_rows.contains(&i) {
+                game.cover.clear();
+            }
+        }
+        let keep: HashSet<_> = visible.iter().map(|game| game.cover.as_str()).collect();
+        c.cover_cache.retain(|path, _| keep.contains(path.as_str()));
+    });
     preload_covers(&visible, scale);
     let cards: Vec<GameCard> = visible
         .iter()
@@ -694,10 +754,19 @@ pub(crate) fn update_card_row(
                 (game.clone(), running, loading)
             })
     };
-    let Some((game, running, loading)) = card_opt else {
+    let Some((mut game, running, loading)) = card_opt else {
         return;
     };
     let scale = ui.window().scale_factor();
+    with_ui_caches(|c| {
+        if let Some(path) = c.cover_paths.get_mut(row) {
+            *path = game.cover.clone();
+            if !c.cover_rows.contains(&row) {
+                c.cover_cache.remove(&game.cover);
+                game.cover.clear();
+            }
+        }
+    });
     let mut card = card_from(&game, running, loading, scale);
     mutate(&mut card);
     let cards_model = ui.get_cards();
@@ -780,6 +849,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
             }
             ui.set_confirm_stop(false);
             ui.set_selected(next as i32);
+            refresh_rail_covers(&ui);
             sync_selection(&ui, &ui_state, true);
         }
     });
@@ -795,6 +865,7 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     let ui_weak = ui.as_weak();
     ui.on_shelf_bumped(move || {
         if let Some(ui) = ui_weak.upgrade() {
+            refresh_rail_covers(&ui);
             if ui.get_row_slide() {
                 schedule_row_rest(&ui);
             }
