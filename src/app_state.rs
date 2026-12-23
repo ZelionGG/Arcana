@@ -78,6 +78,7 @@ pub(crate) struct CachedDetail {
     pub(crate) shot_videos: Vec<bool>,
 }
 
+#[derive(Clone)]
 pub(crate) struct DecodedDetail {
     pub(crate) fp: AssetFingerprint,
     pub(crate) bucket: (u32, u32),

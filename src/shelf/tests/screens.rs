@@ -552,9 +552,21 @@ fn play_returns_to_the_bottom_only_after_browsing_stops() {
                 .collect::<Vec<_>>()
         };
         let low = controls(&snapshot(&ui));
+        ui.invoke_hold_controls_for_art();
+        advance_ms(800);
+        assert!(controls(&ui.window().take_snapshot().unwrap()) == low);
         ui.set_current_shots(shots());
         let high = controls(&snapshot(&ui));
         assert!(low != high);
+        ui.invoke_hold_controls_for_art();
+        ui.set_current_shots(ModelRc::default());
+        advance_ms(16);
+        advance_ms(2000);
+        advance_ms(250);
+        assert!(controls(&ui.window().take_snapshot().unwrap()) == high);
+        ui.set_current_shots(shots());
+        ui.set_shots_pending(false);
+        advance_ms(16);
         ui.set_selected(1);
         ui.set_current_shots(ModelRc::default());
         advance_ms(16);
@@ -570,7 +582,45 @@ fn play_returns_to_the_bottom_only_after_browsing_stops() {
             assert!(controls(&ui.window().take_snapshot().unwrap()) == high);
         }
         advance_ms(200);
-        advance_ms(250);
+        advance_ms(300);
+        assert!(controls(&ui.window().take_snapshot().unwrap()) == low);
+
+        // Track the cream Play button across the full travel, including between endpoints.
+        let play_y = || {
+            let frame = ui.window().take_snapshot().unwrap();
+            (h as usize - 350..h as usize - 50)
+                .find(|&y| {
+                    let px = frame.as_slice()[y * w as usize + 60];
+                    px.r > 210 && px.g > 210 && px.b > 200
+                })
+                .expect("Play button")
+        };
+        let bottom = play_y();
+        ui.set_current_shots(shots());
+        assert!(controls(&snapshot(&ui)) == high);
+        let top = play_y();
+        assert!(top < bottom);
+        ui.invoke_hold_controls_for_art();
+        ui.set_current_shots(ModelRc::default());
+        advance_ms(16);
+        advance_ms(800);
+        assert!(controls(&ui.window().take_snapshot().unwrap()) == high);
+        ui.set_shots_pending(false);
+        ui.invoke_transition_hero(Default::default(), Default::default(), false);
+        advance_ms(16);
+        advance_ms(60);
+        let y = play_y();
+        let fade = ui.get_hero_fade();
+        assert!(
+            top < y && y < bottom,
+            "{top} -> {y} -> {bottom}, fade {fade}"
+        );
+        let expected = top as f32 + (bottom - top) as f32 * fade;
+        assert!(
+            (y as f32 - expected).abs() <= 2.0,
+            "button {y}, expected {expected} at fade {fade}"
+        );
+        advance_ms(300);
         assert!(controls(&ui.window().take_snapshot().unwrap()) == low);
     }
 }

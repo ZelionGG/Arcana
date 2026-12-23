@@ -15,8 +15,8 @@ use crate::preview::PreviewPlayer;
 use crate::shelf::{publish, refresh_card_running};
 use crate::stage_cache::{
     build_cached_detail, cached_cover_with_accent, clear_covers, decode_detail_assets,
-    detail_lru_contains, detail_lru_get, detail_lru_put, fingerprint_of, forget_details_for,
-    keep_detail_bucket, load_image,
+    decode_detail_progressively, detail_lru_contains, detail_lru_get, detail_lru_put,
+    fingerprint_of, forget_details_for, keep_detail_bucket, load_image,
 };
 use crate::{AppMode, LaunchBridge, MainWindow, NoticeKind};
 
@@ -235,10 +235,14 @@ pub(crate) fn set_hero_smooth(
 }
 
 fn apply_cached_detail(ui: &MainWindow, detail: &CachedDetail) {
+    publish_shots(ui, detail.shots.clone(), detail.shot_videos.clone());
+    apply_art(ui, detail);
+}
+
+fn apply_art(ui: &MainWindow, detail: &CachedDetail) {
     ui.set_current_logo_pending(false);
     ui.set_current_logo(detail.logo.clone());
     ui.set_current_has_logo(detail.has_logo);
-    publish_shots(ui, detail.shots.clone(), detail.shot_videos.clone());
     set_hero_smooth(
         ui,
         &detail.fp.banner,
@@ -459,10 +463,11 @@ pub(crate) fn sync_selection(ui: &MainWindow, state: &AppState, coalesce: bool) 
     if !same_banner_on_stage {
         ui.set_current_logo_pending(!fp.logo.is_empty());
         ui.set_current_has_logo(false);
-        if fp.shots.is_empty() {
-            clear_shots(ui);
-        }
     }
+    // Hide stale thumbnails without moving the controls ahead of the artwork.
+    ui.invoke_hold_controls_for_art();
+    ui.set_current_shots(ModelRc::default());
+    ui.set_shot_is_video(ModelRc::default());
     loader.set_tasks(Some((fp, coalesce)), prefetch);
 }
 
@@ -500,9 +505,28 @@ pub(crate) fn spawn_detail_loader(
                         continue;
                     }
                 }
-                let Some(decoded) = decode_detail_assets(fp, viewport, || {
-                    loader.generation.load(Ordering::SeqCst) != gen_id
-                }) else {
+                let Some(decoded) = decode_detail_progressively(
+                    fp,
+                    viewport,
+                    || loader.generation.load(Ordering::SeqCst) != gen_id,
+                    |art| {
+                        // Pixel buffers are shared. Only the complete detail enters the LRU.
+                        let art = art.clone();
+                        let ui = ui.clone();
+                        let loader = loader.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if loader.generation.load(Ordering::SeqCst) != gen_id {
+                                return;
+                            }
+                            if let Some(window) = ui.upgrade() {
+                                if !window.global::<LaunchBridge>().get_waiting_for_art() {
+                                    window.set_shots_pending(true);
+                                    apply_art(&window, &build_cached_detail(art));
+                                }
+                            }
+                        });
+                    },
+                ) else {
                     continue;
                 };
                 if loader.generation.load(Ordering::SeqCst) != gen_id {
@@ -584,6 +608,7 @@ pub(crate) fn spawn_detail_loader(
 }
 
 fn publish_shots(ui: &MainWindow, shots: Vec<slint::Image>, videos: Vec<bool>) {
+    ui.set_shots_pending(false);
     ui.set_current_shots(ModelRc::new(VecModel::from(shots)));
     ui.set_shot_is_video(ModelRc::new(VecModel::from(videos)));
 }

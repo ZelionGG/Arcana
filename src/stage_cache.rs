@@ -241,6 +241,15 @@ pub(crate) fn decode_detail_assets(
     viewport: (u32, u32, f32),
     abort: impl Fn() -> bool,
 ) -> Option<DecodedDetail> {
+    decode_detail_progressively(fp, viewport, abort, |_| {})
+}
+
+pub(crate) fn decode_detail_progressively(
+    fp: AssetFingerprint,
+    viewport: (u32, u32, f32),
+    abort: impl Fn() -> bool,
+    on_art: impl FnOnce(&DecodedDetail),
+) -> Option<DecodedDetail> {
     if abort() {
         return None;
     }
@@ -264,26 +273,28 @@ pub(crate) fn decode_detail_assets(
         return None;
     }
     let shot_max_w = (((bw / 4) as f32 * 1.2).round() as u32).clamp(384, 960);
-    let mut shots = Vec::with_capacity(fp.shots.len());
-    let mut shot_videos = Vec::with_capacity(fp.shots.len());
-    for (shot_path, is_video) in &fp.shots {
-        if abort() {
-            return None;
-        }
-        if let Some(px) = load_inlaid_shot_rgba_scaled(shot_path, shot_max_w) {
-            shots.push(SendPixelBuf::from_raw(px));
-            shot_videos.push(*is_video);
-        }
-    }
-    Some(DecodedDetail {
+    let mut detail = DecodedDetail {
         fp,
         bucket: (bw, bh),
         hero,
         blurred_hero,
         logo,
-        shots,
-        shot_videos,
-    })
+        shots: Vec::new(),
+        shot_videos: Vec::new(),
+    };
+    if !detail.fp.shots.is_empty() {
+        on_art(&detail);
+    }
+    for (shot_path, is_video) in &detail.fp.shots {
+        if abort() {
+            return None;
+        }
+        if let Some(px) = load_inlaid_shot_rgba_scaled(shot_path, shot_max_w) {
+            detail.shots.push(SendPixelBuf::from_raw(px));
+            detail.shot_videos.push(*is_video);
+        }
+    }
+    Some(detail)
 }
 
 pub(crate) fn build_cached_detail(decoded: DecodedDetail) -> CachedDetail {
@@ -330,6 +341,40 @@ mod tests {
     use arcana::model::{ArtMode, Game, GameKind};
 
     use super::missing_hidden_covers;
+
+    #[test]
+    fn selection_publishes_art_before_reading_shots_and_can_be_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let banner = dir.path().join("banner.png");
+        let shot = dir.path().join("shot.png");
+        image::RgbImage::new(64, 36).save(&banner).unwrap();
+        let mut fp = super::fingerprint_of(&game("selected", false, ""));
+        fp.banner = banner.to_string_lossy().into_owned();
+        fp.shots.push((shot.to_string_lossy().into_owned(), true));
+        let viewport = (1280, 800, 1.0);
+        let complete = super::decode_detail_progressively(
+            fp.clone(),
+            viewport,
+            || false,
+            |art| {
+                assert!(art.hero.is_some() && art.blurred_hero.is_some());
+                assert!(art.shots.is_empty());
+                std::fs::copy(&banner, &shot).unwrap();
+            },
+        )
+        .unwrap();
+        assert_eq!(complete.shots.len(), 1);
+        assert_eq!(complete.shot_videos, [true]);
+
+        let cancelled = std::cell::Cell::new(false);
+        assert!(super::decode_detail_progressively(
+            fp,
+            viewport,
+            || cancelled.get(),
+            |_| cancelled.set(true)
+        )
+        .is_none());
+    }
 
     fn game(id: &str, hidden: bool, cover: &str) -> Game {
         Game {

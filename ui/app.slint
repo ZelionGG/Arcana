@@ -96,6 +96,7 @@ export component MainWindow inherits Window {
     in-out property <bool> current-has-logo: false;
     in-out property <bool> current-logo-pending: false;
     in-out property <[image]> current-shots;
+    in-out property <bool> shots-pending: false;
     in-out property <image> preview-shot;
     in-out property <[bool]> shot-is-video;
     in-out property <bool> preview-video: false;
@@ -282,6 +283,9 @@ export component MainWindow inherits Window {
     property <length> shots-y: root.height - root.shot-h - 44px;
     // Bridge consecutive selections at the 130ms and 62ms repeat intervals.
     property <bool> keep-raised;
+    public function hold-controls-for-art() {
+        root.shots-pending = root.has-shots || root.keep-raised || root.shots-pending;
+    }
     changed has-shots => {
         if root.has-shots { root.keep-raised = true; }
     }
@@ -290,7 +294,7 @@ export component MainWindow inherits Window {
         running: root.keep-raised && !root.has-shots;
         triggered => { root.keep-raised = false; }
     }
-    property <length> target-shots-lift: root.has-shots || (root.keep-raised && !root.draft-stage && root.cards.length > 0) ? (root.shot-h + 64px) : 72px;
+    property <length> target-shots-lift: root.has-shots || ((root.keep-raised || root.shots-pending) && !root.draft-stage && root.cards.length > 0) ? (root.shot-h + 64px) : 72px;
     property <length> smooth-shots-lift: root.target-shots-lift;
     property <length> stage-bottom: root.height - root.smooth-shots-lift;
     out property <float> launch-t: root.mode == AppMode.launching ? 1.0 : 0.0;
@@ -336,8 +340,8 @@ export component MainWindow inherits Window {
         enabled: root.row-slide;
     }
     animate smooth-shots-lift {
-        duration: 220ms;
-        easing: cubic-bezier(0.25, 1, 0.5, 1);
+        duration: 280ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
         enabled: root.stage-motion-on && root.rail-fade-on;
     }
     animate active-fade {
@@ -384,6 +388,8 @@ export component MainWindow inherits Window {
     }
 
     public function transition-hero(next: image, next-blurred: image, has-next: bool) {
+        // A new backdrop commits the layout immediately, even during the browsing grace period.
+        if !root.has-shots && !root.shots-pending { root.keep-raised = false; }
         root.prev-hero = root.current-hero;
         root.prev-blurred-hero = root.current-blurred-hero;
         root.prev-has-hero = root.current-has-hero;
@@ -962,6 +968,7 @@ export component MainWindow inherits Window {
     }
 
     if root.cards.length > 0 || root.draft-stage: FloatingBrand {
+        opacity: root.mode == AppMode.shelf && !root.draft-stage ? root.hero-fade : 1.0;
         mode: root.mode;
         draft-stage: root.draft-stage;
         controls-height: stage-details.controls-height;
