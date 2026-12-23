@@ -1,6 +1,11 @@
 import { Palette } from "theme.slint";
 import { Keycap } from "chrome.slint";
 
+export enum KeyboardAction { type-text, shift, backspace, symbols, accents, space, cancel, confirm }
+export enum KeyboardPage { letters, symbols, accents }
+export struct KeyboardKey { action: KeyboardAction, label: string, row: int, column: int, span: int }
+export struct KeyboardLayout { keys: [KeyboardKey], columns: int, rows: int }
+
 component PadHint inherits HorizontalLayout {
     in property <string> button;
     in property <string> action;
@@ -16,14 +21,14 @@ component PadHint inherits HorizontalLayout {
 }
 
 export component Keyboard inherits Rectangle {
-    in property <[string]> letters;
+    in property <KeyboardLayout> layout;
     in property <string> preview;
     in property <int> count;
     in property <bool> qwerty;
-    in property <int> page;
+    in property <KeyboardPage> page;
     in property <bool> upper;
     in property <int> selected;
-    callback press(int);
+    callback press(KeyboardKey);
 
     private property <float> entrance: 0;
     init => { root.entrance = 1; }
@@ -73,28 +78,29 @@ export component Keyboard inherits Rectangle {
             grid := Rectangle {
                 y: parent.height * 0.29;
                 height: 56%;
-                property <length> unit: (self.width + 8px) / 10;
-                for label[i] in root.letters: Rectangle {
+                property <length> unit: (self.width + 8px) / root.layout.columns;
+                for key[i] in root.layout.keys: Rectangle {
                     property <bool> active: i == root.selected;
-                    property <int> column-index: i < 30 ? mod(i, 10) : i == 30 ? 0 : i == 31 ? 1 : i == 32 ? 2 : i == 33 ? 6 : 8;
-                    x: self.column-index * grid.unit;
-                    y: min(3, floor(i / 10)) * grid.height / 4;
-                    width: grid.unit * (i == 32 ? 4 : i > 32 ? 2 : 1) - 8px;
-                    height: grid.height / 4 - 8px;
+                    x: key.column * grid.unit;
+                    y: key.row * grid.height / root.layout.rows;
+                    width: grid.unit * key.span - 8px;
+                    height: grid.height / root.layout.rows - 8px;
                     border-radius: 9px;
                     border-width: 2px;
-                    border-color: self.active || touch.has-hover || (i == 20 && root.upper) ? Palette.cream : transparent;
+                    border-color: self.active || touch.has-hover || (key.action == KeyboardAction.shift && root.upper) ? Palette.cream : transparent;
                     background: self.active ? Palette.cream : #29292d;
                     Text {
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         color: parent.active ? Palette.ink : Palette.cream;
-                        font-size: i < 30 ? 21px : 16px;
-                        text: i == 30 ? (root.page == 1 ? "ABC" : "123")
-                            : i == 31 ? (root.page == 2 ? "ABC" : "é à ç")
-                            : i == 32 ? @tr("Space") : i == 33 ? @tr("Cancel") : i == 34 ? @tr("Confirm") : label;
+                        font-size: key.row == root.layout.rows - 1 ? 16px : 21px;
+                        text: key.action == KeyboardAction.symbols ? (root.page == KeyboardPage.symbols ? "ABC" : "123")
+                            : key.action == KeyboardAction.accents ? (root.page == KeyboardPage.accents ? "ABC" : "é à ç")
+                            : key.action == KeyboardAction.space ? @tr("Space")
+                            : key.action == KeyboardAction.cancel ? @tr("Cancel")
+                            : key.action == KeyboardAction.confirm ? @tr("Confirm") : key.label;
                     }
-                    touch := TouchArea { clicked => { root.press(i); } }
+                    touch := TouchArea { clicked => { root.press(key); } }
                 }
             }
             HorizontalLayout {

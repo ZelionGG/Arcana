@@ -1,4 +1,4 @@
-import { Keyboard } from "keyboard.slint";
+import { Keyboard, KeyboardAction, KeyboardPage, KeyboardKey, KeyboardLayout } from "keyboard.slint";
 import { IconDisplay, IconSet } from "@lucide";
 import { LineEdit } from "fields.slint";
 import {
@@ -23,6 +23,7 @@ import { SettingsScreen } from "settings.slint";
 import { SheetScreen } from "sheet.slint";
 
 export {
+    KeyboardAction, KeyboardPage, KeyboardKey, KeyboardLayout,
     Categories, CategoryAction, CategoryView, CategoryRow, CategoryGame,
     GameAction, MenuGame, MenuCategory, AppMode, ArchivePhase, ArtBridge, ArtChoiceMode, ArtTab, GameCard, HiddenPinBridge, LaunchBridge,
     NoticeKind, OnboardingBridge, OnboardingChoice, PinPrompt, SettingsBridge, SheetBridge,
@@ -64,12 +65,13 @@ export component MainWindow inherits Window {
     in-out property <bool> keyboard-open;
     in-out property <bool> keyboard-qwerty;
     in-out property <bool> keyboard-upper;
-    in-out property <int> keyboard-page;
+    in-out property <KeyboardPage> keyboard-page;
     in-out property <int> keyboard-selected;
-    pure callback keyboard-letters(bool, bool, int) -> [string];
+    pure callback keyboard-layout(bool, bool, KeyboardPage) -> KeyboardLayout;
+    out property <KeyboardLayout> keyboard-grid: root.keyboard-layout(root.keyboard-qwerty, root.keyboard-upper, root.keyboard-page);
     pure callback keyboard-preview() -> string;
     callback keyboard-start() -> bool;
-    callback keyboard-press(int);
+    callback keyboard-press(KeyboardAction, string);
 
     in-out property <bool> search-open: false;
     in-out property <string> search-text: "";
@@ -629,7 +631,7 @@ export component MainWindow inherits Window {
         capture-key-pressed(event) => {
             if root.keyboard-open {
                 if event.text == Key.Escape || event.text == Key.Return {
-                    if !event.repeat { root.keyboard-press(event.text == Key.Escape ? 33 : 34); }
+                    if !event.repeat { root.keyboard-press(event.text == Key.Escape ? KeyboardAction.cancel : KeyboardAction.confirm, ""); }
                     return accept;
                 }
                 if event.text == Key.Tab || event.text == Key.Backtab || event.text == Key.F11 {
@@ -1078,14 +1080,14 @@ export component MainWindow inherits Window {
     }
 
     if root.keyboard-open: Keyboard {
-        letters: root.keyboard-letters(root.keyboard-qwerty, root.keyboard-upper, root.keyboard-page);
+        layout: root.keyboard-grid;
         preview: root.keyboard-preview();
         count: root.search-focused ? root.cards.length : -1;
         qwerty: root.keyboard-qwerty;
         upper: root.keyboard-upper;
         page: root.keyboard-page;
         selected: root.keyboard-selected;
-        press(i) => { root.keyboard-press(i); }
+        press(key) => { root.keyboard-press(key.action, key.label); }
     }
 
     init => { keys.focus(); }

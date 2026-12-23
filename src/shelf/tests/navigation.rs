@@ -200,9 +200,10 @@ fn typing_in_options_does_not_trigger_shelf_shortcuts() {
     pad(PadAction::Confirm);
     let path = "/games/été/".repeat(12);
     crate::gamepad::send_text(&ui, path.clone().into());
-    ui.invoke_keyboard_press(30);
+    ui.invoke_keyboard_press(crate::KeyboardAction::Symbols, SharedString::new());
     pad(PadAction::FilterNext);
-    ui.invoke_keyboard_press(8);
+    ui.set_keyboard_selected(8);
+    pad(PadAction::Confirm);
     assert!(ui.invoke_keyboard_preview().ends_with("été/\"│"));
     pad(PadAction::Options);
     pad(PadAction::Options);
@@ -1728,19 +1729,24 @@ fn keyboard_search_keeps_focus_and_restores_selection() {
     pad(Options);
     pad(Favorite);
     pad(Options);
-    ui.invoke_keyboard_press(31);
-    ui.invoke_keyboard_press(0);
+    ui.invoke_keyboard_press(crate::KeyboardAction::Accents, SharedString::new());
+    ui.set_keyboard_selected(0);
+    pad(Confirm);
     assert_eq!(ui.get_search_text(), "É");
     pad(Fullscreen);
     assert!(!ui.get_keyboard_open());
     assert_eq!(ui.get_search_text(), "É");
+    crate::keyboard::handle(&ui, &state, Sort);
     pad(Confirm);
+    assert_eq!(ui.invoke_keyboard_preview(), "⟦É⟧");
     pad(Sort);
     pad(Confirm);
     assert_eq!(ui.get_search_text(), "h");
     assert!(ui.get_keyboard_qwerty());
     press(&ui, Key::Escape);
     assert!(!ui.get_keyboard_open());
+    assert_eq!(ui.get_search_text(), "É");
+    assert_eq!(ui.invoke_keyboard_preview(), "⟦É⟧");
     assert!(ui.get_search_focused());
 }
 
