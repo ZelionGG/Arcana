@@ -620,6 +620,51 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
         );
     }
 
+    #[test]
+    fn steam_install_marker_only_applies_before_the_game_command() {
+        for cmd in [
+            &b"reaper\0SteamLaunch\0AppId=1623730\0Install=1\0--\0proton\0run\0"[..],
+            b"sh\0-c\0reaper SteamLaunch AppId=1623730 Install=1 -- proton run\0",
+        ] {
+            assert!(!cmdline_mentions_steam_launch(cmd, "1623730"));
+        }
+        assert!(cmdline_mentions_steam_launch(
+            b"reaper\0SteamLaunch\0AppId=1623730\0--\0game\0Install=1\0",
+            "1623730"
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn steam_install_helpers_do_not_end_the_session_before_shader_processing() {
+        let id = "13372";
+        let install = KillChild::new(spawn_steam_launch_with_args(id, &["Install=1", "--"]));
+        let children = format!("/proc/{0}/task/{0}/children", install.id());
+        assert!(wait_until(Duration::from_secs(2), || {
+            fs::read_to_string(&children).is_ok_and(|s| !s.trim().is_empty())
+        }));
+        let (seen, running) = steam_session_poll(id, false);
+        assert_eq!((seen, running), (false, false));
+        assert!(steam_game_pids(id).is_empty());
+        drop(install);
+        assert_eq!(
+            steam_session_outcome(
+                seen,
+                false,
+                false,
+                Duration::from_secs(18),
+                Duration::from_secs(52),
+                true,
+                Duration::ZERO,
+            ),
+            None
+        );
+        let _game = KillChild::new(spawn_steam_launch(id));
+        assert!(wait_until(Duration::from_secs(2), || {
+            steam_session_poll(id, seen) == (true, true)
+        }));
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_live_steam_game_is_still_running_until_that_process_is_gone() {
@@ -759,15 +804,20 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
 
     #[cfg(unix)]
     fn spawn_steam_launch(app_id: &str) -> std::process::Child {
+        spawn_steam_launch_with_args(app_id, &[])
+    }
+
+    #[cfg(unix)]
+    fn spawn_steam_launch_with_args(app_id: &str, args: &[&str]) -> std::process::Child {
         let script = "import os, subprocess, time\nsubprocess.Popen(['/bin/sleep', '40'], env={**os.environ, 'SteamGameId': os.environ['GAME_ID']})\ntime.sleep(40)\n";
-        let mut cmd = Command::new("bash");
-        cmd.process_group(0).env("GAME_ID", app_id).args([
-            "-c",
-            "exec -a reaper python3 -c \"$1\" SteamLaunch \"AppId=$GAME_ID\"",
-            "bash",
-            script,
-        ]);
-        cmd.spawn().expect("spawn steam launch")
+        Command::new("python3")
+            .arg0("reaper")
+            .process_group(0)
+            .env("GAME_ID", app_id)
+            .args(["-c", script, "SteamLaunch", &format!("AppId={app_id}")])
+            .args(args)
+            .spawn()
+            .expect("spawn steam launch")
     }
 
     #[cfg(unix)]

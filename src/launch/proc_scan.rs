@@ -406,21 +406,20 @@ pub(super) fn is_steam_bootstrap(name: &str) -> bool {
 
 pub(super) fn cmdline_mentions_steam_launch(cmdline: &[u8], app_id: &str) -> bool {
     let text = String::from_utf8_lossy(cmdline);
-    if !text.contains("SteamLaunch") {
+    let Some((_, launch)) = text.split_once("SteamLaunch") else {
         return false;
-    }
-    let needle = format!("AppId={app_id}");
-    let bytes = text.as_bytes();
-    let mut start = 0;
-    while let Some(rel) = text[start..].find(&needle) {
-        let after = start + rel + needle.len();
-        match bytes.get(after) {
-            Some(byte) if byte.is_ascii_digit() => {}
-            _ => return true,
+    };
+    // Install scripts run under the same AppId and can spawn game-like helpers.
+    // Only inspect Steam's flags, never arguments passed to the game after "--".
+    let mut matched = false;
+    for arg in launch.split(|c: char| c == '\0' || c.is_ascii_whitespace()) {
+        match arg {
+            "--" => break,
+            "Install=1" => return false,
+            _ => matched |= arg.strip_prefix("AppId=") == Some(app_id),
         }
-        start = after;
     }
-    false
+    matched
 }
 
 pub(super) fn environ_is_shader_job(environ: &[u8]) -> bool {
