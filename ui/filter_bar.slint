@@ -382,7 +382,16 @@ export component TopBarChrome inherits Rectangle {
     }
 }
 
+export struct SortLabels {
+    library: string,
+    title: string,
+    last-played: string,
+    playtime: string,
+    year: string,
+}
+
 export component SortMenu inherits Rectangle {
+    in property <[string]> labels;
     in property <int> selected;
     callback choose(int);
     callback dismiss();
@@ -393,7 +402,7 @@ export component SortMenu inherits Rectangle {
         x: 68px;
         y: 54px;
         width: 264px;
-        height: 248px;
+        height: 48px + root.labels.length * Controls.height;
         background: Palette.canvas;
         border-color: Palette.hairline;
         border-width: 1px;
@@ -409,7 +418,7 @@ export component SortMenu inherits Rectangle {
                 height: 32px;
                 Text { x: 14px; text: @tr("Sort by"); color: Palette.muted; font-size: 13px; }
             }
-            for label[i] in [@tr("Date added"), @tr("Title"), @tr("Last played"), @tr("Playtime"), @tr("Release year")]: Rectangle {
+            for label[i] in root.labels: Rectangle {
                 height: Controls.height;
                 border-radius: Controls.dialog-radius;
                 accessible-role: button;

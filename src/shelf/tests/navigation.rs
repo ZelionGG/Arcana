@@ -790,6 +790,58 @@ fn sort_menu_preserves_selection_and_saves_the_choice() {
     assert_eq!(ui.get_sort_index(), 1);
 }
 
+#[test]
+fn sort_labels_and_saved_modes_round_trip_after_reloading_settings() {
+    if !isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    super::attach(&ui, &state);
+    publish(&ui, &state);
+    let path = state.shared().settings_path.clone();
+    let choices = [
+        (GameSort::Library, "Date added", "Date d’ajout"),
+        (GameSort::Title, "Title", "Titre"),
+        (GameSort::LastPlayed, "Last played", "Dernière partie"),
+        (GameSort::Playtime, "Playtime", "Temps de jeu"),
+        (GameSort::Year, "Release year", "Année de sortie"),
+    ];
+    for lang in ["fr", "en"] {
+        slint::select_bundled_translation(lang).unwrap();
+        let labels = ui.get_sort_labels();
+        assert_eq!(labels.row_count(), choices.len());
+        for (index, (_, en, fr)) in choices.iter().enumerate() {
+            assert_eq!(
+                labels.row_data(index).unwrap(),
+                if lang == "fr" { *fr } else { *en }
+            );
+        }
+    }
+
+    // Visit the default last so every choice requires a write.
+    for index in (0..choices.len()).rev() {
+        let expected = choices[index].0;
+        ui.invoke_choose_sort(index as i32);
+        let saved = arcana::import::load_settings(&path).unwrap();
+        assert_eq!(saved.game_sort, expected);
+        state.shared().settings = saved;
+        publish(&ui, &state);
+        assert_eq!(ui.get_sort_index(), index as i32);
+        assert_eq!(selected_card_id(&ui), "amber");
+    }
+    ui.invoke_choose_sort(1);
+    ui.invoke_open_sort();
+    for invalid in [-1, choices.len() as i32] {
+        ui.invoke_choose_sort(invalid);
+        assert_eq!(ui.get_mode(), AppMode::Sort);
+        assert_eq!(ui.get_sort_index(), 1);
+        assert_eq!(
+            arcana::import::load_settings(&path).unwrap().game_sort,
+            GameSort::Title
+        );
+    }
+}
+
 fn game_menu_fixture() -> (MainWindow, AppState) {
     let (ui, state) = super::persistence::fixture();
     super::attach(&ui, &state);

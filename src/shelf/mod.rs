@@ -20,6 +20,14 @@ use crate::{AppMode, GameCard, HiddenPinBridge, MainWindow, ShelfTile, StoreBadg
 
 mod categories;
 
+const SORT_ORDER: [GameSort; 5] = [
+    GameSort::Library,
+    GameSort::Title,
+    GameSort::LastPlayed,
+    GameSort::Playtime,
+    GameSort::Year,
+];
+
 pub(crate) fn sync_filter_bar(ui: &MainWindow, visibility: &arcana::model::FilterVisibility) {
     ui.global::<crate::SettingsBridge>()
         .set_hidden_enabled(visibility.hidden_enabled);
@@ -438,7 +446,11 @@ fn publish_gap(ui: &MainWindow, state: &AppState, gap: SelectGap) {
         }
         let old_ids = ui_st.visible_ids.clone();
         let previous_id = ui_st.visible_ids.get(ui_st.selected).cloned();
-        ui.set_sort_index(shared.settings.game_sort as i32);
+        let sort_index = SORT_ORDER
+            .iter()
+            .position(|&mode| mode == shared.settings.game_sort)
+            .expect("every game sort has a menu entry");
+        ui.set_sort_index(sort_index as i32);
         let visible: Vec<Game> = shared
             .settings
             .library_row(
@@ -706,15 +718,21 @@ pub(crate) fn attach(ui: &MainWindow, state: &AppState) {
     crate::keyboard::attach(ui, state);
     crate::game_menu::attach(ui, state);
     let weak = ui.as_weak();
+    ui.on_order_sort_labels(|labels| {
+        let ordered = SORT_ORDER.map(|mode| match mode {
+            GameSort::Library => labels.library.clone(),
+            GameSort::Title => labels.title.clone(),
+            GameSort::LastPlayed => labels.last_played.clone(),
+            GameSort::Playtime => labels.playtime.clone(),
+            GameSort::Year => labels.year.clone(),
+        });
+        ModelRc::from(ordered.as_slice())
+    });
     let sort_state = state.clone();
     ui.on_choose_sort(move |index| {
         let Some(ui) = weak.upgrade() else { return };
-        let sort = match index {
-            1 => GameSort::Title,
-            2 => GameSort::LastPlayed,
-            3 => GameSort::Playtime,
-            4 => GameSort::Year,
-            _ => GameSort::Library,
+        let Some(&sort) = SORT_ORDER.get(index as usize) else {
+            return;
         };
         ui.set_mode(AppMode::Shelf);
         {

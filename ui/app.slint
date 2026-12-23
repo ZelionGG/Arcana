@@ -8,7 +8,7 @@ import {
 import {
     ArtBridge, HiddenPinBridge, LaunchBridge, OnboardingBridge, SettingsBridge, SheetBridge,
 } from "bridges.slint";
-import { FilterBar, TopBarChrome, SortMenu } from "filter_bar.slint";
+import { FilterBar, TopBarChrome, SortMenu, SortLabels } from "filter_bar.slint";
 import { CategoryMenu, CategoryManager, Categories, CategoryAction, CategoryView, CategoryRow, CategoryGame } from "categories.slint";
 import { GameMenu } from "game_menu.slint";
 import { AboutDialog } from "about.slint";
@@ -23,7 +23,7 @@ import { SettingsScreen } from "settings.slint";
 import { SheetScreen } from "sheet.slint";
 
 export {
-    KeyboardAction, KeyboardPage, KeyboardKey, KeyboardLayout,
+    KeyboardAction, KeyboardPage, KeyboardKey, KeyboardLayout, SortLabels,
     Categories, CategoryAction, CategoryView, CategoryRow, CategoryGame,
     GameAction, MenuGame, MenuCategory, AppMode, ArchivePhase, ArtBridge, ArtChoiceMode, ArtTab, GameCard, HiddenPinBridge, LaunchBridge,
     NoticeKind, OnboardingBridge, OnboardingChoice, PinPrompt, SettingsBridge, SheetBridge,
@@ -149,6 +149,14 @@ export component MainWindow inherits Window {
             root.request-game-menu(id);
         }
     }
+    pure callback order-sort-labels(SortLabels) -> [string];
+    out property <[string]> sort-labels: root.order-sort-labels({
+        library: @tr("Date added"),
+        title: @tr("Title"),
+        last-played: @tr("Last played"),
+        playtime: @tr("Playtime"),
+        year: @tr("Release year"),
+    });
     in property <int> sort-index;
     callback choose-sort(int);
     callback open-sort();
@@ -1042,6 +1050,7 @@ export component MainWindow inherits Window {
     if root.mode == AppMode.category-manager: CategoryManager {}
 
     if root.mode == AppMode.sort: SortMenu {
+        labels: root.sort-labels;
         selected: root.sort-index;
         choose(i) => { root.choose-sort(i); }
         dismiss => { root.mode = AppMode.shelf; }
