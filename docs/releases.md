@@ -26,7 +26,11 @@ git tag -a v0.1.0 -m "Arcana 0.1.0"
 git push origin refs/tags/v0.1.0
 ```
 
-The tag starts a fresh build. Only the publish job has write access. It checks SHA256SUMS again, creates a draft with the English Markdown from **release-notes** and all four files, then publishes it. Preview tags produce GitHub prereleases. Check the notes, assets and prerelease status on [Releases](https://github.com/ZelionGG/Arcana/releases).
+The tag reuses **release-files** from the latest successful manual release run for the exact tagged commit. Check the latest successful run before tagging. Its link appears in the tag run summary. Only the publish job has write access. It recomputes the three checksums, compares them with SHA256SUMS and publishes the four files with English notes regenerated for the tag.
+
+If the rehearsal is missing or its artifacts have expired, publication stops. Run the release workflow manually on the same commit, verify the new files, then rerun all jobs of the tag workflow.
+
+Preview tags produce GitHub prereleases. Check the notes, assets and prerelease status on [Releases](https://github.com/ZelionGG/Arcana/releases).
 
 If a build fails, inspect the failing job and retry transient failures. If publication fails, check for an existing draft and verify its files before publishing or discarding it. For a code fix, release a new version. Never move a published tag.
 

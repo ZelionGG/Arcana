@@ -10,10 +10,14 @@ permissions:
 
 jobs:
   version:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.check.outputs.version }}
       arch_version: ${{ steps.check.outputs.arch_version }}
+      rehearsal: ${{ steps.find.outputs.run_id }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,6 +25,20 @@ jobs:
           persist-credentials: false
       - id: check
         run: bash packaging/release-version.sh >> "$GITHUB_OUTPUT"
+      - name: Find a successful rehearsal of the tagged commit
+        id: find
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?event=workflow_dispatch&status=success&head_sha=$sha&per_page=1" --jq '.workflow_runs[0].id // empty')
+          if [[ ! "$run_id" =~ ^[0-9]+$ ]]; then
+            echo "::error::Run the release workflow manually on $sha, then rerun this tag workflow."
+            exit 1
+          fi
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "Using rehearsal $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id" >> "$GITHUB_STEP_SUMMARY"
       - name: Render English release notes
         env:
           VERSION: ${{ steps.check.outputs.version }}
@@ -33,12 +51,14 @@ jobs:
           overwrite: true
 
   linux:
+    if: github.event_name == 'workflow_dispatch'
     needs: version
     uses: ./.github/workflows/ci.yml
     with:
       version: ${{ needs.version.outputs.version }}
 
   arch:
+    if: github.event_name == 'workflow_dispatch'
     needs: version
     runs-on: ubuntu-24.04
     steps:
@@ -87,6 +107,7 @@ jobs:
           if-no-files-found: error
 
   verify:
+    if: github.event_name == 'workflow_dispatch'
     needs: [version, linux, arch]
     runs-on: ubuntu-24.04
     steps:
@@ -114,28 +135,36 @@ jobs:
           overwrite: true
 
   publish:
-    needs: verify
+    needs: version
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: release-files
           path: dist
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.version.outputs.rehearsal }}
       - uses: actions/download-artifact@v8
         with:
           name: release-notes
           path: notes
       - name: Publish verified files
+        shell: bash
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PKGVER: ${{ needs.version.outputs.arch_version }}
         run: |
-          sha256sum --check SHA256SUMS
+          files=("arcana-$VERSION-x86_64.AppImage" "arcana-$VERSION-x86_64.tar.gz" "arcana-$PKGVER-1-x86_64.pkg.tar.zst")
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" | diff -u SHA256SUMS -
           flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --notes-file ../notes/CHANGELOG.md "${flags[@]}" ./*
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --notes-file ../notes/CHANGELOG.md "${flags[@]}" "${files[@]}" SHA256SUMS
           gh release edit "$GITHUB_REF_NAME" --draft=false
