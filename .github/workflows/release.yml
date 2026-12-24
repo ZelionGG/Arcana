@@ -25,7 +25,7 @@ jobs:
         env:
           VERSION: ${{ steps.check.outputs.version }}
         run: python3 packaging/release-notes.py "$VERSION" > CHANGELOG.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-notes
           path: CHANGELOG.md
@@ -61,7 +61,7 @@ jobs:
           fingerprint=$(docker exec arcana-arch pacman -Q rust clang glibc gstreamer | sha256sum)
           echo "id=${fingerprint%% *}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ${{ runner.temp }}/arch-cache/cargo/registry/index
@@ -79,7 +79,7 @@ jobs:
       - name: Stop Arch container
         if: always()
         run: docker rm -f arcana-arch
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: arch
           overwrite: true
@@ -90,7 +90,7 @@ jobs:
     needs: [version, linux, arch]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           pattern: "@(linux|arch)"
@@ -106,7 +106,7 @@ jobs:
           test "${#entries[@]}" -eq 3
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-files
           path: dist/
@@ -120,11 +120,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-files
           path: dist
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-notes
           path: notes
