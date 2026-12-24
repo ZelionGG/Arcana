@@ -16,8 +16,21 @@ jobs:
       arch_version: ${{ steps.check.outputs.arch_version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - id: check
         run: bash packaging/release-version.sh >> "$GITHUB_OUTPUT"
+      - name: Render English release notes
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: python3 packaging/release-notes.py "$VERSION" > CHANGELOG.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: CHANGELOG.md
+          if-no-files-found: error
+          overwrite: true
 
   linux:
     needs: version
@@ -111,6 +124,10 @@ jobs:
         with:
           name: release-files
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: notes
       - name: Publish verified files
         working-directory: dist
         env:
@@ -120,5 +137,5 @@ jobs:
           sha256sum --check SHA256SUMS
           flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes "${flags[@]}" ./*
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --notes-file ../notes/CHANGELOG.md "${flags[@]}" ./*
           gh release edit "$GITHUB_REF_NAME" --draft=false

@@ -10,6 +10,8 @@
 
 Once the workflow is on the default branch, open **Actions → release → Run workflow**, select the intended branch and run it. A manual run always skips publication, including when dispatched against a tag.
 
+Review `CHANGELOG.md` in the **release-notes** artifact. The workflow renders only the English text from the [in-app release notes](../changelog/README.md). Preview tags use the base version’s notes and omit the stable release date.
+
 Download the **release-files** artifact. Unzip it into an empty directory and run `sha256sum --check SHA256SUMS`. Expect three OK lines. GitHub artifact downloads lose executable permissions. Run `chmod +x arcana-*.AppImage` before testing.
 
 The Ubuntu 24.04 job runs the shared CI checks, builds the AppImage and tarball, and tests both. The Arch job builds and installs the package inside a disposable container. Each smoke test uses a temporary home and checks the expected usage error from `arcana --launch` without a game ID. Before the first public release, also check the window, controller input, trailers and a game launch on a desktop. The tarball depends on host libraries and may need a newer glibc on older distributions.
@@ -24,7 +26,7 @@ git tag -a v0.1.0 -m "Arcana 0.1.0"
 git push origin refs/tags/v0.1.0
 ```
 
-The tag starts a fresh build. Only the publish job has write access. It checks SHA256SUMS again, creates a draft with generated notes and all four files, then publishes it. Preview tags produce GitHub prereleases. Check the notes, assets and prerelease status on [Releases](https://github.com/ZelionGG/Arcana/releases).
+The tag starts a fresh build. Only the publish job has write access. It checks SHA256SUMS again, creates a draft with the English Markdown from **release-notes** and all four files, then publishes it. Preview tags produce GitHub prereleases. Check the notes, assets and prerelease status on [Releases](https://github.com/ZelionGG/Arcana/releases).
 
 If a build fails, inspect the failing job and retry transient failures. If publication fails, check for an existing draft and verify its files before publishing or discarding it. For a code fix, release a new version. Never move a published tag.
 

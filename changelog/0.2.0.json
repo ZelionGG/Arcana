@@ -1,8 +1,9 @@
 {
   "date": {
-    "en": "December 22, 2026",
-    "fr": "22 décembre 2026"
+    "en": "December 24, 2026",
+    "fr": "24 décembre 2026"
   },
+  "github_summary": "Organize your library with custom categories and saved sorting, type with your controller, and launch games straight from the context menu. Backgrounds load faster and Arcana returns more reliably after a Steam game ends.",
   "sections": [
     {
       "icon": "Library",
@@ -24,8 +25,8 @@
           "fr": "Choisissez les filtres à afficher, épinglez vos catégories préférées et retrouvez les autres grâce à la recherche."
         },
         {
-          "en": "The game row now stays in place when tile details change.",
-          "fr": "La rangée de jeux reste en place quand les informations des vignettes changent."
+          "en": "The game row stays in place when tile details change.",
+          "fr": "La mise à jour d’une vignette ne déplace plus la rangée de jeux."
         }
       ]
     },
@@ -47,6 +48,35 @@
         {
           "en": "The launch screen now shows the game you’re starting right away, even when another game is selected.",
           "fr": "L’écran de lancement affiche dès le départ le bon jeu, même si un autre est sélectionné."
+        },
+        {
+          "en": "Arcana no longer mistakes Steam installation tasks for the game itself. It also returns more reliably when you quit a game and leave Steam open.",
+          "fr": "Arcana ne confond plus les tâches d’installation de Steam avec le jeu. Le retour à la bibliothèque est plus fiable quand vous quittez le jeu sans fermer Steam."
+        }
+      ]
+    },
+    {
+      "icon": "Image",
+      "title": {
+        "en": "Artwork and performance",
+        "fr": "Affichage et performances"
+      },
+      "notes": [
+        {
+          "en": "Arcana preloads nearby backgrounds and keeps resized copies so they load faster after a restart.",
+          "fr": "Arcana précharge les fonds des jeux voisins et conserve des copies redimensionnées pour accélérer leur affichage au prochain démarrage."
+        },
+        {
+          "en": "When you switch games, the logo and controls now update in sync with the background.",
+          "fr": "Quand vous changez de jeu, le logo et les commandes se mettent à jour en même temps que le fond."
+        },
+        {
+          "en": "Arcana uses less graphics memory during play by limiting library backgrounds to 720p and pausing crossfades. Your original images stay intact.",
+          "fr": "Pendant une partie, Arcana limite les fonds de la bibliothèque à 720p et suspend les fondus pour économiser la mémoire graphique. Vos images originales restent intactes."
+        },
+        {
+          "en": "With software rendering, tiles and panels change instantly to keep navigation responsive.",
+          "fr": "En rendu logiciel, Arcana réduit les animations des vignettes et des panneaux pour garder une navigation fluide."
         }
       ]
     },
@@ -71,12 +101,16 @@
       },
       "notes": [
         {
-          "en": "Select ⓘ next to Settings to see your installed version. Open What’s new to read the 10 latest release notes offline or browse the full history on GitHub.",
-          "fr": "Sélectionnez ⓘ à côté des paramètres pour voir la version installée. Dans Nouveautés, consultez les 10 dernières versions hors ligne ou accédez à l’historique complet sur GitHub."
+          "en": "Select ⓘ next to Settings to see your installed version. What’s new lets you browse up to 10 releases offline and links to the full history on GitHub.",
+          "fr": "Sélectionnez ⓘ à côté des paramètres pour voir la version installée. Dans Nouveautés, consultez jusqu’à 10 versions hors ligne ou accédez à l’historique complet sur GitHub."
         },
         {
           "en": "Arcana checks GitHub for updates at startup up to once a day. You can turn off automatic checks in Settings or check manually from About.",
           "fr": "Au démarrage, Arcana vérifie les mises à jour sur GitHub au maximum une fois par jour. Vous pouvez désactiver cette vérification dans les paramètres ou la lancer depuis À propos d’Arcana."
+        },
+        {
+          "en": "If a check fails, Arcana still shows the last update it found.",
+          "fr": "Si une vérification échoue, Arcana continue d’afficher la dernière mise à jour trouvée."
         }
       ]
     }

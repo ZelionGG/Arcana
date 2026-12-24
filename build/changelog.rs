@@ -20,6 +20,8 @@ struct Section {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Release {
+    #[serde(rename = "github_summary")]
+    _github_summary: Option<String>,
     date: Text,
     sections: Vec<Section>,
 }
