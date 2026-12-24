@@ -1,4 +1,5 @@
 import { Motion } from "theme.slint";
+import { ChangelogData } from "@changelog";
 import { Keyboard, KeyboardAction, KeyboardPage, KeyboardKey, KeyboardLayout } from "keyboard.slint";
 import { IconDisplay, IconSet } from "@lucide";
 import { LineEdit } from "fields.slint";
@@ -302,6 +303,14 @@ export component MainWindow inherits Window {
     property <length> stage-bottom: root.height - root.smooth-shots-lift;
     out property <float> launch-t: root.mode == AppMode.launching ? 1.0 : 0.0;
     out property <bool> history-open;
+    property <bool> automatic-history;
+    public function open-installed-notes() -> bool {
+        if root.app-version != ChangelogData.releases[0].version { return false; }
+        root.automatic-history = true;
+        root.history-open = true;
+        root.mode = AppMode.about;
+        return true;
+    }
     out property <float> about-t: root.mode == AppMode.about ? 1.0 : 0.0;
     out property <float> shot-t: root.mode == AppMode.shots ? 1.0 : 0.0;
     property <float> panel-t: (root.mode == AppMode.options || root.mode == AppMode.add || root.mode == AppMode.visuals) ? 1.0 : 0.0;
@@ -896,7 +905,11 @@ export component MainWindow inherits Window {
         ink: root.ink;
         update-available: root.update-version != "";
         request-sort => { root.open-sort(); }
-        request-about => { root.history-open = false; root.mode = AppMode.about; }
+        request-about => {
+            root.automatic-history = false;
+            root.history-open = false;
+            root.mode = AppMode.about;
+        }
         request-settings => { root.request-settings(); }
         toggle-search => {
             if (root.search-open) {
@@ -1076,6 +1089,7 @@ export component MainWindow inherits Window {
 
     if root.mode == AppMode.about || root.about-t > 0.001: AboutDialog {
         history-open <=> root.history-open;
+        automatic-history: root.automatic-history;
         active: root.mode == AppMode.about;
         progress: root.about-t;
         update-version: root.update-version;

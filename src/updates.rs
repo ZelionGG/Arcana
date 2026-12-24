@@ -104,6 +104,57 @@ fn check(ui: &MainWindow, manual: bool) {
     });
 }
 
+fn remember_version(path: &Path, version: &str) {
+    if let Err(error) = fs::write(path, version) {
+        eprintln!("arcana: could not save the changelog version: {error}");
+    }
+}
+
+fn pending_for(path: &Path, installed: &Version, existing_profile: bool) -> bool {
+    let previous = match fs::read_to_string(path) {
+        Ok(value) => Version::parse(value.trim()).ok(),
+        // The last release without a marker was 0.2.0.
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound && existing_profile => {
+            Some(Version::new(0, 2, 0))
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => {
+            eprintln!("arcana: could not read the changelog version: {err}");
+            return false;
+        }
+    };
+    if let Some(previous) = previous {
+        return installed > &previous;
+    }
+    remember_version(path, &installed.to_string());
+    false
+}
+
+pub(crate) fn changelog_pending(existing_profile: bool) -> bool {
+    pending_for(
+        &paths::data_dir().join("changelog-version"),
+        &Version::parse(env!("CARGO_PKG_VERSION")).unwrap(),
+        existing_profile,
+    )
+}
+
+pub(crate) fn show_pending_changelog(ui: &MainWindow, state: &crate::app_state::AppState) {
+    if !state.ui().changelog_pending
+        || state.ui().onboarding.active
+        || !ui.window().is_visible()
+        || ui.get_mode() != crate::AppMode::Shelf
+    {
+        return;
+    }
+    if ui.invoke_open_installed_notes() {
+        state.ui_mut().changelog_pending = false;
+        remember_version(
+            &paths::data_dir().join("changelog-version"),
+            env!("CARGO_PKG_VERSION"),
+        );
+    }
+}
+
 fn open_release(version: &str) {
     let tag = format!("v{version}");
     if stable(&tag).is_some() {
@@ -136,6 +187,22 @@ pub(crate) fn attach(ui: &MainWindow, automatic: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changelog_distinguishes_fresh_legacy_and_returning_profiles() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("changelog-version");
+        let current = Version::new(0, 2, 0);
+        let next = Version::new(0, 2, 1);
+        assert!(!pending_for(&marker, &current, true));
+        assert!(pending_for(&marker, &next, true));
+        assert!(!marker.exists());
+        assert!(!pending_for(&marker, &next, false));
+        assert!(!pending_for(&marker, &next, true));
+        assert!(!pending_for(&marker, &current, true));
+        assert!(!pending_for(&marker, &next, true));
+        assert!(pending_for(&marker, &Version::new(0, 10, 0), true));
+    }
 
     #[test]
     fn only_a_published_stable_release_can_be_offered() {

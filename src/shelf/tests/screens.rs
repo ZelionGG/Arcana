@@ -626,6 +626,44 @@ fn play_returns_to_the_bottom_only_after_browsing_stops() {
 }
 
 #[test]
+fn changelog_waits_for_a_visible_shelf_and_opens_once() {
+    if !crate::test_home::isolated() {
+        return;
+    }
+    let (ui, state) = super::persistence::fixture();
+    crate::art_panel::attach(&ui, &state);
+    ui.window().set_size(PhysicalSize::new(1280, 720));
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    ui.set_app_version(env!("CARGO_PKG_VERSION").into());
+    let marker = arcana::paths::data_dir().join("changelog-version");
+    std::fs::write(&marker, "0.1.0").unwrap();
+    state.ui_mut().changelog_pending = crate::updates::changelog_pending(true);
+    let show = || crate::updates::show_pending_changelog(&ui, &state);
+    show();
+    assert!(!ui.get_history_open());
+    state.ui_mut().onboarding.active = true;
+    ui.show().unwrap();
+    show();
+    assert!(!ui.get_history_open());
+    state.ui_mut().onboarding.active = false;
+    ui.set_mode(AppMode::Launching);
+    show();
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "0.1.0");
+    ui.set_mode(AppMode::Shelf);
+    show();
+    assert_eq!(ui.get_mode(), AppMode::About);
+    assert!(ui.get_history_open());
+    assert!(!crate::updates::changelog_pending(true));
+    snapshot(&ui);
+    crate::gamepad::apply_pad(&ui.as_weak(), &state, crate::gamepad::PadAction::Back);
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
+    show();
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
+    ui.hide().unwrap();
+}
+
+#[test]
 fn about_opens_with_and_without_the_clock_and_closes_on_return() {
     use crate::gamepad::{apply_pad, PadAction};
     if !crate::test_home::isolated() {
@@ -676,6 +714,10 @@ fn about_opens_with_and_without_the_clock_and_closes_on_return() {
     let updates = std::rc::Rc::new(std::cell::Cell::new(0));
     let opened = updates.clone();
     ui.on_open_update(move || opened.set(opened.get() + 1));
+    assert!(ui.invoke_open_installed_notes());
+    snapshot(&ui);
+    click(LogicalPosition::new(900., 608.));
+    assert_eq!(ui.get_mode(), AppMode::Shelf);
     for (empty, x) in [(true, 1192.), (false, 1112.)] {
         ui.set_library_empty(empty);
         slint::select_bundled_translation(if empty { "fr" } else { "en" }).unwrap();

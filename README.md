@@ -22,6 +22,8 @@ As you browse your library, each game’s artwork fills the window. Watch a trai
 - **Make the library yours.** Pin a collection for co-op nights. Pick icons, backgrounds, and logos from Steam, Xbox, SteamGridDB, or your own files.
 - **Tune each game.** Pick a Proton build for a Windows executable, add launch arguments, or turn on GameMode, MangoHud, and Gamescope.
 
+After an update, Arcana opens **What’s new** once when you first see your library. Choose **Back** to return directly to your library. If Arcana starts in the system tray, the notes wait until you open the window. You can read them again offline from **About → What’s new**.
+
 ## Install Arcana
 
 You’ll need a Linux desktop, Steam, and `umu-run` on your `PATH`.

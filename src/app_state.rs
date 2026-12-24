@@ -369,6 +369,7 @@ pub(crate) struct UiState {
     /// The startup fullscreen setting still has to be applied the first time
     /// the window is shown. F11 owns the session after that.
     pub(crate) fullscreen_pending: bool,
+    pub(crate) changelog_pending: bool,
     /// Hidden for `auto_close_on_launch`. Show during the session clears it so
     /// the window does not come back, and so a no-tray quit does not fire.
     pub(crate) hide_on_launch: bool,
@@ -396,6 +397,7 @@ impl Default for UiState {
             confirm_stop_for: None,
             fullscreen: false,
             fullscreen_pending: false,
+            changelog_pending: false,
             hide_on_launch: false,
             visuals: None,
             steam_picks: SteamPicks::default(),

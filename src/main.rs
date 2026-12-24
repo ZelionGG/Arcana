@@ -301,7 +301,8 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     let lang = ui_language(&settings.language);
     let library_path = paths::library_path();
     let library_existed = library_path.is_file();
-    let show_onboarding = force_onboarding || onboarding::needs_setup(&settings);
+    let needs_setup = onboarding::needs_setup(&settings);
+    let show_onboarding = force_onboarding || needs_setup;
     let (library_path, library) = if library_existed {
         open_library()?
     } else {
@@ -338,6 +339,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
             confirm_stop_for: None,
             fullscreen: false,
             fullscreen_pending: start_fullscreen,
+            changelog_pending: updates::changelog_pending(!needs_setup),
             hide_on_launch: false,
             visuals: None,
             steam_picks: SteamPicks::default(),
@@ -420,6 +422,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
         ui.show().map_err(|error| error.to_string())?;
         gamepad::sync_window_active(&ui);
         play::consume_start_fullscreen(&ui, &state);
+        updates::show_pending_changelog(&ui, &state);
     }
     slint::run_event_loop_until_quit().map_err(|error| error.to_string())?;
     ui.hide().map_err(|error| error.to_string())?;

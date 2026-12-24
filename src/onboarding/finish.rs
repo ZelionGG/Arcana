@@ -345,6 +345,7 @@ pub(super) fn finish(ui: &MainWindow, state: &AppState) {
                     });
                 }
                 window.global::<OnboardingBridge>().set_open(false);
+                crate::updates::show_pending_changelog(&window, state);
             });
         });
     });

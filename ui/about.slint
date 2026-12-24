@@ -5,6 +5,7 @@ import { Motion, Palette } from "theme.slint";
 
 export component AboutDialog inherits Rectangle {
     in-out property <bool> history-open;
+    in property <bool> automatic-history;
     in property <string> update-version;
     in property <bool> busy;
     in property <bool> failed;
@@ -164,6 +165,12 @@ export component AboutDialog inherits Rectangle {
         version: root.version;
         open-history => { root.open-history(); }
         open-release(v) => { root.open-release(v); }
-        back => { root.history-open = false; }
+        back => {
+            if root.automatic-history {
+                root.close();
+            } else {
+                root.history-open = false;
+            }
+        }
     }
 }

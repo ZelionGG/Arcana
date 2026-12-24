@@ -754,6 +754,7 @@ pub(crate) fn reveal_window(ui: &MainWindow, state: &AppState) {
     }
     crate::gamepad::sync_window_active(ui);
     consume_start_fullscreen(ui, state);
+    crate::updates::show_pending_changelog(ui, state);
     if state.ui().fullscreen {
         ui.window().set_fullscreen(true);
     }
