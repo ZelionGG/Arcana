@@ -6,7 +6,7 @@
 2. Use a stable version such as `0.1.0` or a preview such as `0.2.0-alpha.1`, `0.2.0-beta.1` or `0.2.0-rc.1`. The tag adds a leading `v`. The Arch build substitutes the version in a temporary PKGBUILD and uses e.g. `0.2.0rc1` with package release 1.
 3. Merge the reviewed changes into main. Keep `dist/` out of Git.
 
-## Rehearse without publishing
+## Rehearse without publishing (optional)
 
 Once the workflow is on the default branch, open **Actions → release → Run workflow**, select the intended branch and run it. A manual run always skips publication, including when dispatched against a tag.
 
@@ -16,9 +16,9 @@ Download the **release-files** artifact. Unzip it into an empty directory and ru
 
 The Ubuntu 24.04 job runs the shared CI checks, builds the AppImage and tarball, and tests both. The Arch job builds and installs the package inside a disposable container. Each smoke test uses a temporary home and checks the expected usage error from `arcana --launch` without a game ID. Before the first public release, also check the window, controller input, trailers and a game launch on a desktop. The tarball depends on host libraries and may need a newer glibc on older distributions.
 
-## Publish the tested commit
+## Publish a release
 
-Confirm that the successful rehearsal ran on the exact commit you intend to tag and that the tag does not already exist. For example, from a clean checkout of main at the tested commit for 0.1.0, run
+Confirm that the tag does not already exist. You can push a tag directly or rehearse first. To publish the files you tested, tag the exact commit from the latest successful rehearsal. For example, from a clean checkout of main for 0.1.0, run
 
 ```sh
 git rev-parse HEAD
@@ -26,9 +26,9 @@ git tag -a v0.1.0 -m "Arcana 0.1.0"
 git push origin refs/tags/v0.1.0
 ```
 
-The tag reuses **release-files** from the latest successful manual release run for the exact tagged commit. Check the latest successful run before tagging. Its link appears in the tag run summary. Only the publish job has write access. It recomputes the three checksums, compares them with SHA256SUMS and publishes the four files with English notes regenerated for the tag.
+The tag workflow checks the latest successful manual release run for the exact tagged commit. If **release-files** is available, the workflow reuses it and links to the run in the job summary. If there is no matching run or the artifact is missing or expired, the workflow builds and tests all three packages before publishing.
 
-If the rehearsal is missing or its artifacts have expired, publication stops. Run the release workflow manually on the same commit, verify the new files, then rerun all jobs of the tag workflow.
+Only the publish job has write access. It recomputes the three checksums, compares them with SHA256SUMS and publishes the four files with English notes regenerated for the tag. API errors, failed downloads, incomplete packages and checksum mismatches stop publication. Investigate the failure before retrying.
 
 Preview tags produce GitHub prereleases. Check the notes, assets and prerelease status on [Releases](https://github.com/ZelionGG/Arcana/releases).
 

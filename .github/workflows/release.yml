@@ -33,12 +33,17 @@ jobs:
         run: |
           sha=$(git rev-parse HEAD)
           run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?event=workflow_dispatch&status=success&head_sha=$sha&per_page=1" --jq '.workflow_runs[0].id // empty')
-          if [[ ! "$run_id" =~ ^[0-9]+$ ]]; then
-            echo "::error::Run the release workflow manually on $sha, then rerun this tag workflow."
-            exit 1
+          if [[ -n "$run_id" ]]; then
+            [[ "$run_id" =~ ^[0-9]+$ ]]
+            available=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?name=release-files" --jq '[.artifacts[] | select(.expired == false)] | length')
+            if [[ "$available" == 1 ]]; then
+              echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+              echo "Using rehearsal $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            [[ "$available" == 0 ]]
           fi
-          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-          echo "Using rehearsal $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id" >> "$GITHUB_STEP_SUMMARY"
+          echo "No available rehearsal for $sha. Building and testing this tag." >> "$GITHUB_STEP_SUMMARY"
       - name: Render English release notes
         env:
           VERSION: ${{ steps.check.outputs.version }}
@@ -51,14 +56,14 @@ jobs:
           overwrite: true
 
   linux:
-    if: github.event_name == 'workflow_dispatch'
+    if: needs.version.outputs.rehearsal == ''
     needs: version
     uses: ./.github/workflows/ci.yml
     with:
       version: ${{ needs.version.outputs.version }}
 
   arch:
-    if: github.event_name == 'workflow_dispatch'
+    if: needs.version.outputs.rehearsal == ''
     needs: version
     runs-on: ubuntu-24.04
     steps:
@@ -107,7 +112,6 @@ jobs:
           if-no-files-found: error
 
   verify:
-    if: github.event_name == 'workflow_dispatch'
     needs: [version, linux, arch]
     runs-on: ubuntu-24.04
     steps:
@@ -135,8 +139,12 @@ jobs:
           overwrite: true
 
   publish:
-    needs: version
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [version, verify]
+    if: >-
+      ${{ !cancelled() && needs.version.result == 'success' &&
+          github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+          (needs.verify.result == 'success' ||
+           (needs.verify.result == 'skipped' && needs.version.outputs.rehearsal != '')) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -147,7 +155,7 @@ jobs:
           name: release-files
           path: dist
           github-token: ${{ github.token }}
-          run-id: ${{ needs.version.outputs.rehearsal }}
+          run-id: ${{ needs.version.outputs.rehearsal || github.run_id }}
       - uses: actions/download-artifact@v8
         with:
           name: release-notes
