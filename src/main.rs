@@ -373,6 +373,7 @@ fn run_ui(hidden: bool, force_onboarding: bool) -> Result<(), String> {
     );
 
     let ui = MainWindow::new().map_err(|error| error.to_string())?;
+    renderer::attach_motion(&ui);
     // Slint registers the bundled languages when the first component is created.
     let _ = slint::select_bundled_translation(lang);
     apply_window_settings(&ui, &state.shared().settings);

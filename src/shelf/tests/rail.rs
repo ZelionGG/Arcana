@@ -338,6 +338,19 @@ fn distant_covers_are_released_and_reloaded_without_losing_the_selected_tile() {
 }
 
 #[test]
+fn software_window_commits_art_immediately_without_a_gpu_setup_signal() {
+    let ui = rail_window();
+    crate::renderer::attach_motion(&ui);
+    assert!(ui.get_reduced_motion());
+    set_magenta_hero(&ui);
+    ui.invoke_transition_hero(Default::default(), Default::default(), false);
+    assert_eq!(ui.get_hero_fade(), 1.0);
+    ui.set_reduced_motion(false);
+    ui.invoke_transition_hero(Default::default(), Default::default(), false);
+    assert!(ui.get_hero_fade() < 0.01);
+}
+
+#[test]
 fn hero_art_crossfades_without_a_dark_frame() {
     let ui = rail_window();
     let sw = TEST_WIN.with(|slot| slot.borrow().clone().expect("software window"));

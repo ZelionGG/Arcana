@@ -1,3 +1,4 @@
+import { Motion } from "theme.slint";
 import { DialogButton, WarnMark } from "chrome.slint";
 import { OnboardingBridge } from "bridges.slint";
 import { OnboardingChoice, StepDots } from "onboarding/widgets.slint";
@@ -12,7 +13,7 @@ export component OnboardingScreen inherits Rectangle {
     height: 100%;
     background: #121214;
     opacity: OnboardingBridge.open ? 1.0 : 0.0;
-    animate opacity { duration: 240ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate opacity { enabled: !Motion.reduced; duration: 240ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     visible: self.opacity > 0.01;
 
     callback search-escape();
@@ -68,7 +69,7 @@ export component OnboardingScreen inherits Rectangle {
         border-color: #ffffff18;
         background: #19191b;
         opacity: OnboardingBridge.intro-stage >= 3 ? 1.0 : 0.0;
-        animate opacity { duration: 360ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        animate opacity { enabled: !Motion.reduced; duration: 360ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
 
         HorizontalLayout {
             padding: 3px;
@@ -163,7 +164,7 @@ export component OnboardingScreen inherits Rectangle {
                 animate x, opacity {
                     duration: 240ms;
                     easing: cubic-bezier(0.22, 1, 0.36, 1);
-                    enabled: OnboardingBridge.slide-anim;
+                    enabled: !Motion.reduced && OnboardingBridge.slide-anim;
                 }
 
                 step-stage := VerticalLayout {
@@ -294,6 +295,7 @@ export component OnboardingScreen inherits Rectangle {
         image-fit: contain;
         opacity: OnboardingBridge.step == 0 && !OnboardingBridge.finishing ? (OnboardingBridge.intro-stage >= 1 ? 1.0 : 0.0) : 1.0;
         animate y, width, height, opacity {
+            enabled: !Motion.reduced;
             duration: 520ms;
             easing: cubic-bezier(0.22, 1, 0.36, 1);
         }

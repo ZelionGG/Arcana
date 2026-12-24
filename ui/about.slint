@@ -1,7 +1,7 @@
 import { AboutLink } from "about_link.slint";
 import { Changelog } from "changelog.slint";
 import { DialogButton } from "chrome.slint";
-import { Palette } from "theme.slint";
+import { Motion, Palette } from "theme.slint";
 
 export component AboutDialog inherits Rectangle {
     in-out property <bool> history-open;
@@ -28,14 +28,17 @@ export component AboutDialog inherits Rectangle {
     property <float> about-opacity: root.history-open ? 0 : 1;
     property <float> history-opacity: root.history-open ? 1 : 0;
     animate history-t {
+        enabled: !Motion.reduced;
         duration: root.slide-duration;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
     animate about-opacity {
+        enabled: !Motion.reduced;
         duration: root.slide-duration * (root.history-open ? 0.65 : 1);
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
     animate history-opacity {
+        enabled: !Motion.reduced;
         duration: root.slide-duration * (root.history-open ? 1 : 0.65);
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }

@@ -2,6 +2,22 @@ use std::process::Command;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
+// Skia exposes a graphics API for OpenGL and WGPU (unstable-wgpu-30),
+// but not for its software fallback. Start reduced until setup confirms a GPU.
+pub(crate) fn attach_motion(ui: &crate::MainWindow) {
+    use slint::{ComponentHandle, RenderingState};
+    ui.set_reduced_motion(true);
+    let weak = ui.as_weak();
+    let _ = ui.window().set_rendering_notifier(move |state, _| {
+        let reduced = match state {
+            RenderingState::RenderingSetup => false,
+            RenderingState::RenderingTeardown => true,
+            _ => return,
+        };
+        let _ = weak.upgrade_in_event_loop(move |window| window.set_reduced_motion(reduced));
+    });
+}
+
 const LOW_VRAM_MIB: u32 = 512;
 
 fn parse_free(output: &[u8]) -> Option<u32> {

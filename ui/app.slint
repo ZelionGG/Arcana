@@ -1,3 +1,4 @@
+import { Motion } from "theme.slint";
 import { Keyboard, KeyboardAction, KeyboardPage, KeyboardKey, KeyboardLayout } from "keyboard.slint";
 import { IconDisplay, IconSet } from "@lucide";
 import { LineEdit } from "fields.slint";
@@ -36,6 +37,7 @@ import "../assets/fonts/MonaSans-Medium.otf";
 import "../assets/fonts/MonaSans-SemiBold.otf";
 
 export component MainWindow inherits Window {
+    in-out property <bool> reduced-motion <=> Motion.reduced;
     min-width: 1280px;
     min-height: 720px;
     preferred-width: 1360px;
@@ -177,7 +179,7 @@ export component MainWindow inherits Window {
     animate navigation-alpha {
         duration: 220ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
-        enabled: root.row-seen && !root.library-empty;
+        enabled: !Motion.reduced && root.row-seen && !root.library-empty;
     }
     property <bool> empty-search: !root.library-empty && root.search-active;
     property <bool> empty-filter: !root.library-empty && !root.search-active && root.filter-index != 0;
@@ -333,50 +335,55 @@ export component MainWindow inherits Window {
     animate rail-shift {
         duration: 250ms;
         easing: cubic-bezier(0.25, 1, 0.5, 1);
-        enabled: root.rail-fade-on && !root.row-slide;
+        enabled: !Motion.reduced && root.rail-fade-on && !root.row-slide;
     }
     animate hero-live {
         duration: (root.cards.length > 0 || root.draft-stage) ? 220ms : 180ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
-        enabled: root.row-slide;
+        enabled: !Motion.reduced && root.row-slide;
     }
     animate smooth-shots-lift {
         duration: 280ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
-        enabled: root.stage-motion-on && root.rail-fade-on;
+        enabled: !Motion.reduced && root.stage-motion-on && root.rail-fade-on;
     }
     animate active-fade {
         duration: 220ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
-        enabled: root.active-fade-on;
+        enabled: !Motion.reduced && root.active-fade-on;
     }
     animate hero-fade {
         duration: 280ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
-        enabled: root.hero-fade-on;
+        enabled: !Motion.reduced && root.hero-fade-on;
     }
     animate launch-t {
+        enabled: !Motion.reduced;
         duration: 420ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
     animate panel-t {
+        enabled: !Motion.reduced;
         duration: 280ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
     animate sheet-page {
         duration: 280ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
-        enabled: root.panel-t > 0.999;
+        enabled: !Motion.reduced && root.panel-t > 0.999;
     }
     animate settings-t {
+        enabled: !Motion.reduced;
         duration: 280ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
     animate about-t {
+        enabled: !Motion.reduced;
         duration: root.mode == AppMode.about ? 220ms : 160ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
     animate shot-t {
+        enabled: !Motion.reduced;
         duration: 400ms;
         easing: cubic-bezier(0.16, 1, 0.3, 1);
     }

@@ -3,7 +3,7 @@ import { AboutLink } from "about_link.slint";
 import { ScrollView } from "std-widgets.slint";
 import { IconDisplay, IconSet } from "@lucide";
 import { DialogButton } from "chrome.slint";
-import { Palette } from "theme.slint";
+import { Motion, Palette } from "theme.slint";
 
 component ReleaseLayer inherits Rectangle {
     in property <int> distance;
@@ -11,8 +11,9 @@ component ReleaseLayer inherits Rectangle {
     height: 100%;
     out property <float> weight: root.distance == 0 ? 1 : 0;
     property <length> shift: clamp(-root.distance, -1, 1) * 12px;
-    animate shift { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate shift { enabled: !Motion.reduced; duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     animate weight {
+        enabled: !Motion.reduced;
         duration: 150ms * (root.distance == 0 ? 1 : 0.65);
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
@@ -170,6 +171,7 @@ export component Changelog inherits FocusScope {
                     installed-label := Text {
                         opacity: root.installed ? 1 : 0;
                         animate opacity {
+                            enabled: !Motion.reduced;
                             duration: 150ms * (root.installed ? 1 : 0.65);
                             easing: cubic-bezier(0.22, 1, 0.36, 1);
                         }
@@ -183,6 +185,7 @@ export component Changelog inherits FocusScope {
                     AboutLink {
                         opacity: root.oldest ? 1 : 0;
                         animate opacity {
+                            enabled: !Motion.reduced;
                             duration: 150ms * (root.oldest ? 1 : 0.65);
                             easing: cubic-bezier(0.22, 1, 0.36, 1);
                         }

@@ -1,4 +1,4 @@
-import { Palette, Controls } from "theme.slint";
+import { Motion, Palette, Controls } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { ComboBox, LineEdit, TextArea } from "fields.slint";
 import {
@@ -486,7 +486,7 @@ export component AddBody inherits ScrollView {
     changed expanded => { header.focus(); }
     property <bool> expanded: SheetBridge.add-art-open;
     property <float> reveal: root.expanded ? 1 : 0;
-    animate reveal { duration: 200ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate reveal { enabled: !Motion.reduced; duration: 200ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     changed reveal => {
         root.content-y = -root.reveal * min(header.y, max(0px, body.height - root.height));
     }
@@ -507,7 +507,7 @@ export component AddBody inherits ScrollView {
             accessible-expanded: root.expanded;
             forward-focus: keys;
             background: touch.has-hover ? #efe9de0a : transparent;
-            animate background { duration: Controls.feedback; }
+            animate background { enabled: !Motion.reduced; duration: Controls.feedback; }
             Rectangle { y: 0px; height: 1px; background: Palette.hairline; }
             HorizontalLayout {
                 padding-left: 8px;

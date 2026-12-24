@@ -1,4 +1,4 @@
-import { Palette } from "theme.slint";
+import { Motion, Palette } from "theme.slint";
 import { Keycap } from "chrome.slint";
 
 export enum KeyboardAction { type-text, shift, backspace, symbols, accents, space, cancel, confirm }
@@ -32,7 +32,7 @@ export component Keyboard inherits Rectangle {
 
     private property <float> entrance: 0;
     init => { root.entrance = 1; }
-    animate entrance { duration: 200ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate entrance { enabled: !Motion.reduced; duration: 200ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     opacity: root.entrance;
     background: #0007;
     TouchArea { scroll-event(e) => { accept } }

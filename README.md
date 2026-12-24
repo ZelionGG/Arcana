@@ -42,7 +42,7 @@ Arcana prepares backgrounds for nearby games as you browse. It keeps up to 256 M
 
 While Arcana tracks a running game, it limits library backgrounds to 1280 × 720 and pauses background crossfades to leave more graphics memory for the game. Your artwork files stay unchanged.
 
-If `nvidia-smi` reports a single GPU, Arcana also applies these limits below 512 MiB of free graphics memory. After the last game closes, full quality returns automatically once at least 1 GiB is free. Without a reliable reading, Arcana restores full quality when the last game closes. These changes keep the same renderer and require no restart. To force software rendering on any GPU, quit Arcana completely and start it with `SLINT_BACKEND=winit-skia-software arcana`.
+If `nvidia-smi` reports a single GPU, Arcana also applies these limits below 512 MiB of free graphics memory. After the last game closes, full quality returns automatically once at least 1 GiB is free. Without a reliable reading, Arcana restores full quality when the last game closes. These changes keep the same renderer and require no restart. When Arcana falls back to software rendering, tiles, backgrounds, and panels change instantly to keep navigation responsive. To force software rendering on any GPU, quit Arcana completely and start it with `SLINT_BACKEND=winit-skia-software arcana`.
 
 ## Bring your games
 

@@ -1,5 +1,5 @@
 import { IconDisplay, IconSet } from "@lucide";
-import { Palette } from "theme.slint";
+import { Motion, Palette } from "theme.slint";
 import { SettingsBridge } from "bridges.slint";
 import { WarnMark } from "chrome.slint";
 import { AppMode, GameCard, StoreBadge } from "types.slint";
@@ -28,7 +28,7 @@ export component CardFace inherits Rectangle {
     animate heart-fade {
         duration: 160ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
-        enabled: root.heart-live;
+        enabled: !Motion.reduced && root.heart-live;
     }
 
     border-radius: root.radius;
@@ -189,7 +189,7 @@ export component FilterChip inherits Rectangle {
     border-radius: 14px;
     opacity: self.edge-alpha;
     background: active ? Palette.cream : (touch.has-hover ? Palette.cream-wash : Palette.clear);
-    animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate background { enabled: !Motion.reduced; duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     HorizontalLayout {
         padding-left: 12px;
         padding-right: 12px;
@@ -267,9 +267,9 @@ export component RailArrow inherits Rectangle {
     animate alpha {
         duration: 180ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
-        enabled: root.fade-on;
+        enabled: !Motion.reduced && root.fade-on;
     }
-    animate grow { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate grow { enabled: !Motion.reduced; duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
 
     width: 40px;
     height: 40px;
@@ -289,7 +289,7 @@ export component RailArrow inherits Rectangle {
         drop-shadow-blur: 14px;
         drop-shadow-color: #00000088;
         drop-shadow-offset-y: 3px;
-        animate background, border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        animate background, border-color { enabled: !Motion.reduced; duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
 
         Path {
             x: (parent.width - self.width) / 2 + (root.left-dir ? -1px : 1px);
@@ -371,12 +371,14 @@ export component SlideTile inherits Rectangle {
     property <length> grow: (self.hovered && self.vis-w >= root.tile-size * 0.75) ? 5px : 0px;
     property <length> fade-shrink: (1.0 - self.presence) * 5px;
     property <length> delta: self.grow - self.fade-shrink;
-    animate grow { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate grow { enabled: !Motion.reduced; duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     animate presence {
+        enabled: !Motion.reduced;
         duration: self.arrive ? 220ms : 180ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
     animate shown-rel {
+        enabled: !Motion.reduced;
         duration: 180ms;
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
@@ -437,7 +439,7 @@ export component SlideTile inherits Rectangle {
             background: Palette.clear;
             border-width: root.hovered ? 2px : 1px;
             border-color: root.hovered || root.menu-id == root.card.id ? #efe9dee6 : #efe9de14;
-            animate border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            animate border-color { enabled: !Motion.reduced; duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
         }
     }
     card-touch := TouchArea {

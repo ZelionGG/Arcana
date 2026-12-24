@@ -1,7 +1,7 @@
 import { ArtworkTitle, Keycap, StageButton, WarnMark } from "chrome.slint";
 import { NoticeCopy, NoticeLabel } from "notice.slint";
 import { HeartButton, PrimaryStageButton } from "stage_controls.slint";
-import { Palette } from "theme.slint";
+import { Motion, Palette } from "theme.slint";
 import { AppMode, GameCard, NoticeKind } from "types.slint";
 import { LaunchBridge } from "bridges.slint";
 
@@ -317,7 +317,7 @@ export component StageDetails inherits Rectangle {
             height: root.shot-h;
             background: #00000000;
             opacity: shot-touch.has-hover ? 1.0 : 0.94;
-            animate opacity { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            animate opacity { enabled: !Motion.reduced; duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
             Image {
                 width: 100%;
                 height: 100%;
@@ -500,7 +500,7 @@ export component FloatingBrand inherits Rectangle {
     animate controls-gap {
         duration: 220ms;
         easing: cubic-bezier(0.25, 1, 0.5, 1);
-        enabled: root.stage-motion-on && root.rail-fade-on;
+        enabled: !Motion.reduced && root.stage-motion-on && root.rail-fade-on;
     }
     property <length> rest-bottom: root.stage-bottom - self.controls-gap;
     property <length> brand-center-h: root.current-has-logo ? root.center-logo-h : 40px;

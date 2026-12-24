@@ -580,7 +580,7 @@ fn publish_gap(ui: &MainWindow, state: &AppState, gap: SelectGap) {
     if row_changed {
         ui.set_scroll_target(0.0);
     }
-    let animate = ui.get_row_seen() && row_changed;
+    let animate = !ui.get_reduced_motion() && ui.get_row_seen() && row_changed;
     if animate {
         let sliding = ui.get_row_slide() && with_ui_caches(|c| c.shelf_model.is_some());
         if sliding {
