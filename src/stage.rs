@@ -766,12 +766,7 @@ pub(crate) fn start_clock(
         move || {
             if let Some(ui) = timer_ui.upgrade() {
                 if instance.metadata().is_ok_and(|m| m.len() != 0) && instance.set_len(0).is_ok() {
-                    use slint::winit_030::WinitWindowAccessor;
                     crate::play::reveal_window(&ui, &timer_state);
-                    ui.window().with_winit_window(|window| {
-                        window.set_minimized(false);
-                        window.focus_window();
-                    });
                 }
                 // Steam sync can write library.json. Keep the clock and PIN timeout live.
                 let synced = !crate::archive_panel::busy(&ui) && {

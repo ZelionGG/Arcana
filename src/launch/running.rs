@@ -1,3 +1,4 @@
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -14,6 +15,57 @@ const STEAM_GAME_GONE_FOR: Duration = Duration::from_secs(2);
 const STEAM_GAME_NEVER_SEEN: Duration = Duration::from_secs(600);
 const STEAM_CLIENT_GONE_FOR: Duration = Duration::from_secs(15);
 const STEAM_UPDATE_POLL: Duration = Duration::from_secs(1);
+
+// A surviving reaper normally bridges a launcher handoff. Only a fresh
+// removal from Steam's running list can override it, never a live game.
+struct RunningList {
+    file: std::fs::File,
+    start: u64,
+}
+
+impl RunningList {
+    fn open(root: &Path) -> Option<Self> {
+        let file = std::fs::File::open(root.join("logs/gameprocess_log.txt")).ok()?;
+        let start = file.metadata().ok()?.len();
+        Some(Self { file, start })
+    }
+
+    fn removed(&mut self, app_id: &str) -> bool {
+        let Ok(end) = self.file.seek(SeekFrom::End(0)) else {
+            return false;
+        };
+        if end <= self.start {
+            return false;
+        }
+        let offset = self.start.max(end.saturating_sub(65536));
+        if self.file.seek(SeekFrom::Start(offset)).is_err() {
+            return false;
+        }
+        let mut bytes = Vec::new();
+        if (&mut self.file)
+            .take(end - offset)
+            .read_to_end(&mut bytes)
+            .is_err()
+        {
+            return false;
+        }
+        let removed = format!("Remove {app_id} from running list");
+        let added = format!("AppID {app_id} adding PID ");
+        let text = String::from_utf8_lossy(&bytes);
+        for line in text.lines().rev() {
+            let Some((_, event)) = line.split_once("] ") else {
+                continue;
+            };
+            if event == removed {
+                return true;
+            }
+            if event.starts_with(&added) {
+                return false;
+            }
+        }
+        false
+    }
+}
 
 /// A Steam session ends when the game process has been seen and then stayed
 /// gone, or when that process never appeared before the launch wait elapsed.
@@ -37,6 +89,8 @@ pub fn wait_steam_session(
     app_id: &str,
     mut on_tick: impl FnMut() -> SteamWaitControl,
 ) -> SteamSessionEnd {
+    let mut logs = Vec::new();
+    let mut previous = None;
     let mut seen = false;
     let mut absent_since: Option<Instant> = None;
     let mut never_seen_waited = Duration::ZERO;
@@ -62,8 +116,22 @@ pub fn wait_steam_session(
             SteamWaitControl::Continue => {}
         }
 
-        let (seen_now, running) = steam_session_poll(app_id, seen);
-        seen = seen_now;
+        let (game, launch) = steam_session_scan(app_id);
+        if game && !seen {
+            logs = crate::steam_library::steam_roots()
+                .iter()
+                .filter_map(|root| RunningList::open(root))
+                .collect::<Vec<_>>();
+        }
+        let removed = seen && !game && launch && logs.iter_mut().any(|log| log.removed(app_id));
+        let running = game || (launch && !removed);
+        seen |= game;
+        let sample = (game, launch, removed);
+        if previous.replace(sample) != Some(sample)
+            && std::env::var_os("ARCANA_TRACE_SESSION").is_some()
+        {
+            eprintln!("arcana {:?} steam {app_id}: game={game} launch={launch} removed={removed} seen={seen}", std::time::SystemTime::now());
+        }
         if running {
             absent_since = None;
             client_gone_since = None;
@@ -618,6 +686,61 @@ Window {bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}
             ),
             Some(SteamSessionEnd::Exited)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn steam_removal_ends_the_session_even_if_a_reaper_stays_alive() {
+        if !crate::test_home::isolated() {
+            return;
+        }
+        let id = "13373";
+        let dir = crate::paths::home_dir().join(".local/share/Steam/logs");
+        fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("gameprocess_log.txt");
+        fs::write(&log, "").unwrap();
+        let _reaper = KillChild::new(spawn_steam_reaper(id));
+        let mut game = KillChild::new(spawn_steam_launch(id));
+        assert!(wait_until(
+            Duration::from_secs(2),
+            || steam_game_is_running(id)
+        ));
+        let mut ticks = 0;
+        let result = wait_steam_session(id, || {
+            ticks += 1;
+            if ticks == 2 {
+                game.reap();
+                fs::write(&log, "[time] Remove 13373 from running list\n").unwrap();
+            }
+            if ticks > 18 {
+                SteamWaitControl::Abort
+            } else {
+                SteamWaitControl::Continue
+            }
+        });
+        assert_eq!(result, SteamSessionEnd::Exited);
+        assert!(steam_launch_is_alive(id));
+    }
+
+    #[test]
+    fn only_a_fresh_matching_steam_removal_can_end_a_handoff() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("logs")).unwrap();
+        let path = dir.path().join("logs/gameprocess_log.txt");
+        let mut text = String::from("[old] Remove 42 from running list\n");
+        fs::write(&path, &text).unwrap();
+        let mut log = RunningList::open(dir.path()).unwrap();
+        assert!(!log.removed("42"));
+        for (line, removed) in [
+            ("Remove 420 from running list", false),
+            ("Remove 42 from running list", true),
+            ("AppID 420 adding PID 1", true),
+            ("AppID 42 adding PID 2", false),
+        ] {
+            text.push_str(&format!("[time] {line}\r\n"));
+            fs::write(&path, &text).unwrap();
+            assert_eq!(log.removed("42"), removed);
+        }
     }
 
     #[test]

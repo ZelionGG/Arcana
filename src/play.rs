@@ -648,19 +648,17 @@ fn finish_session(
                 crate::stage::sync_session_art(&window, state);
                 refresh_card_running(&window, state, &id);
                 let _ = sync_detail_meta(&window, state);
-                let action = {
+                let (remaining, tray) = {
                     let app = state.shared();
-                    let hide_on_launch = state.ui().hide_on_launch;
-                    if !app.live.is_empty() {
-                        AfterHide::Nothing
-                    } else {
-                        after_hide_on_launch(
-                            hide_on_launch,
-                            app.settings.system_tray,
-                            window.window().is_visible(),
-                        )
-                    }
+                    (app.live.len(), app.settings.system_tray)
                 };
+                let hidden = state.ui().hide_on_launch;
+                let visible = window.window().is_visible();
+                let minimized = window.window().is_minimized();
+                let action = after_hide_on_launch(hidden, tray, visible, minimized, remaining);
+                if std::env::var_os("ARCANA_TRACE_SESSION").is_some() {
+                    eprintln!("arcana {} session end: steam={steam_end:?} remaining={remaining} auto_hidden={hidden} visible={visible} minimized={minimized} action={action:?}",now_unix());
+                }
                 match action {
                     AfterHide::Reveal => reveal_window(&window, state),
                     AfterHide::Quit => {
@@ -706,8 +704,14 @@ fn yield_pad_to_game(app: &SharedState) {
     crate::gamepad::set_game_running(game_in_front(app.launching.is_some(), live_active));
 }
 
-fn after_hide_on_launch(hide_on_launch: bool, tray: bool, visible: bool) -> AfterHide {
-    if !hide_on_launch || visible {
+fn after_hide_on_launch(
+    hide_on_launch: bool,
+    tray: bool,
+    visible: bool,
+    minimized: bool,
+    remaining: usize,
+) -> AfterHide {
+    if remaining > 0 || !hide_on_launch || (visible && (!tray || !minimized)) {
         AfterHide::Nothing
     } else if tray {
         AfterHide::Reveal
@@ -720,13 +724,34 @@ fn hide_after_launch_overlay(window: &MainWindow, state: &AppState, id: &str) {
     let hide = state.ui().hide_on_launch && state.shared().live.contains_key(id);
     if hide {
         crate::gamepad::set_window_active(false);
-        let _ = window.window().hide();
+        if let Err(error) = window.window().hide() {
+            eprintln!("arcana {} could not hide the window: {error}", now_unix());
+        }
     }
 }
 
 pub(crate) fn reveal_window(ui: &MainWindow, state: &AppState) {
+    use slint::winit_030::WinitWindowAccessor;
+    let window = ui.window();
+    window.set_minimized(false);
+    if let Err(error) = window.show() {
+        eprintln!("arcana {} could not show the window: {error}", now_unix());
+        return;
+    }
     state.ui_mut().hide_on_launch = false;
-    let _ = ui.window().show();
+    window.with_winit_window(|native| {
+        native.set_minimized(false);
+        native.focus_window();
+    });
+    window.request_redraw();
+    if std::env::var_os("ARCANA_TRACE_SESSION").is_some() {
+        eprintln!(
+            "arcana {} show requested: visible={} minimized={}",
+            now_unix(),
+            window.is_visible(),
+            window.is_minimized()
+        );
+    }
     crate::gamepad::sync_window_active(ui);
     consume_start_fullscreen(ui, state);
     if state.ui().fullscreen {
@@ -857,26 +882,61 @@ mod tests {
     }
 
     #[test]
+    fn only_restore_an_auto_hidden_window_after_the_last_session() {
+        assert_eq!(
+            after_hide_on_launch(true, true, false, false, 1),
+            AfterHide::Nothing
+        );
+        assert_eq!(
+            after_hide_on_launch(true, true, true, true, 0),
+            AfterHide::Reveal
+        );
+        assert_eq!(
+            after_hide_on_launch(false, true, true, true, 0),
+            AfterHide::Nothing
+        );
+        assert_eq!(
+            after_hide_on_launch(true, false, true, true, 0),
+            AfterHide::Nothing
+        );
+    }
+
+    #[test]
     fn after_hide_on_launch_reveals_when_tray_and_still_hidden() {
-        assert_eq!(after_hide_on_launch(true, true, false), AfterHide::Reveal);
+        assert_eq!(
+            after_hide_on_launch(true, true, false, false, 0),
+            AfterHide::Reveal
+        );
     }
 
     #[test]
     fn after_hide_on_launch_quits_when_hidden_without_tray() {
-        assert_eq!(after_hide_on_launch(true, false, false), AfterHide::Quit);
+        assert_eq!(
+            after_hide_on_launch(true, false, false, false, 0),
+            AfterHide::Quit
+        );
     }
 
     #[test]
     fn after_hide_on_launch_does_nothing_when_already_shown() {
-        assert_eq!(after_hide_on_launch(true, true, true), AfterHide::Nothing);
-        assert_eq!(after_hide_on_launch(true, false, true), AfterHide::Nothing);
+        assert_eq!(
+            after_hide_on_launch(true, true, true, false, 0),
+            AfterHide::Nothing
+        );
+        assert_eq!(
+            after_hide_on_launch(true, false, true, false, 0),
+            AfterHide::Nothing
+        );
     }
 
     #[test]
     fn after_hide_on_launch_does_nothing_when_flag_was_cleared() {
-        assert_eq!(after_hide_on_launch(false, true, false), AfterHide::Nothing);
         assert_eq!(
-            after_hide_on_launch(false, false, false),
+            after_hide_on_launch(false, true, false, false, 0),
+            AfterHide::Nothing
+        );
+        assert_eq!(
+            after_hide_on_launch(false, false, false, false, 0),
             AfterHide::Nothing
         );
     }
