@@ -865,6 +865,9 @@ msgstr "Clavier virtuel"
 msgid "Type"
 msgstr "Saisir"
 
+msgid "Arcana has been updated!"
+msgstr "Arcana a été mis à jour !"
+
 msgid "Changelog"
 msgstr "Historique des changements"
 

@@ -23,6 +23,7 @@ component ReleaseLayer inherits Rectangle {
 
 export component Changelog inherits FocusScope {
     in property <bool> active;
+    in property <bool> automatic;
     in property <string> version;
     callback open-release(string);
     callback open-history();
@@ -77,7 +78,12 @@ export component Changelog inherits FocusScope {
                 cross-axis-alignment: center;
                 Image { width: 68px; height: 68px; source: @image-url("../assets/arcana-mark.svg"); image-fit: contain; }
                 VerticalLayout {
-                    Text { text: @tr("Changelog"); font-size: 26px; font-weight: 600; color: Palette.cream; }
+                    Text {
+                        text: root.automatic && root.installed ? @tr("Arcana has been updated!") : @tr("Changelog");
+                        font-size: 26px;
+                        font-weight: 600;
+                        color: Palette.cream;
+                    }
                     Rectangle {
                         height: 40px;
                         for item[i] in root.releases: heading := ReleaseLayer {
@@ -197,7 +203,7 @@ export component Changelog inherits FocusScope {
                 }
                 DialogButton {
                     width: 96px;
-                    label: @tr("Back");
+                    label: root.automatic ? @tr("Continue") : @tr("Back");
                     primary: true;
                     enabled: root.active;
                     changed enabled => { if self.enabled { self.focus(); } }

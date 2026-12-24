@@ -162,6 +162,7 @@ export component AboutDialog inherits Rectangle {
         limit: root.height * 0.8;
         y: (parent.height - self.height) / 2 + 12px * (1 - root.progress);
         active: root.active && root.history-open;
+        automatic: root.automatic-history;
         version: root.version;
         open-history => { root.open-history(); }
         open-release(v) => { root.open-release(v); }

@@ -865,6 +865,9 @@ msgstr "On-screen keyboard"
 msgid "Type"
 msgstr "Type"
 
+msgid "Arcana has been updated!"
+msgstr "Arcana has been updated!"
+
 msgid "Changelog"
 msgstr "Changelog"
 
