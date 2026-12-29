@@ -50,8 +50,6 @@ export component ShelfLayer inherits Rectangle {
     in property <length> rail-shift;
     in property <bool> show-rail-left;
     in property <bool> show-rail-right;
-    in property <length> rail-pad-left;
-    in property <length> rail-pad-right;
     in property <color> ink;
     in property <color> secondary;
 
@@ -259,9 +257,9 @@ export component ShelfLayer inherits Rectangle {
     }
 
     if root.cards.length > 1 || root.row-slide: rail := Rectangle {
-        x: root.rail-x - root.rail-pad-left;
+        x: root.rail-x - root.row-pad;
         y: root.shelf-y + root.top-drift;
-        width: root.rail-span + root.rail-pad-left + root.rail-pad-right;
+        width: root.rail-span + 2 * root.row-pad;
         height: root.shelf-h;
         visible: root.show-library-ui;
         opacity: (root.draft-stage ? 0.22 : 1.0) * root.ui-alpha;
@@ -293,7 +291,7 @@ export component ShelfLayer inherits Rectangle {
                     easing: cubic-bezier(0.22, 1, 0.36, 1);
                     enabled: !Motion.reduced && root.rail-fade-on;
                 }
-                x: root.rail-pad-left + self.rel-x;
+                x: root.row-pad + self.rel-x;
                 y: root.row-pad;
                 z: self.hovered ? 5 : 0;
                 width: root.tile;
@@ -374,7 +372,7 @@ export component ShelfLayer inherits Rectangle {
                 stride: root.stride;
                 tile-size: root.tile;
                 rail-span: root.rail-span;
-                pad: root.rail-pad-left;
+                pad: root.row-pad;
                 clip-width: rail.width;
                 row-pad: root.row-pad;
                 mode: root.mode;

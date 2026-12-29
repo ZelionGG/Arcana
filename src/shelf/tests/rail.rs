@@ -569,6 +569,30 @@ fn artwork_search_releases_keyboard_focus() {
 }
 
 #[test]
+fn hover_outline_survives_both_rail_edges_with_arrows_visible() {
+    let ui = rail_window();
+    // Eight full tiles fit exactly between x = 200 and x = 1272.
+    ui.window().set_size(PhysicalSize::new(1440, 800));
+    ui.set_scroll_target(-136.);
+    advance_ms(400);
+    assert!(ui.get_show_rail_left() && ui.get_show_rail_right());
+
+    for (center, edge) in [(260., 196), (1212., 1275)] {
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(center, 128.),
+        });
+        advance_ms(200);
+        let frame = ui.window().take_snapshot().unwrap();
+        // Sample the expanded outline above the arrow.
+        let px = frame.as_slice()[95 * 1440 + edge];
+        assert!(
+            px.r > 180 && px.g > 175 && px.b > 165,
+            "hover outline clipped at x={edge}: {px:?}"
+        );
+    }
+}
+
+#[test]
 fn rail_arrows_clamp_and_clip_the_visible_tiles() {
     let ui = rail_window();
     let sw = TEST_WIN.with(|slot| slot.borrow().clone().expect("software window"));

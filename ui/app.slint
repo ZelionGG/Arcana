@@ -278,8 +278,6 @@ export component MainWindow inherits Window {
     out property <bool> show-rail-right: root.cards.length > 1
         && (root.selected < root.cards.length - 1 || root.clamped-scroll > 0px)
         && ((root.cards.length - 2 - root.selected) * root.stride + root.clamped-scroll + root.tile > root.rail-span + 1px);
-    property <length> rail-pad-left: root.show-rail-left ? 0px : 8px;
-    property <length> rail-pad-right: root.show-rail-right ? 0px : 8px;
     property <bool> has-shots: !root.draft-stage && root.cards.length > 0 && root.current-shots.length > 0;
     property <length> shot-gap: 16px;
     property <length> shot-w: (root.width - 64px - 3 * root.shot-gap) / 4;
@@ -863,8 +861,6 @@ export component MainWindow inherits Window {
         rail-shift: root.rail-shift;
         show-rail-left: root.show-rail-left;
         show-rail-right: root.show-rail-right;
-        rail-pad-left: root.rail-pad-left;
-        rail-pad-right: root.rail-pad-right;
         ink: root.ink;
         secondary: root.secondary;
         request-add => { root.request-add(); }
